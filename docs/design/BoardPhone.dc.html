@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Board, phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1014}
+a{color:#9DBDFF}a:hover{color:#C7CDD8}
+button{font:inherit;color:inherit}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; min-height: 4300px; box-sizing: border-box; background: #0E1014; color: #E8EAEE; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45">
+<div style="max-width: 1240px; margin: 0 auto; padding: 16px 14px 40px; display: flex; flex-direction: column; gap: 22px">
+
+<nav aria-label="Views" style="display: flex; gap: 4px; padding: 4px; background: #171A21; border-radius: 12px; align-self: flex-start">
+<a href="#" aria-current="page" style="min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 9px; background: #2E3440; color: #E8EAEE; font-weight: 600; text-decoration: none">Board</a>
+<a href="#" style="min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 9px; color: #C7CDD8; font-weight: 500; text-decoration: none">Active work</a>
+<a href="#" style="min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 9px; color: #C7CDD8; font-weight: 500; text-decoration: none">Usage</a>
+</nav>
+
+<header style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; justify-content: space-between">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em">Board</h1>
+<p style="margin: 0; color: #9AA3B2; font-size: 13px">3 projects · updated 13:48 · refreshes every 60 s</p>
+</div>
+<p style="margin: 0; display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px">
+<span style="padding: 4px 10px; border-radius: 999px; background: #2A1C0E; color: #FFB672; font-weight: 600">4 need you</span>
+<span style="padding: 4px 10px; border-radius: 999px; background: #232833; color: #C7CDD8; font-weight: 600">2 working</span>
+<span style="padding: 4px 10px; border-radius: 999px; background: #232833; color: #C7CDD8; font-weight: 600">2 problems</span>
+<span style="padding: 4px 10px; border-radius: 999px; background: #123631; color: #6FD8C9; font-weight: 600">2 findings</span>
+</p>
+</header>
+
+<sc-if value="{{ phone }}" hint-placeholder-val="{{ false }}">
+<section aria-labelledby="top-needs" style="display: flex; flex-direction: column; gap: 10px">
+<h2 id="top-needs" style="margin: 0; font-size: 15px; font-weight: 700; color: #FFB672">Needs you · {{ allNeedsCount }}</h2>
+<sc-for list="{{ allNeeds }}" as="n" hint-placeholder-count="2">
+<button onClick="{{ n.open }}" style="text-align: left; cursor: pointer; background: {{ n.bg }}; border: 1.5px solid {{ n.bd }}; border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">{{ n.project }}</span>
+<span style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: {{ n.fg }}"><span style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em">{{ n.kickerLine }}</span><span style="margin-left: auto; font-weight: 600">{{ n.waited }}</span></span>
+<span style="font-size: 17px; font-weight: 600; line-height: 1.35">{{ n.question }}</span>
+<sc-if value="{{ n.hasSteps }}" hint-placeholder-val="{{ false }}">
+<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px; font-size: 14px"><sc-for list="{{ n.steps }}" as="x" hint-placeholder-count="2"><li>{{ x }}</li></sc-for></ol>
+</sc-if>
+<sc-if value="{{ n.hasLink }}" hint-placeholder-val="{{ false }}">
+<span style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: {{ n.fg }}; text-decoration: underline">{{ n.linkText }}</span>
+</sc-if>
+<span style="font-size: 13px; color: #C7CDD8">{{ n.after }}</span>
+<span style="font-size: 12px; color: #9AA3B2">{{ n.byLine }}</span>
+</button>
+</sc-for>
+</section>
+</sc-if>
+
+<sc-for list="{{ projects }}" as="p" hint-placeholder-count="3">
+<section style="background: #171A21; border: 1px solid #262B35; border-radius: 16px; display: flex; flex-direction: column">
+<h2 style="margin: 0">
+<button onClick="{{ p.toggle }}" aria-expanded="{{ p.open }}" style="width: 100%; min-height: 64px; text-align: left; cursor: pointer; background: transparent; border: 0; border-radius: 16px; padding: 14px 18px; display: flex; align-items: center; gap: 12px">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E8EAEE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; transform: rotate({{ p.chevron }})"><path d="M9 6l6 6-6 6"></path></svg>
+<span style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0">
+<span style="font-size: 19px; font-weight: 700; letter-spacing: -0.01em">{{ p.name }}</span>
+<span style="font-size: 13px; font-weight: 400; color: {{ p.summaryColor }}">{{ p.summary }}</span>
+</span>
+<span style="margin-left: auto; font-size: 12px; font-weight: 500; color: #9AA3B2; white-space: nowrap">{{ p.foldLabel }}</span>
+</button>
+</h2>
+
+<sc-if value="{{ p.open }}" hint-placeholder-val="{{ true }}">
+<div style="padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 20px; border-top: 1px solid #262B35">
+
+<sc-if value="{{ p.showNeeds }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px; padding-top: 14px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #FFB672">Needs you · {{ p.needsCount }}</h3>
+<sc-for list="{{ p.needs }}" as="n" hint-placeholder-count="1">
+<button onClick="{{ n.open }}" style="text-align: left; cursor: pointer; background: {{ n.bg }}; border: 1.5px solid {{ n.bd }}; border-radius: 14px; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px">
+<span style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: {{ n.fg }}"><span style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em">{{ n.kickerLine }}</span><span style="margin-left: auto; font-weight: 600">{{ n.waited }}</span></span>
+<span style="font-size: 19px; font-weight: 600; line-height: 1.35">{{ n.question }}</span>
+<sc-if value="{{ n.hasSteps }}" hint-placeholder-val="{{ false }}">
+<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px; font-size: 14px"><sc-for list="{{ n.steps }}" as="x" hint-placeholder-count="2"><li>{{ x }}</li></sc-for></ol>
+</sc-if>
+<sc-if value="{{ n.hasLink }}" hint-placeholder-val="{{ false }}">
+<span style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: {{ n.fg }}; text-decoration: underline">{{ n.linkText }}</span>
+</sc-if>
+<span style="font-size: 13px; color: #C7CDD8">{{ n.after }}</span>
+<span style="font-size: 12px; color: #9AA3B2">{{ n.byLine }}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{ p.phoneNeedsNote }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 14px 0 0; font-size: 13px; color: #FFB672; font-weight: 600">Its question is at the top of the page.</p>
+</sc-if>
+
+<sc-if value="{{ p.hasWorking }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Working now · {{ p.workingCount }}</h3>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px">
+<sc-for list="{{ p.working }}" as="w" hint-placeholder-count="2">
+<button onClick="{{ w.open }}" style="text-align: left; cursor: pointer; background: #171A21; border: 1px {{ w.borderStyle }} #262B35; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.04)">
+<span style="display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: #9AA3B2"><span>{{ w.session }}</span><span style="margin-left: auto">{{ w.last }}</span></span>
+<sc-if value="{{ w.hasGoal }}" hint-placeholder-val="{{ true }}">
+<span style="font-size: 16px; font-weight: 700; line-height: 1.3">{{ w.goal }}</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #7FD8B4"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7FD8B4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1"></circle></svg>Outcome: {{ w.outcome }}</span>
+<span style="font-size: 13px; color: #C7CDD8">{{ w.why }}</span>
+<ol aria-label="Steps" style="margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{ w.steps }}" as="st" hint-placeholder-count="5">
+<li style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: {{ st.weight }}; background: {{ st.bg }}; color: {{ st.fg }}; border: 1px {{ st.bs }} {{ st.bd }}"><span>{{ st.mark }}</span>{{ st.label }}</li>
+</sc-for>
+</ol>
+<sc-for list="{{ w.alerts }}" as="al" hint-placeholder-count="1">
+<span style="display: flex; align-items: flex-start; gap: 6px; font-size: 12px; font-weight: 600; color: {{ al.fg }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{ al.fg }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6"></path><path d="M12 16.5v.01"></path></svg>{{ al.text }}</span>
+</sc-for>
+</sc-if>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ p.hasPlanned }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Planned · {{ p.plannedCount }}</h3>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px">
+<sc-for list="{{ p.planned }}" as="s" hint-placeholder-count="3">
+<button onClick="{{ s.open }}" style="text-align: left; cursor: pointer; background: #1C2B4A; border: 1px solid #2E4473; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; opacity: {{ s.opacity }}">
+<span style="display: flex; align-items: center; gap: 8px; font-size: 11px"><span style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #9DBDFF">{{ s.num }}</span><span style="margin-left: auto; padding: 1px 8px; border-radius: 999px; font-weight: 600; background: #171A21; color: #C7CDD8; border: 1px solid #2E4473">{{ s.status }}</span></span>
+<span style="font-size: 15px; font-weight: 600">{{ s.title }}</span>
+<sc-if value="{{ s.hasReopened }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #FFB672">{{ s.reopened }}</span></sc-if>
+<span aria-hidden="true" style="display: flex; gap: 3px">
+<sc-for list="{{ s.segs }}" as="g" hint-placeholder-count="5">
+<span style="flex: 1; height: 16px; border-radius: 4px; background: {{ g.bg }}; color: {{ g.fg }}; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: 1px solid {{ g.bd }}">{{ g.l }}</span>
+</sc-for>
+</span>
+<span style="display: flex; gap: 8px; font-size: 12px; color: #C7CDD8"><span style="font-weight: 600">{{ s.nowLine }}</span><span style="margin-left: auto; white-space: nowrap">{{ s.partsLine }}</span></span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #9AA3B2"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#9AA3B2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M11 18h2"></path></svg>{{ s.checksLine }}</span>
+</button>
+</sc-for>
+<sc-if value="{{ p.hasLoose }}" hint-placeholder-val="{{ false }}">
+<button onClick="{{ p.openLoose }}" style="text-align: left; cursor: pointer; background: transparent; border: 1px dashed #262B35; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; justify-content: center">
+<span style="font-size: 14px; font-weight: 600">{{ p.looseLine }}</span>
+<span style="font-size: 12px; color: #9AA3B2">Not tried on a device; their slices are already closed</span>
+</button>
+</sc-if>
+</div>
+</div>
+</sc-if>
+
+
+<sc-if value="{{ p.hasBuilt }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<button onClick="{{ p.toggleBuilt }}" aria-expanded="{{ p.builtOpen }}" style="align-self: flex-start; min-height: 44px; cursor: pointer; background: transparent; border: 1px solid #262B35; border-radius: 10px; padding: 0 14px 0 10px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C7CDD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform: rotate({{ p.builtChevron }})"><path d="M9 6l6 6-6 6"></path></svg><span style="font-weight: 600; color: #9DBDFF">{{ p.builtLine }}</span></button>
+<sc-if value="{{ p.builtOpen }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px">
+<sc-for list="{{ p.built }}" as="u" hint-placeholder-count="3">
+<button onClick="{{ u.open }}" style="text-align: left; cursor: pointer; background: #171A21; border: 1px solid #2E4473; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px">
+<span style="display: flex; align-items: center; gap: 8px; font-size: 11px"><span style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #9DBDFF">{{ u.num }}</span><span style="margin-left: auto; padding: 1px 8px; border-radius: 999px; font-weight: 700; background: #9DBDFF; color: #171A21">Built</span></span>
+<span style="font-size: 14px; font-weight: 600">{{ u.title }}</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #C7CDD8"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#C7CDD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M11 18h2"></path></svg>{{ u.checksLine }}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ p.hasProblems }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Problems and bugs · {{ p.problemsCount }}</h3>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px">
+<sc-for list="{{ p.problems }}" as="b" hint-placeholder-count="2">
+<button onClick="{{ b.open }}" style="text-align: left; cursor: pointer; background: {{ b.bg }}; border: 1px solid {{ b.bd }}; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: {{ b.fg }}">{{ b.kind }}</span>
+<span style="font-size: 15px; font-weight: 600">{{ b.what }}</span>
+<span style="font-size: 12px; color: #C7CDD8">{{ b.where }}</span>
+<span style="align-self: flex-start; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: {{ b.sliceBg }}; color: {{ b.sliceFg }}; border: 1px {{ b.sliceBorder }} {{ b.fg }}">{{ b.slice }}</span>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+
+<sc-if value="{{ p.hasFindings }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Findings · {{ p.findingsCount }}</h3>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px">
+<sc-for list="{{ p.findings }}" as="f" hint-placeholder-count="2">
+<button onClick="{{ f.open }}" style="text-align: left; cursor: pointer; background: {{ f.bg }}; border: 1px {{ f.bs }} #1F5249; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+<span style="display: flex; gap: 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #6FD8C9"><span>{{ f.kind }}</span><span style="margin-left: auto; font-weight: 600; text-transform: none; letter-spacing: 0; color: #9AA3B2">{{ f.when }}</span></span>
+<span style="font-size: 15px; font-weight: 600">{{ f.title }}</span>
+<span style="font-size: 12px; color: #C7CDD8">{{ f.numbers }}</span>
+<sc-if value="{{ f.hasSaving }}" hint-placeholder-val="{{ true }}"><span style="font-size: 13px; font-weight: 600; color: #7FD8B4">{{ f.saving }}</span></sc-if>
+<span style="font-size: 12px; color: #C7CDD8">{{ f.change }}</span>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ p.hasDone }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<button onClick="{{ p.toggleDone }}" aria-expanded="{{ p.doneOpen }}" style="align-self: flex-start; min-height: 44px; cursor: pointer; background: transparent; border: 1px solid #262B35; border-radius: 10px; padding: 0 14px 0 10px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #C7CDD8"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C7CDD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform: rotate({{ p.doneChevron }})"><path d="M9 6l6 6-6 6"></path></svg><span style="font-weight: 600; color: #7FD8B4">{{ p.doneLine }}</span></button>
+<sc-if value="{{ p.doneOpen }}" hint-placeholder-val="{{ false }}">
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{ p.done }}" as="d" hint-placeholder-count="4">
+<li><button onClick="{{ d.open }}" style="width: 100%; min-height: 44px; text-align: left; cursor: pointer; background: {{ d.bg }}; border: 1px {{ d.bs }} #262B35; border-radius: 10px; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; color: {{ d.fg }}"><span style="font-weight: 500">{{ d.title }}</span><span style="margin-left: auto; font-size: 12px; color: #9AA3B2">{{ d.when }}</span></button></li>
+</sc-for>
+</ul>
+</sc-if>
+</div>
+</sc-if>
+
+</div>
+</sc-if>
+</section>
+</sc-for>
+
+</div>
+
+<sc-if value="{{ hasSel }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; display: flex; justify-content: flex-end">
+<button aria-label="Close details" onClick="{{ close }}" style="position: absolute; inset: 0; border: 0; background: rgba(0,0,0,0.55); cursor: pointer"></button>
+<aside aria-label="Card details" style="position: absolute; inset: 0; width: 100%; background: #171A21; padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; overflow-y: auto">
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 3px 10px; border-radius: 999px; background: {{ sel.kBg }}; color: {{ sel.kFg }}">{{ sel.kicker }}</span>
+<span style="font-size: 12px; color: #9AA3B2">{{ sel.project }}</span>
+<button aria-label="Close" onClick="{{ close }}" style="margin-left: auto; width: 44px; height: 44px; border-radius: 10px; border: 1px solid #262B35; background: #171A21; cursor: pointer; display: inline-flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E8EAEE" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3">{{ sel.title }}</h2>
+<span style="font-size: 14px; color: #C7CDD8">{{ sel.purpose }}</span>
+<span style="font-size: 12px; color: #9AA3B2">{{ sel.meta }}</span>
+</div>
+<sc-if value="{{ sel.hasReopened }}" hint-placeholder-val="{{ false }}">
+<div style="background: #2A1C0E; border: 1px solid #5A3712; border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 600; color: #FFB672">{{ sel.reopened }}</div>
+</sc-if>
+<sc-if value="{{ sel.hasProgress }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="display: flex; gap: 8px; font-size: 13px"><span style="font-weight: 600">{{ sel.progressHead }}</span><span style="margin-left: auto; color: #C7CDD8">{{ sel.progress }}</span></span>
+<span aria-hidden="true" style="display: block; height: 8px; border-radius: 4px; background: #262B35; overflow: hidden"><span style="display: block; height: 100%; width: {{ sel.pct }}; background: #9DBDFF; border-radius: 4px"></span></span>
+</div>
+</sc-if>
+<sc-if value="{{ sel.hasAfter }}" hint-placeholder-val="{{ false }}">
+<div style="background: #2A1C0E; border: 1px solid #5A3712; border-radius: 10px; padding: 12px 14px; font-size: 14px"><strong style="color: #FFB672">After you answer:</strong> {{ sel.after }}</div>
+</sc-if>
+<sc-if value="{{ sel.hasDoneSoFar }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Done so far</h3>
+<ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px"><sc-for list="{{ sel.doneSoFar }}" as="x" hint-placeholder-count="2"><li>{{ x }}</li></sc-for></ul>
+</div>
+</sc-if>
+<sc-if value="{{ sel.hasSteps }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Steps</h3>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{ sel.steps }}" as="st" hint-placeholder-count="5">
+<li style="display: grid; grid-template-columns: 26px 1fr auto; align-items: start; gap: 2px 10px; padding: 7px 10px; border-radius: 8px; background: {{ st.rowBg }}"><span style="width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; background: {{ st.mBg }}; color: {{ st.mFg }}; border: 1.5px solid {{ st.mBd }}; box-sizing: border-box">{{ st.n }}</span><span style="display: flex; flex-direction: column"><span style="font-weight: {{ st.weight }}">{{ st.label }}</span><sc-for list="{{ st.lines }}" as="ln" hint-placeholder-count="1"><span style="font-size: 12px; font-weight: {{ ln.w }}; color: {{ ln.fg }}">{{ ln.text }}</span></sc-for></span><span style="font-size: 12px; font-weight: 600; color: {{ st.sFg }}; white-space: nowrap">{{ st.state }}</span></li>
+</sc-for>
+</ol>
+</div>
+</sc-if>
+<sc-if value="{{ sel.hasParts }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">{{ sel.partsHead }}</h3>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{ sel.parts }}" as="c" hint-placeholder-count="5">
+<li style="display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; font-size: 14px; color: {{ c.fg }}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="{{ c.boxBg }}" stroke="{{ c.boxBd }}" stroke-width="1.5"></rect><path d="{{ c.tick }}" fill="none" stroke="#171A21" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>{{ c.label }}</span><span style="font-size: 12px; font-weight: 600; color: {{ c.sFg }}">{{ c.state }}</span></li>
+</sc-for>
+</ul>
+</div>
+</sc-if>
+<sc-if value="{{ sel.hasChecks }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">{{ sel.checksHead }}</h3>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{ sel.checks }}" as="c" hint-placeholder-count="3">
+<li style="display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; font-size: 14px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="none" stroke="{{ c.bd }}" stroke-width="1.5" stroke-dasharray="{{ c.dash }}"></rect></svg><span>{{ c.label }}</span><span style="font-size: 12px; font-weight: 600; color: {{ c.fg }}">{{ c.state }}</span></li>
+</sc-for>
+</ul>
+</div>
+</sc-if>
+<sc-for list="{{ sel.blocks }}" as="bk" hint-placeholder-count="0">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">{{ bk.head }}</h3>
+<ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px"><sc-for list="{{ bk.items }}" as="bi" hint-placeholder-count="2"><li>{{ bi }}</li></sc-for></ul>
+</div>
+</sc-for>
+<sc-if value="{{ sel.isFinding }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 13px; color: #9AA3B2">The board changes nothing: approve the change in your own repo, then archive this card.</p>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Links</h3>
+<span style="display: flex; flex-wrap: wrap; gap: 16px"><sc-for list="{{ sel.links }}" as="lk" hint-placeholder-count="2"><a href="#" style="font-weight: 500">{{ lk }}</a></sc-for></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">History</h3>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ sel.history }}" as="ev" hint-placeholder-count="4">
+<li style="display: grid; grid-template-columns: 48px 1fr; gap: 10px; font-size: 13px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #9AA3B2">{{ ev.at }}</span><span>{{ ev.what }}</span></li>
+</sc-for>
+</ol>
+</div>
+</aside>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":4300}}'>
+var CONFIG = {"theme": {"ground": "#0E1014", "card": "#171A21", "border": "#262B35", "text": "#E8EAEE", "muted": "#9AA3B2", "sub": "#C7CDD8", "track": "#262B35", "needBg": "#2A1C0E", "needBd": "#5A3712", "needFg": "#FFB672", "sliceBg": "#1C2B4A", "sliceBd": "#2E4473", "sliceFg": "#9DBDFF", "bugBg": "#3F1A1A", "bugBd": "#5E2A28", "bugFg": "#FF9B94", "probBg": "#2C1F45", "probBd": "#46336B", "probFg": "#C9A7FF", "nowBg": "#9DBDFF", "nowFg": "#0E1014", "doneFg": "#7FD8B4", "chip": "#232833", "tabBg": "#171A21", "tabOn": "#2E3440", "scrim": "rgba(0,0,0,0.55)", "shadow": "-12px 0 32px rgba(0,0,0,0.5)", "link": "#9DBDFF", "btnBg": "#E8EAEE", "btnFg": "#0E1014", "findBg": "#123631", "findBd": "#1F5249", "findFg": "#6FD8C9"}, "phone": true, "init": {"folded": {"notes": true}}};
+var T = CONFIG.theme;
+function S(label, state, x) { return Object.assign({ label: label, state: state }, x || {}); }
+var PROJECTS = [
+  { id: 'ex', name: 'example-app',
+    needs: [
+      { id: 'n4', kind: 'owner', question: 'Slice 9 is blocked on you: sign in to the store console', after: 'Then the release upload goes on by itself.', by: 'Step “Upload to the store” · Slice 9 · cloud VM', waited: 'blocked 12 min', linkText: 'Open the store console' },
+      { id: 'n1', kind: 'question', question: 'Which iPhone should I read the crash log from: the iPhone 8 or the iPad?', after: 'Then I read the log and write the cause into Slice 12.', by: 'Asked by task “Read the crash log” · laptop · answer in that session', waited: 'waiting 6 min' },
+      { id: 'n3', kind: 'permission', question: 'Bash wants to run: npm run test:e2e -- --project=phone', after: 'Then the browser tests for Slice 12 run at phone size.', by: 'Permission prompt · Slice 12 · laptop · answer in that session', waited: 'waiting 2 min' }
+    ],
+    working: [
+      { id: 'w1', goal: 'Read the crash log on the iPhone 8', outcome: 'The cause written into Slice 12', why: 'For Slice 12: app crashes on start', session: 'task · laptop', last: 'last activity 2 min ago', steps: [['Connect the phone', 'done'], ['Read the logs', 'now'], ['Analyse', 'next'], ['Conclude', 'next'], ['Plan or fix', 'next']] },
+      { id: 'w2', goal: 'Implement Slice 9: export to PDF', outcome: 'Code merged to main', why: 'Slice 9 of example-app, built in tonight’s wave', session: 'slice card · cloud VM', last: 'last activity 1 min ago', steps: [['Build part A', 'done'], ['Build part B', 'now'], ['Review part A', 'now'], ['Upload to the store', 'owner'], ['Merge', 'next']],
+        alerts: [{ text: 'Review part A: over budget, 9 min of 6', tone: 'work' }, { text: 'Upload to the store: blocked on you', tone: 'owner' }] }
+    ],
+    planned: [
+      { id: 's12', num: 'Slice 12', title: 'App crashes on start', status: 'In progress', parts: [['A', 'd'], ['B', 'd'], ['C', 'a'], ['D', 'p'], ['E', 'p']], nowLine: 'Now: part C, fix the start-up race', checks: 3 },
+      { id: 's13', num: 'Slice 13', title: 'Offline mode', status: 'Planned', parts: [['A', 'p'], ['B', 'p'], ['C', 'p'], ['D', 'p']], nowLine: 'Not started', checks: 5, reopened: 'Reopened by the docs: the plan now says planned' },
+      { id: 's11', num: 'Slice 11', title: 'Share sheet', status: 'Parked', parts: [['A', 'd'], ['B', 'p'], ['C', 'p']], nowLine: 'Parked after part A', checks: 0 }
+    ],
+    loose: 22,
+    built: [
+      { id: 'b7', num: 'Slice 7', title: 'Audio in every language', checks: 2 },
+      { id: 'b8', num: 'Slice 8', title: 'Watering log', checks: 1 },
+      { id: 'b10', num: 'Slice 10', title: 'Dark theme', checks: 3 }
+    ],
+    problems: [
+      { id: 'p1', type: 'bug', what: 'App crashes on start on iOS 16', where: 'Found in the crash log of release 2.3.1, iPhone 8', slice: 'Slice 12 planned', planned: true },
+      { id: 'p2', type: 'problem', what: 'Build fails on main: the lint step times out', where: 'Found by a slice build on the night run', slice: 'No slice yet', planned: false }
+    ],
+    findings: [
+      { id: 'f1', title: 'Review pass 3 finds almost nothing on slice builds', numbers: '12 slice builds · pass 3 found 0.2 issues and fixed 0.1 on average', saving: 'Saves about 14 min a slice', change: 'Proposed: stop after pass 2 when pass 2 found nothing (slice/review)', when: 'week of 23 Nov' },
+      { id: 'f2', title: 'Lint runs three times in one build', numbers: '8 builds · npm run lint ran 3 times each, same files', saving: 'Saves about 4 min a build', change: 'Proposed: run lint once, after the last fix (slice/implement)', when: 'week of 23 Nov' },
+      { id: 'fr', report: true, title: 'Optimiser report · week of 23 Nov', numbers: '41 finished steps read across 9 cards · 2 findings filed', change: 'Detectors with no budget in the config found nothing to check', when: 'Mon 23 Nov' }
+    ],
+    doneCount: 12,
+    done: [
+      { id: 'st1', title: 'Update the store screenshots', when: 'Stale: no activity for 15 min · 08:55', stale: true },
+      { title: 'Slice 10 · part B merged', when: '09:40' },
+      { title: 'Fix for the flaky login test merged', when: '05:02' },
+      { title: 'Refine the offline-mode idea: plan written', when: '03:48' }
+    ] },
+  { id: 'notes', name: 'notes-site', needs: [], working: [],
+    planned: [
+      { id: 'ns4', num: 'Slice 4', title: 'Search page', status: 'Planned', parts: [['A', 'p'], ['B', 'p'], ['C', 'p']], nowLine: 'Not started', checks: 2 },
+      { id: 'ns5', num: 'Slice 5', title: 'RSS feed', status: 'Planned', parts: [['A', 'p'], ['B', 'p']], nowLine: 'Not started', checks: 2 }
+    ], loose: 0, built: [{ id: 'nb3', num: 'Slice 3', title: 'Tags', checks: 1 }], problems: [], findings: [], doneCount: 3, done: [{ title: 'Slice 2 · Feeds merged', when: '02:10' }] },
+  { id: 'tools', name: 'tools',
+    needs: [{ id: 'n2', kind: 'yourstep', question: 'Slice 6: Set the backup drive’s settings', steps: ['Set BACKUP_PATH to the archive drive in the tools settings.', 'Run the check at board.example.com/#/setup.'], linkText: 'board.example.com/#/setup', after: 'Then the device check for Slice 6 can run.', by: 'From the plan’s device checks · Slice 6', waited: 'waiting 1 day' }],
+    working: [], planned: [], loose: 0, built: [], problems: [], findings: [], doneCount: 0, done: [] }
+];
+var TICK = 'M5 9.5l2.6 2.6L13 6.5';
+var DRAWERS = {
+  n4: { kicker: 'Blocked on you', kind: 'owner', title: 'Sign in to the store console', purpose: 'Step 4 of Slice 9: export to PDF. The release is built and waits for the upload.', meta: 'slice card · cloud VM · blocked since 13:58 (reported)', after: 'The upload goes on by itself after you sign in.', links: ['Open the store console', 'Slice file'], history: [['13:41', 'Started'], ['13:58', 'Blocked on you: sign in to the store console']] },
+  n1: { kicker: 'Question', kind: 'need', title: 'Which iPhone should I read the crash log from: the iPhone 8 or the iPad?', purpose: 'For Slice 12: app crashes on start', meta: 'task · laptop · waiting 6 min', after: 'I read the log and write the cause into Slice 12.', doneSoFar: ['Found two devices with the app installed', 'Both have crash logs from today'], links: ['Slice file'], history: [['09:20', 'Started'], ['09:31', 'Needs you: which iPhone should I read the crash log from…']] },
+  n3: { kicker: 'Permission', kind: 'need', title: 'Bash wants to run: npm run test:e2e -- --project=phone', purpose: 'Tool: Bash · command: npm run test:e2e -- --project=phone', meta: 'Slice 12 · laptop · waiting 2 min', after: 'The browser tests for Slice 12 run at phone size.', links: ['Slice file'], history: [['13:46', 'Needs you: Bash wants to run npm run test:e2e…']] },
+  n2: { kicker: 'Your step', kind: 'need', title: 'Slice 6: Set the backup drive’s settings', purpose: 'A device check from the plan; only you can do it', meta: 'tools · from the plan’s device checks · waiting 1 day', after: 'The device check for Slice 6 can run.', blocks: [{ head: 'Steps', items: ['Set BACKUP_PATH to the archive drive in the tools settings.', 'Run the check at board.example.com/#/setup.'] }], links: ['board.example.com/#/setup', 'Slice file'], history: [['Wed 25', 'Added by the plan sync']] },
+  w1: { kicker: 'Working now', kind: 'work', title: 'Read the crash log on the iPhone 8', purpose: 'Outcome: the cause written into Slice 12 · for Slice 12: app crashes on start', meta: 'task · laptop · last activity 2 min ago',
+    doneSoFar: ['Connected the iPhone 8 over USB', 'Found 3 crash logs from release 2.3.1, all at start-up'],
+    steps: [S('Connect the phone', 'done', { times: 'Started 09:38 · finished 09:44 · took 6 min, seen by hook', cost: '6 min · model-small · 18k tokens · peak context 14k' }), S('Read the logs', 'active', { times: 'Started 09:44 · running for 4 min', live: 'So far: 41k tokens · peak context 37k' }), S('Analyse', 'pending'), S('Conclude', 'pending'), S('Plan or fix', 'pending')],
+    links: ['Slice file'], history: [['09:20', 'Started'], ['09:31', 'Needs you: which iPhone…'], ['09:38', 'Answered'], ['09:44', 'Reading the logs']] },
+  w2: { kicker: 'Working now', kind: 'work', title: 'Implement Slice 9: export to PDF', purpose: 'Outcome: code merged to main · Slice 9 of example-app', meta: 'slice card · cloud VM · model-large · last activity 1 min ago',
+    progressHead: '2 running · 1 blocked on you', steps: [
+      S('Build part A', 'done', { times: 'Started 13:02 · finished 13:22 · took 20 min, seen by hook', cost: '20 min · model-mid · 300k tokens · peak context 120k · 1 compaction' }),
+      S('Build part B', 'active', { times: 'Started 13:22 · running for 26 min', live: 'So far: 210k tokens · peak context 96k' }),
+      S('Review part A', 'active', { times: 'Started 13:39 · running for 9 min', breach: 'Over budget: 9 min of 6', live: 'So far: 64k tokens · peak context 58k' }),
+      S('Upload to the store', 'owner', { times: 'Blocked since 13:58 (reported)', note: 'Waits on you: sign in to the store console' }),
+      S('Merge', 'pending'),
+      S('Old export path removed', 'done', { times: 'Started 12:40 · finished 12:44 · times guessed, no duration' })
+    ],
+    checks: [['Export a 40-page note on the iPad', 'trying'], ['Export with no network', 'not']], checksHead: 'Checks · 2 not tried',
+    links: ['Pull request #93', 'Slice file'], history: [['12:40', 'Started'], ['13:58', 'Blocked on you: sign in to the store console'], ['13:59', 'Over budget: Review part A']] },
+  s12: { kicker: 'Slice 12', kind: 'slice', title: 'App crashes on start', purpose: 'In progress · 2 of 5 parts done', meta: 'From the plan docs · synced 13:40',
+    parts: [['A · Reproduce on a device', 'd'], ['B · Add crash reporting', 'd'], ['C · Fix the start-up race', 'a'], ['D · Test on iOS 16 and 17', 'p'], ['E · Release 2.3.2', 'p']], partsHead: 'Parts · 2 of 5 done',
+    checks: [['Cold start on the iPhone 8 with no network', 'not'], ['Start after an update from 2.3.0', 'not'], ['Start with 500 saved notes', 'not']], checksHead: 'Checks not tried on a device · 3',
+    links: ['Slice file', 'Pull request #86'], history: [['Mon 16', 'Planned'], ['Tue 17 08:10', 'Part A done'], ['Tue 17 09:02', 'Part B done'], ['Tue 17 10:05', 'Part C started']] },
+  s13: { kicker: 'Slice 13', kind: 'slice', title: 'Offline mode', purpose: 'Planned · 0 of 4 parts done', meta: 'From the plan docs · synced 13:40', reopened: 'Reopened by the docs: the plan now says planned (was done on Mon 23 Nov)',
+    parts: [['A · Cache the notes', 'p'], ['B · Queue edits', 'p'], ['C · Sync on reconnect', 'p'], ['D · Conflict screen', 'p']], partsHead: 'Parts · 0 of 4 done', links: ['Slice file'], history: [['Mon 23', 'Done'], ['Wed 25 22:10', 'Reopened by the docs: the plan now says planned']] },
+  b7: { kicker: 'Built', kind: 'slice', title: 'Slice 7: Audio in every language', purpose: 'Code merged to main · waits only for checks on a device', meta: 'Merged Tue 24 Nov · pull request #81',
+    progressHead: 'Built · checks open', progress: '21 of 23 · 2 checks not tried', pct: '91%',
+    checks: [['Play every language on the iPhone 8', 'not'], ['Switch language while audio plays', 'not']], checksHead: 'Checks not tried on a device · 2',
+    links: ['Pull request #81', 'Slice file'], history: [['Tue 24 02:40', 'Merged'], ['Tue 24 02:41', 'Built: 2 checks not tried']] },
+  p1: { kicker: 'Bug', kind: 'bug', title: 'App crashes on start on iOS 16', purpose: 'Found in the crash log of release 2.3.1, iPhone 8', meta: 'Reported by task “Read the crash log” · Slice 12 is planned for it', doneSoFar: ['3 crash logs read, all at start-up, all iOS 16'], links: ['Slice 12', 'Crash log'], history: [['10:12', 'Found'], ['10:20', 'Slice 12 planned for it']] },
+  f1: { kicker: 'Finding', kind: 'find', title: 'Review pass 3 finds almost nothing on slice builds', purpose: 'Process slice/review · low-yield reviews', meta: 'Optimiser · week of 23 Nov', isFinding: true,
+    blocks: [{ head: 'Numbers', items: ['12 slice builds read, all with three review passes', 'Pass 1: 3.1 issues found, 2.8 fixed on average', 'Pass 2: 0.9 found, 0.8 fixed', 'Pass 3: 0.2 found, 0.1 fixed; 14 min on average'] },
+      { head: 'Estimated saving', items: ['About 14 min a slice, about 2 h 50 min a week at this week’s pace'] },
+      { head: 'Proposed change', items: ['In the slice-build skill: stop after pass 2 when pass 2 found nothing'] },
+      { head: 'Evidence runs', items: ['example-app/slice-7 · review pass 3 · 16 min · 0 found', 'example-app/slice-8 · review pass 3 · 12 min · 0 found', 'notes-site/slice-2 · review pass 3 · 15 min · 1 found, 0 fixed'] }],
+    links: ['Weekly report'], history: [['Mon 23 06:00', 'Filed by the optimiser']] },
+  st1: { kicker: 'Stale', kind: 'stale', title: 'Update the store screenshots', purpose: 'For the release 2.3.2 store listing', meta: 'task · cloud VM · no activity for 15 min',
+    doneSoFar: ['Took 4 of 6 screenshots'], steps: [S('Take the screenshots', 'active', { times: 'Started 08:41 · running for 14 min' }), S('Add captions', 'pending'), S('Upload', 'pending')],
+    links: ['Slice file'], history: [['08:30', 'Started'], ['08:55', 'Last activity'], ['09:10', 'Stale: no activity for 15 min']] }
+};
+class Component extends DCLogic {
+  stepChips(steps) {
+    return steps.map(function (s) {
+      if (s[1] === 'done') return { label: s[0], mark: '✓', bg: 'transparent', fg: T.muted, bd: T.border, bs: 'solid', weight: '400' };
+      if (s[1] === 'now') return { label: s[0], mark: '●', bg: T.nowBg, fg: T.nowFg, bd: T.nowBg, bs: 'solid', weight: '700' };
+      if (s[1] === 'owner') return { label: s[0], mark: '!', bg: T.bugBg, fg: T.bugFg, bd: T.bugFg, bs: 'solid', weight: '700' };
+      if (s[1] === 'work') return { label: s[0], mark: '!', bg: T.needBg, fg: T.needFg, bd: T.needFg, bs: 'solid', weight: '700' };
+      return { label: s[0], mark: '', bg: 'transparent', fg: T.sub, bd: T.border, bs: 'solid', weight: '400' };
+    });
+  }
+  needLook(n) {
+    var K = { owner: ['Blocked on you', T.bugBg, T.bugBd, T.bugFg], question: ['Question', T.needBg, T.needBd, T.needFg], permission: ['Permission', T.needBg, T.needBd, T.needFg], yourstep: ['Your step', T.needBg, T.needBd, T.needFg] }[n.kind];
+    return Object.assign({}, n, { kickerLine: K[0], bg: K[1], bd: K[2], fg: K[3], hasSteps: !!(n.steps && n.steps.length), steps: n.steps || [], hasLink: !!n.linkText, linkText: n.linkText || '', byLine: n.by });
+  }
+  drawer(id, project) {
+    var d = DRAWERS[id];
+    if (!d) return null;
+    var K = { need: [T.needBg, T.needFg], owner: [T.bugBg, T.bugFg], work: [T.sliceBg, T.sliceFg], slice: [T.sliceBg, T.sliceFg], bug: [T.bugBg, T.bugFg], stale: [T.chip, T.muted], find: [T.findBg, T.findFg] }[d.kind];
+    var seen = false;
+    var steps = (d.steps || []).map(function (s, i) {
+      var r = { n: String(i + 1), label: s.label, lines: [] };
+      if (s.note) r.lines.push({ text: s.note, fg: s.state === 'owner' ? T.bugFg : T.sub, w: '600' });
+      if (s.breach) r.lines.push({ text: s.breach, fg: T.needFg, w: '600' });
+      if (s.cost) r.lines.push({ text: s.cost, fg: T.sub, w: '400' });
+      if (s.live) r.lines.push({ text: s.live, fg: T.sub, w: '400' });
+      if (s.times) r.lines.push({ text: s.times, fg: T.muted, w: '400' });
+      if (s.state === 'done') return Object.assign(r, { state: 'Done', sFg: T.doneFg, mBg: T.doneFg, mFg: T.card, mBd: T.doneFg, rowBg: 'transparent', weight: '400' });
+      if (s.state === 'active') return Object.assign(r, { state: s.breach ? 'Running · over budget' : 'Running', sFg: s.breach ? T.needFg : T.sliceFg, mBg: T.card, mFg: T.sliceFg, mBd: T.sliceFg, rowBg: T.sliceBg, weight: '600' });
+      if (s.state === 'owner') return Object.assign(r, { state: 'Waiting on you', sFg: T.bugFg, mBg: T.card, mFg: T.bugFg, mBd: T.bugFg, rowBg: T.bugBg, weight: '600' });
+      var st = seen ? 'Later' : 'Next'; seen = true;
+      return Object.assign(r, { state: st, sFg: T.muted, mBg: T.card, mFg: T.muted, mBd: T.border, rowBg: 'transparent', weight: '400' });
+    });
+    var parts = (d.parts || []).map(function (p) {
+      if (p[1] === 'd') return { label: p[0], state: 'Done', sFg: T.doneFg, fg: T.muted, boxBg: T.doneFg, boxBd: T.doneFg, tick: TICK };
+      if (p[1] === 'a') return { label: p[0], state: 'Working now', sFg: T.sliceFg, fg: T.text, boxBg: 'none', boxBd: T.sliceFg, tick: '' };
+      return { label: p[0], state: '', sFg: T.muted, fg: T.text, boxBg: 'none', boxBd: T.muted, tick: '' };
+    });
+    var checks = (d.checks || []).map(function (c) { return c[1] === 'trying' ? { label: c[0], state: 'Being tried', fg: T.sliceFg, bd: T.sliceFg, dash: '3 2' } : { label: c[0], state: 'Not tried', fg: T.muted, bd: T.muted, dash: '' }; });
+    var progress = d.progress, pct = d.pct;
+    if (!progress && steps.length) {
+      var done = (d.steps || []).filter(function (s) { return s.state === 'done'; }).length;
+      var total = steps.length + checks.length;
+      pct = Math.round(done / total * 100) + '%';
+      progress = done + ' of ' + total + (checks.length ? ' steps and checks' : ' steps') + ' · ' + pct;
+    }
+    return Object.assign({}, d, { project: project, kBg: K[0], kFg: K[1], hasAfter: !!d.after, hasDoneSoFar: !!(d.doneSoFar && d.doneSoFar.length), doneSoFar: d.doneSoFar || [],
+      hasReopened: !!d.reopened, reopened: d.reopened || '', hasProgress: !!progress, progress: progress || '', pct: pct || '0%', progressHead: d.progressHead || 'Progress',
+      hasSteps: steps.length > 0, steps: steps, hasParts: parts.length > 0, parts: parts, partsHead: d.partsHead || '', hasChecks: checks.length > 0, checks: checks, checksHead: d.checksHead || '',
+      blocks: d.blocks || [], isFinding: !!d.isFinding, links: d.links || [], history: d.history.map(function (h) { return { at: h[0], what: h[1] }; }) });
+  }
+  renderVals() {
+    var self = this, phone = !!CONFIG.phone, i = CONFIG.init || {}, cur = this.state || {};
+    var st = { folded: cur.folded || i.folded || {}, doneOpen: cur.doneOpen || i.doneOpen || {}, builtOpen: cur.builtOpen || i.builtOpen || {}, sel: cur.sel !== undefined ? cur.sel : (i.sel || null) };
+    var opener = function (id) { return function () { if (DRAWERS[id]) self.setState({ sel: id }); }; };
+    var allNeeds = [];
+    var projects = PROJECTS.map(function (p) {
+      var quiet = p.working.length === 0 && p.needs.length === 0;
+      var folded = st.folded[p.id] !== undefined ? st.folded[p.id] : quiet;
+      var open = !folded;
+      p.needs.forEach(function (n) { allNeeds.push(Object.assign(self.needLook(n), { project: p.name, open: opener(n.id) })); });
+      var bits = [];
+      if (p.needs.length) bits.push(p.needs.length === 1 ? '1 needs you' : p.needs.length + ' need you');
+      bits.push(p.working.length ? p.working.length + ' working' : 'nothing running');
+      if (p.planned.length) bits.push(p.planned.length + ' planned');
+      if (p.built.length) bits.push(p.built.length + ' built');
+      if (p.problems.length) bits.push(p.problems.length + ' problems');
+      var checks = p.loose + p.planned.reduce(function (a, s) { return a + s.checks; }, 0) + p.built.reduce(function (a, s) { return a + s.checks; }, 0);
+      if (checks) bits.push(checks + ' checks not tried');
+      var doneOpen = !!st.doneOpen[p.id], builtOpen = !!st.builtOpen[p.id];
+      var realFindings = p.findings.filter(function (f) { return !f.report; }).length;
+      return {
+        name: p.name, open: open, chevron: open ? '90deg' : '0deg', foldLabel: open ? 'Fold' : 'Open',
+        summary: bits.join(' · '), summaryColor: p.needs.length ? T.needFg : T.muted,
+        toggle: function () { var f = Object.assign({}, st.folded); f[p.id] = open; self.setState({ folded: f }); },
+        showNeeds: !phone && p.needs.length > 0, phoneNeedsNote: phone && p.needs.length > 0, needs: p.needs.map(function (n) { return Object.assign(self.needLook(n), { open: opener(n.id) }); }), needsCount: p.needs.length,
+        hasWorking: p.working.length > 0, workingCount: p.working.length,
+        working: p.working.map(function (w) { return Object.assign({}, w, { hasGoal: true, borderStyle: 'solid', steps: self.stepChips(w.steps), alerts: (w.alerts || []).map(function (a) { return { text: a.text, fg: a.tone === 'owner' ? T.bugFg : T.needFg }; }), open: opener(w.id) }); }),
+        hasPlanned: p.planned.length > 0 || p.loose > 0, plannedCount: p.planned.length,
+        planned: p.planned.map(function (s) {
+          var done = s.parts.filter(function (x) { return x[1] === 'd'; }).length;
+          return Object.assign({}, s, { opacity: s.status === 'Parked' ? '0.7' : '1', open: opener(s.id), hasReopened: !!s.reopened, reopened: s.reopened || '',
+            partsLine: done + ' of ' + s.parts.length + ' parts',
+            checksLine: s.checks ? s.checks + ' checks not tried on a device' : 'All checks tried',
+            segs: s.parts.map(function (x) { return x[1] === 'd' ? { l: x[0], bg: T.sliceFg, fg: T.card, bd: T.sliceFg } : x[1] === 'a' ? { l: x[0], bg: T.card, fg: T.sliceFg, bd: T.sliceFg } : { l: x[0], bg: 'transparent', fg: T.muted, bd: T.sliceBd }; }) });
+        }),
+        hasLoose: p.loose > 0, looseLine: p.loose + ' checks with no open slice', openLoose: function () {},
+        hasBuilt: p.built.length > 0, builtOpen: builtOpen, builtChevron: builtOpen ? '90deg' : '0deg', builtLine: 'Built · ' + p.built.length + ' (code merged, checks not tried)',
+        toggleBuilt: function () { var d = Object.assign({}, st.builtOpen); d[p.id] = !builtOpen; self.setState({ builtOpen: d }); },
+        built: p.built.map(function (u) { return Object.assign({}, u, { checksLine: u.checks === 1 ? '1 check not tried on a device' : u.checks + ' checks not tried on a device', open: opener(u.id) }); }),
+        hasProblems: p.problems.length > 0, problemsCount: p.problems.length,
+        problems: p.problems.map(function (b) { var bug = b.type === 'bug'; return Object.assign({}, b, { kind: bug ? 'Bug' : 'Problem', bg: bug ? T.bugBg : T.probBg, bd: bug ? T.bugBd : T.probBd, fg: bug ? T.bugFg : T.probFg,
+          sliceBg: b.planned ? T.card : 'transparent', sliceFg: b.planned ? T.text : (bug ? T.bugFg : T.probFg), sliceBorder: b.planned ? 'solid' : 'dashed', open: opener(b.id) }); }),
+        hasFindings: p.findings.length > 0, findingsCount: realFindings,
+        findings: p.findings.map(function (f) { return Object.assign({}, f, { kind: f.report ? 'Weekly report' : 'Finding', bg: f.report ? 'transparent' : T.findBg, bs: f.report ? 'dashed' : 'solid', hasSaving: !!f.saving, saving: f.saving || '', open: opener(f.id) }); }),
+        hasDone: p.doneCount > 0, doneOpen: doneOpen, doneChevron: doneOpen ? '90deg' : '0deg',
+        doneLine: p.doneCount + ' done in the last 12 hours',
+        toggleDone: function () { var d = Object.assign({}, st.doneOpen); d[p.id] = !doneOpen; self.setState({ doneOpen: d }); },
+        done: p.done.map(function (d) { return Object.assign({}, d, { bg: d.stale ? T.chip : 'transparent', bs: d.stale ? 'dashed' : 'solid', fg: d.stale ? T.muted : T.text, open: opener(d.id) }); }).concat(p.doneCount > p.done.length ? [{ title: 'Show all ' + p.doneCount, when: '', bg: 'transparent', bs: 'solid', fg: T.link, open: function () {} }] : [])
+      };
+    });
+    var selId = st.sel, selProject = '';
+    PROJECTS.forEach(function (p) {
+      var ids = [].concat(p.needs, p.working, p.planned, p.built, p.problems, p.findings, p.done).map(function (x) { return x.id; });
+      if (ids.indexOf(selId) >= 0) selProject = p.name;
+    });
+    var sel = selId ? this.drawer(selId, selProject) : null;
+    return { phone: phone, allNeeds: allNeeds, allNeedsCount: allNeeds.length, projects: projects, hasSel: !!sel, sel: sel || this.drawer('w2', 'example-app'), close: function () { self.setState({ sel: null }); } };
+  }
+}
+</script>
+</body>
+</html>

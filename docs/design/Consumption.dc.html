@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Consumption, light</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F6F8}
+a{color:#1D4ED8}a:hover{color:#3B424D}
+button,input{font:inherit;color:inherit}
+</style>
+</helmet>
+<div style="position: relative; min-height: 2000px; box-sizing: border-box; background: #F5F6F8; color: #14171C; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45">
+<div style="max-width: 1240px; margin: 0 auto; padding: 32px 32px 64px; display: flex; flex-direction: column; gap: 20px">
+
+<nav aria-label="Views" style="display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #E9ECF0; border-radius: 12px; align-self: flex-start">
+<a href="Main.dc.html" style="min-height: 40px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 9px; color: #3B424D; font-weight: 500; text-decoration: none">Board</a>
+<a href="Active.dc.html" style="min-height: 40px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 9px; color: #3B424D; font-weight: 500; text-decoration: none">Active work</a>
+<a href="Consumption.dc.html" aria-current="page" style="min-height: 40px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 9px; background: #FFFFFF; color: #14171C; font-weight: 600; text-decoration: none">Consumption</a>
+<a href="Usage.dc.html" style="min-height: 40px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 9px; color: #3B424D; font-weight: 500; text-decoration: none">Usage</a>
+</nav>
+
+<header style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; justify-content: space-between">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em">Consumption</h1>
+<p style="margin: 0; color: #5B6370; font-size: 13px">Who used the cap, when, and what to change · {{ span }} · updated 13:00</p>
+</div>
+<div role="group" aria-label="Time range" style="display: flex; gap: 2px; padding: 3px; background: #E9ECF0; border-radius: 10px">
+<sc-for list="{{ rangeBtns }}" as="b" hint-placeholder-count="3">
+<button onClick="{{ b.pick }}" aria-pressed="{{ b.on }}" style="min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; cursor: pointer; background: {{ b.bg }}; font-weight: {{ b.w }}; color: {{ b.fg }}">{{ b.label }}</button>
+</sc-for>
+</div>
+</header>
+
+<section aria-label="Totals" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px">
+<div style="background: #FFFFFF; border: 1px solid #E3E6EB; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; color: #5B6370">Used in this range</span>
+<span style="font-size: 32px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums">{{ totalTokens }}</span>
+<span style="font-size: 13px; color: #3B424D">{{ pointsLine }}</span>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #E3E6EB; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; color: #5B6370">Biggest user</span>
+<span style="font-size: 20px; font-weight: 700; line-height: 1.25">{{ topLabel }}</span>
+<span style="font-size: 13px; color: #3B424D">{{ topLine }}</span>
+</div>
+<sc-if value="{{ hasImpact }}" hint-placeholder-val="{{ true }}">
+<div style="background: #DDF3E9; border: 1px solid #A8DCC4; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; color: #0B6B4B; font-weight: 600">Since the fix to main (Fri 23:10)</span>
+<span style="font-size: 32px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; color: #0B6B4B">−74%</span>
+<span style="font-size: 13px; color: #3B424D">main uses 0.08 points an hour, down from 0.31 · 14 h of data, an early read</span>
+</div>
+</sc-if>
+</section>
+
+<section aria-labelledby="line-h" style="background: #FFFFFF; border: 1px solid #E3E6EB; border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px">
+<h2 id="line-h" style="margin: 0; font-size: 16px; font-weight: 700">Consumption over time, by thread</h2>
+<span style="font-size: 13px; color: #5B6370">{{ unitLine }}</span>
+<div role="group" aria-label="Measure" style="margin-left: auto; display: flex; gap: 2px; padding: 3px; background: #E9ECF0; border-radius: 10px">
+<sc-for list="{{ modeBtns }}" as="b" hint-placeholder-count="2">
+<button onClick="{{ b.pick }}" aria-pressed="{{ b.on }}" style="min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; cursor: pointer; font-size: 13px; background: {{ b.bg }}; font-weight: {{ b.w }}; color: {{ b.fg }}">{{ b.label }}</button>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px">
+<sc-for list="{{ legend }}" as="l" hint-placeholder-count="6">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 3px; border-radius: 2px; background: {{ l.color }}"></span>{{ l.label }}</span>
+</sc-for>
+</div>
+<svg viewBox="0 0 {{ cw }} {{ ch }}" width="100%" role="img" aria-label="{{ chartAria }}" style="display: block; font-family: Inter, system-ui, sans-serif">
+<sc-for list="{{ grid }}" as="g" hint-placeholder-count="5"><line x1="{{ g.x1 }}" x2="{{ g.x2 }}" y1="{{ g.y }}" y2="{{ g.y }}" stroke="#E9ECF0" stroke-width="1"></line><text x="{{ g.tx }}" y="{{ g.ty }}" text-anchor="end" font-size="12" fill="#5B6370">{{ g.label }}</text></sc-for>
+<sc-for list="{{ xticks }}" as="x" hint-placeholder-count="5"><text x="{{ x.x }}" y="{{ x.y }}" text-anchor="middle" font-size="12" fill="#5B6370">{{ x.label }}</text></sc-for>
+<sc-for list="{{ markers }}" as="m" hint-placeholder-count="1"><line x1="{{ m.x }}" x2="{{ m.x }}" y1="{{ m.y1 }}" y2="{{ m.y2 }}" stroke="{{ m.color }}" stroke-width="1.5" stroke-dasharray="4 4"></line><text x="{{ m.tx }}" y="{{ m.ty }}" font-size="12" font-weight="600" fill="{{ m.color }}" text-anchor="{{ m.anchor }}">{{ m.label }}</text></sc-for>
+<sc-for list="{{ lines }}" as="s" hint-placeholder-count="6"><path d="{{ s.d }}" fill="none" stroke="{{ s.color }}" stroke-width="{{ s.width }}" stroke-linejoin="round" stroke-linecap="round"></path></sc-for>
+<sc-for list="{{ endLabels }}" as="e" hint-placeholder-count="3"><text x="{{ e.x }}" y="{{ e.y }}" font-size="12" fill="#14171C">{{ e.label }}</text></sc-for>
+<sc-for list="{{ hovers }}" as="hv" hint-placeholder-count="10"><rect x="{{ hv.x }}" y="{{ hv.y }}" width="{{ hv.w }}" height="{{ hv.h }}" fill="transparent"><title>{{ hv.tip }}</title></rect></sc-for>
+</svg>
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums">
+<caption style="text-align: left; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #5B6370; padding: 4px 0 8px">Each thread in {{ rangeName }}</caption>
+<thead><tr style="color: #5B6370">
+<th scope="col" style="text-align: left; font-weight: 500; padding: 8px 12px 8px 0; border-bottom: 1px solid #E3E6EB">Thread</th>
+<th scope="col" style="text-align: right; font-weight: 500; padding: 8px 12px; border-bottom: 1px solid #E3E6EB">Tokens</th>
+<th scope="col" style="text-align: right; font-weight: 500; padding: 8px 12px; border-bottom: 1px solid #E3E6EB">Share of all usage</th>
+<th scope="col" style="text-align: right; font-weight: 600; color: #14171C; padding: 8px 0 8px 12px; border-bottom: 1px solid #E3E6EB">Of the cap</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="6">
+<tr>
+<th scope="row" style="text-align: left; font-weight: 500; padding: 9px 12px 9px 0; border-bottom: 1px solid #E9ECF0"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="width: 10px; height: 10px; border-radius: 2px; background: {{ r.color }}; flex: none"></span><span style="display: flex; flex-direction: column"><span>{{ r.label }}</span><span style="font-size: 12px; font-weight: 400; color: #5B6370">{{ r.env }}</span></span></span></th>
+<td style="text-align: right; padding: 9px 12px; border-bottom: 1px solid #E9ECF0">{{ r.tokens }}</td>
+<td style="padding: 9px 12px; border-bottom: 1px solid #E9ECF0"><span style="display: flex; align-items: center; gap: 8px; justify-content: flex-end"><span aria-hidden="true" style="flex: 1; max-width: 120px; height: 6px; border-radius: 3px; background: #E9ECF0; overflow: hidden; display: flex"><span style="display: block; height: 100%; width: {{ r.share }}; background: {{ r.color }}"></span></span><span style="min-width: 44px; text-align: right; font-weight: 600">{{ r.share }}</span></span></td>
+<td style="text-align: right; padding: 9px 0 9px 12px; border-bottom: 1px solid #E9ECF0; font-weight: 600">{{ r.points }}</td>
+</tr>
+</sc-for>
+<tr><th scope="row" style="text-align: left; padding: 9px 12px 9px 0; font-weight: 700">All threads</th><td style="text-align: right; padding: 9px 12px; font-weight: 700">{{ totalTokens }}</td><td style="text-align: right; padding: 9px 12px; font-weight: 700">100%</td><td style="text-align: right; padding: 9px 0 9px 12px; font-weight: 700">{{ totalPoints }}</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section aria-labelledby="sug-h" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div style="flex: 999 1 560px; min-width: 0; background: #FFFFFF; border: 1px solid #E3E6EB; border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px">
+<h2 id="sug-h" style="margin: 0; font-size: 16px; font-weight: 700">This week’s cap, and where it is heading</h2>
+<span style="font-size: 13px; color: #5B6370">Resets Tue 1 Dec, 08:00 · estimates, could be 10 to 20% off</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 16px; height: 0; border-top: 2px solid #14171C"></span>Used so far</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 16px; height: 0; border-top: 2px dotted #5B6370"></span>Pace before the fix</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 16px; height: 0; border-top: 2px dotted #14171C"></span>Pace since the fix</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 16px; height: 0; border-top: 2.5px dashed #0B6B60"></span>With the ticked suggestions</span>
+</div>
+<svg viewBox="0 0 {{ fw }} {{ fh }}" width="100%" role="img" aria-label="{{ fAria }}" style="display: block; font-family: Inter, system-ui, sans-serif">
+<sc-for list="{{ fgrid }}" as="g" hint-placeholder-count="5"><line x1="{{ g.x1 }}" x2="{{ g.x2 }}" y1="{{ g.y }}" y2="{{ g.y }}" stroke="{{ g.stroke }}" stroke-width="{{ g.sw }}" stroke-dasharray="{{ g.dash }}"></line><text x="{{ g.tx }}" y="{{ g.ty }}" text-anchor="end" font-size="12" fill="#5B6370">{{ g.label }}</text></sc-for>
+<sc-for list="{{ fticks }}" as="x" hint-placeholder-count="7"><text x="{{ x.x }}" y="{{ x.y }}" text-anchor="middle" font-size="12" fill="#5B6370">{{ x.label }}</text></sc-for>
+<path d="{{ band }}" fill="#DDF3F0" stroke="none"></path>
+<line x1="{{ nowX }}" x2="{{ nowX }}" y1="{{ fTop }}" y2="{{ fBottom }}" stroke="#E3E6EB" stroke-width="1"></line>
+<text x="{{ nowX }}" y="{{ nowLabelY }}" text-anchor="middle" font-size="12" font-weight="600" fill="#3B424D">Now</text>
+<path d="{{ beforeD }}" fill="none" stroke="#5B6370" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"></path>
+<path d="{{ paceD }}" fill="none" stroke="#14171C" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"></path>
+<path d="{{ withD }}" fill="none" stroke="#0B6B60" stroke-width="2.5" stroke-dasharray="7 5" stroke-linecap="round"></path>
+<path d="{{ actualD }}" fill="none" stroke="#14171C" stroke-width="2" stroke-linejoin="round"></path>
+<sc-for list="{{ fends }}" as="e" hint-placeholder-count="3"><text x="{{ e.x }}" y="{{ e.y }}" font-size="12" font-weight="{{ e.w }}" fill="{{ e.fill }}" text-anchor="end">{{ e.label }}</text></sc-for>
+</svg>
+<p style="margin: 0; font-size: 13px; color: #3B424D">{{ forecastLine }}</p>
+</div>
+
+<div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; gap: 8px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 700">Suggestions</h2>
+<span style="font-size: 13px; color: #5B6370">from the optimiser · week of 23 Nov</span>
+</div>
+<sc-for list="{{ suggs }}" as="g" hint-placeholder-count="4">
+<article style="background: {{ g.bg }}; border: 1px {{ g.bs }} {{ g.bd }}; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+<span style="display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: {{ g.kFg }}"><span>{{ g.kicker }}</span><span style="margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 600; color: #5B6370">{{ g.sure }}</span></span>
+<h3 style="margin: 0; font-size: 15px; font-weight: 600">{{ g.title }}</h3>
+<span style="font-size: 13px; font-weight: 600; color: {{ g.saveFg }}">{{ g.saveLine }}</span>
+<span style="font-size: 12px; color: #3B424D">{{ g.basis }}</span>
+<sc-if value="{{ g.applied }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 12px; color: #3B424D">{{ g.predicted }}</span>
+<span style="font-size: 13px; font-weight: 600; color: #0B6B4B">{{ g.measured }}</span>
+</sc-if>
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 2px">
+<sc-if value="{{ g.canForecast }}" hint-placeholder-val="{{ true }}">
+<label style="min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer"><input type="checkbox" checked="{{ g.on }}" onChange="{{ g.toggle }}" style="width: 18px; height: 18px; accent-color: #0B6B60">Show in the forecast</label>
+</sc-if>
+<button onClick="{{ g.open }}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #E3E6EB; background: #FFFFFF; cursor: pointer; font-size: 13px; font-weight: 600">Details</button>
+</span>
+</article>
+</sc-for>
+<p style="margin: 0; font-size: 12px; color: #5B6370">The board changes nothing. Approve a change in your own repo; the board then tracks what it really saved.</p>
+</div>
+</section>
+
+</div>
+
+<sc-if value="{{ hasSel }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; display: flex; justify-content: flex-end">
+<button aria-label="Close details" onClick="{{ close }}" style="position: absolute; inset: 0; border: 0; background: rgba(20,23,28,0.32); cursor: pointer"></button>
+<aside aria-label="Suggestion details" style="position: relative; width: 480px; max-width: 100%; box-shadow: -12px 0 32px rgba(20,23,28,0.12); background: #FFFFFF; padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; overflow-y: auto">
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 3px 10px; border-radius: 999px; background: #DDF3F0; color: #0B6B60">{{ sel.kicker }}</span>
+<span style="font-size: 12px; color: #5B6370">{{ sel.process }}</span>
+<button aria-label="Close" onClick="{{ close }}" style="margin-left: auto; width: 44px; height: 44px; border-radius: 10px; border: 1px solid #E3E6EB; background: #FFFFFF; cursor: pointer; display: inline-flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14171C" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<h2 style="margin: 0; font-size: 21px; font-weight: 700; line-height: 1.3">{{ sel.title }}</h2>
+<div style="display: flex; flex-direction: column; gap: 4px; background: #DDF3F0; border: 1px solid #A9DDD5; border-radius: 10px; padding: 12px 14px">
+<span style="font-size: 14px; font-weight: 700; color: #0B6B60">{{ sel.saveLine }}</span>
+<span style="font-size: 13px; color: #3B424D">{{ sel.basis }}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #5B6370">Proposed change</h3>
+<p style="margin: 0">{{ sel.change }}</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #5B6370">How the estimate is made</h3>
+<p style="margin: 0; font-size: 13px; color: #3B424D">The tokens these runs would not have used this week, turned into points of the cap with each model’s weight on this plan. The range is the spread across the runs. After you apply it, the board compares the real line with this estimate.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #5B6370">Evidence · {{ sel.runs }} runs</h3>
+<ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px"><sc-for list="{{ sel.evidence }}" as="x" hint-placeholder-count="3"><li>{{ x }}</li></sc-for></ul>
+</div>
+<p style="margin: 0; font-size: 13px; color: #5B6370">Approve it in your own repo; the board changes nothing. The card closes when the change ships and the saving is measured.</p>
+</aside>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2000}}'>
+var CONFIG = {"theme": {"ground": "#F5F6F8", "card": "#FFFFFF", "border": "#E3E6EB", "text": "#14171C", "muted": "#5B6370", "sub": "#3B424D", "track": "#E9ECF0", "needBg": "#FDEBD8", "needBd": "#F0C9A0", "needFg": "#9A3F00", "sliceBg": "#E6EEFC", "sliceBd": "#BFD0F5", "sliceFg": "#1D4ED8", "bugBg": "#FCE4E4", "bugBd": "#F3BDBA", "bugFg": "#B42318", "probBg": "#EFE7FB", "probBd": "#D6C4F2", "probFg": "#6B2FBF", "nowBg": "#1D4ED8", "nowFg": "#FFFFFF", "doneFg": "#0B6B4B", "chip": "#F0F2F5", "tabBg": "#E9ECF0", "tabOn": "#FFFFFF", "scrim": "rgba(20,23,28,0.32)", "shadow": "-12px 0 32px rgba(20,23,28,0.12)", "link": "#1D4ED8", "btnBg": "#14171C", "btnFg": "#FFFFFF", "findBg": "#DDF3F0", "findBd": "#A9DDD5", "findFg": "#0B6B60", "goodBg": "#DDF3E9", "goodBd": "#A8DCC4", "otherC": "#8A93A1", "series": ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]}, "phone": false, "init": {"range": "week"}, "data": {"threads": [{"id": "main", "label": "main session \u00b7 example-app", "env": "laptop"}, {"id": "night", "label": "Night builds \u00b7 example-app", "env": "cloud VM"}, {"id": "chat", "label": "Claude chat", "env": "desktop and phone"}, {"id": "refine", "label": "Refine ideas \u00b7 notes-site", "env": "laptop"}, {"id": "tools", "label": "Cleanup \u00b7 tools", "env": "laptop"}, {"id": "other", "label": "Everything else", "env": ""}], "tok": {"main": 1600000.0, "night": 1100000.0, "chat": 900000.0, "refine": 1400000.0, "tools": 2500000.0, "other": 1500000.0}, "ranges": {"week": {"labels": ["Tue 24 08:00", "Tue 24 14:00", "Tue 24 20:00", "Wed 25 02:00", "Wed 25 08:00", "Wed 25 14:00", "Wed 25 20:00", "Thu 26 02:00", "Thu 26 08:00", "Thu 26 14:00", "Thu 26 20:00", "Fri 27 02:00", "Fri 27 08:00", "Fri 27 14:00", "Fri 27 20:00", "Sat 28 02:00", "Sat 28 08:00"], "bucket": "6 h", "span": "Tue 24 08:00 to now (window resets Tue 1 Dec, 08:00)", "series": {"main": [0.262, 1.25, 1.744, 1.744, 0.366, 1.75, 2.442, 2.442, 0.419, 2.0, 2.791, 2.791, 0.392, 1.875, 1.971, 0.68, 0.085], "night": [1.5, 0.562, 0.375, 0.562, 2.0, 0.75, 0.5, 0.75, 1.75, 0.656, 0.437, 0.656, 2.0, 0.75, 0.5, 0.75, 1.666], "chat": [0.031, 0.326, 0.62, 0.522, 0.041, 0.434, 0.827, 0.696, 0.02, 0.217, 0.414, 0.348, 0.031, 0.326, 0.62, 0.522, 0.026], "refine": [0.0, 0.0, 0.0, 0.0, 0.052, 0.25, 0.349, 0.349, 0.104, 0.5, 0.698, 0.698, 0.026, 0.125, 0.175, 0.175, 0.018], "tools": [0.026, 0.125, 0.175, 0.175, 0.016, 0.075, 0.104, 0.104, 0.01, 0.05, 0.07, 0.07, 0.021, 0.1, 0.14, 0.14, 0.018], "other": [0.026, 0.125, 0.175, 0.175, 0.031, 0.15, 0.209, 0.209, 0.021, 0.1, 0.14, 0.14, 0.026, 0.125, 0.175, 0.175, 0.022]}, "fixAt": 14.528333333333334, "n": 17}, "day": {"labels": ["Fri 27 13:00", "Fri 27 14:00", "Fri 27 15:00", "Fri 27 16:00", "Fri 27 17:00", "Fri 27 18:00", "Fri 27 19:00", "Fri 27 20:00", "Fri 27 21:00", "Fri 27 22:00", "Fri 27 23:00", "Sat 28 00:00", "Sat 28 01:00", "Sat 28 02:00", "Sat 28 03:00", "Sat 28 04:00", "Sat 28 05:00", "Sat 28 06:00", "Sat 28 07:00", "Sat 28 08:00", "Sat 28 09:00", "Sat 28 10:00", "Sat 28 11:00", "Sat 28 12:00"], "bucket": "1 h", "span": "Fri 27 13:00 to Sat 28 13:00", "series": {"main": [0.0654, 0.0654, 0.0654, 0.436, 0.436, 0.436, 0.436, 0.436, 0.436, 0.436, 0.436, 0.1134, 0.1134, 0.1134, 0.1134, 0.1134, 0.1134, 0.1134, 0.1134, 0.017, 0.017, 0.017, 0.017, 0.017], "night": [0.3333, 0.3333, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.0833, 0.3333, 0.3333, 0.3333, 0.3333, 0.3333, 0.3333], "chat": [0.0052, 0.0052, 0.0052, 0.0052, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.1034, 0.0052, 0.0052, 0.0052, 0.0052, 0.0052, 0.0052], "refine": [0.0044, 0.0044, 0.0044, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0035, 0.0035, 0.0035, 0.0035, 0.0035], "tools": [0.0035, 0.0035, 0.0035, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0233, 0.0035, 0.0035, 0.0035, 0.0035, 0.0035], "other": [0.0044, 0.0044, 0.0044, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0291, 0.0044, 0.0044, 0.0044, 0.0044, 0.0044]}, "fixAt": 10.170000000000002, "n": 24}, "month": {"labels": ["Thu 29 Oct", "Fri 30", "Sat 31", "Sun 1 Nov", "Mon 2", "Tue 3", "Wed 4", "Thu 5", "Fri 6", "Sat 7", "Sun 8", "Mon 9", "Tue 10", "Wed 11", "Thu 12", "Fri 13", "Sat 14", "Sun 15", "Mon 16", "Tue 17", "Wed 18", "Thu 19", "Fri 20", "Sat 21", "Sun 22", "Mon 23", "Tue 24", "Wed 25", "Thu 26", "Fri 27", "Sat 28"], "bucket": "1 day", "span": "Thu 29 Oct to Sat 28 Nov", "series": {"main": [1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 5.5, 5.65, 5.8, 5.95, 6.1, 6.25, 6.4, 6.55, 6.7, 6.85, 7.0, 7.15, 7.3, 7.45, 7.6, 7.75, 1.74], "night": [2.78, 3.04, 3.26, 3.88, 2.9, 2.54, 3.16, 2.88, 3.21, 2.89, 2.85, 2.71, 2.97, 2.56, 2.78, 3.52, 2.43, 3.91, 3.11, 2.42, 2.86, 2.49, 2.47, 3.25, 2.79, 3.82, 2.79, 2.48, 3.84, 2.55, 2.94], "chat": [0.92, 1.9, 1.13, 1.79, 1.55, 1.53, 0.91, 1.89, 1.3, 1.78, 1.44, 1.3, 1.7, 0.87, 1.2, 1.88, 1.15, 1.54, 0.96, 0.85, 0.92, 0.87, 1.39, 1.73, 1.29, 1.8, 1.05, 1.91, 1.58, 1.05, 1.59], "refine": [0.41, 1.34, 0, 1.36, 1.18, 1.04, 1.65, 0.82, 0.88, 0, 0.58, 0, 0.24, 0.03, 0, 1.7, 1.72, 1.38, 0.38, 0, 1.76, 0, 0.07, 0.44, 0, 0.65, 0.03, 0.8, 1.32, 1.51, 1.34], "tools": [0.16, 0.41, 0.14, 0.42, 0.44, 0.3, 0.45, 0.45, 0.27, 0.12, 0.24, 0.35, 0.32, 0.41, 0.28, 0.39, 0.41, 0.22, 0.48, 0.41, 0.27, 0.37, 0.5, 0.5, 0.27, 0.11, 0.45, 0.5, 0.4, 0.46, 0.36], "other": [0.33, 0.39, 0.39, 0.38, 0.65, 0.37, 0.52, 0.64, 0.36, 0.55, 0.7, 0.41, 0.66, 0.55, 0.32, 0.68, 0.46, 0.38, 0.43, 0.45, 0.38, 0.36, 0.35, 0.49, 0.4, 0.4, 0.36, 0.46, 0.5, 0.67, 0.63]}, "fixAt": 29.633333333333333, "n": 31, "resets": [5, 12, 19, 26]}}, "cum": [0.31, 0.62, 0.92, 1.23, 1.54, 1.85, 2.15, 2.27, 2.69, 3.2, 3.72, 4.23, 4.75, 5.26, 5.78, 6.29, 6.81, 7.32, 7.84, 8.35, 8.87, 9.38, 9.9, 10.5, 10.92, 11.34, 11.75, 12.17, 12.59, 13.01, 13.43, 13.59, 14.2, 14.94, 15.68, 16.42, 17.15, 17.89, 18.63, 19.37, 20.11, 20.85, 21.59, 22.32, 23.06, 23.8, 24.54, 25.4, 25.79, 26.17, 26.56, 26.95, 27.34, 27.72, 28.11, 28.28, 28.97, 29.73, 30.49, 31.25, 32.0, 32.76, 33.52, 34.28, 35.04, 35.8, 36.55, 37.31, 38.07, 38.83, 39.59, 40.5, 40.91, 41.33, 41.75, 42.16, 42.58, 43.0, 43.41, 43.58, 44.18, 44.89, 45.59, 46.3, 47.0, 47.71, 48.41, 49.11, 49.5, 49.88, 50.26, 50.64, 51.02, 51.4, 51.78, 52.32, 52.68, 53.05, 53.42, 53.79, 54.15], "now": 101, "fixH": 87.17, "paceAfter": 0.3876, "paceBefore": 0.6181, "weekHours": 168, "sugg": [{"id": "s1", "title": "Stop review pass 3 when pass 2 found nothing", "process": "slice/review", "detector": "Low-yield reviews", "runs": 12, "tokensWeek": 2100000.0, "pointsWeek": 2.8, "spread": 0.5, "sure": "Fairly sure", "evidence": ["example-app/slice-7 \u00b7 review pass 3 \u00b7 16 min \u00b7 0 found", "example-app/slice-8 \u00b7 review pass 3 \u00b7 12 min \u00b7 0 found", "notes-site/slice-2 \u00b7 review pass 3 \u00b7 15 min \u00b7 1 found, 0 fixed"], "change": "In the slice-build skill: skip pass 3 when pass 2 found nothing.", "thread": "night", "status": "new"}, {"id": "s3", "title": "Use model-mid for plan-sync steps", "process": "plan/sync", "detector": "Big model on a mechanical step", "runs": 31, "tokensWeek": 3900000.0, "pointsWeek": 4.6, "spread": 0.9, "sure": "Rough guess", "evidence": ["31 plan-sync steps this week, all on model-large", "Median 120k tokens a step; the step only copies tables"], "change": "In the plan-sync script: run on model-mid.", "thread": "night", "status": "new"}, {"id": "s2", "title": "Run lint once, after the last fix", "process": "slice/implement", "detector": "Duplicate work in a run", "runs": 8, "tokensWeek": null, "secondsWeek": 1900, "pointsWeek": null, "sure": "Fairly sure", "evidence": ["8 builds \u00b7 npm run lint ran 3 times each on the same files"], "change": "In the slice-build skill: lint once, after the last fix.", "thread": "night", "status": "new"}, {"id": "s0", "title": "main re-read the whole plan on every prompt", "process": "session/main", "detector": "Repeated reads", "runs": 140, "tokensWeek": null, "pointsWeek": null, "sure": "Applied", "evidence": ["140 prompts on Thu 26 and Fri 27 each read plan.md and every slice file"], "change": "Applied Fri 27, 23:10: main reads only the slices a prompt names.", "thread": "main", "status": "applied", "predicted": "Predicted: main drops about 70%", "measured": "Measured since: down 74% (14 h of data, an early read)"}]}};
+var T = CONFIG.theme, D = CONFIG.data, PH = !!CONFIG.phone;
+var COLORS = T.series;
+function fmtTok(v) { return v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + ' M' : Math.round(v / 1e3) + 'k'; }
+function fmtPts(v) { return (v < 10 ? v.toFixed(1) : Math.round(v)) + '%'; }
+class Component extends DCLogic {
+  renderVals() {
+    var self = this, cur = this.state || {}, init = CONFIG.init || {};
+    var range = cur.range || init.range || 'week', mode = cur.mode || init.mode || 'pct';
+    var picked = cur.picked || init.picked || { s1: true, s3: true };
+    var selId = cur.sel !== undefined ? cur.sel : (init.sel || null);
+    var R = D.ranges[range];
+    var names = { day: 'the last 24 hours', week: 'this week', month: 'the last 30 days' };
+    var conv = function (th, v) { return mode === 'pct' ? v : v * D.tok[th]; };
+    // series totals
+    var totals = D.threads.map(function (t, i) {
+      var pts = R.series[t.id].reduce(function (a, b) { return a + b; }, 0);
+      return { t: t, i: i, pts: pts, tok: pts * D.tok[t.id] };
+    });
+    var allPts = totals.reduce(function (a, x) { return a + x.pts; }, 0), allTok = totals.reduce(function (a, x) { return a + x.tok; }, 0);
+    var order = totals.slice().sort(function (a, b) { return b.tok - a.tok; });
+    // line chart geometry
+    var W = PH ? 360 : 1000, H = PH ? 230 : 300, L = PH ? 40 : 56, Rr = PH ? 8 : 170, Tp = 16, B = 34;
+    var pw = W - L - Rr, ph = H - Tp - B, n = R.n;
+    var max = 0;
+    D.threads.forEach(function (t) { R.series[t.id].forEach(function (v) { max = Math.max(max, conv(t.id, v)); }); });
+    var nice = function (m) { var p = Math.pow(10, Math.floor(Math.log10(m))); var s = [1, 2, 2.5, 5, 10].map(function (k) { return k * p; }).find(function (k) { return k >= m; }); return s; };
+    var top = nice(max * 1.08);
+    var x = function (i) { return L + pw * (n === 1 ? 0 : i / (n - 1)); };
+    var y = function (v) { return Tp + ph * (1 - v / top); };
+    var lines = D.threads.map(function (t, i) {
+      var d = R.series[t.id].map(function (v, k) { return (k ? 'L' : 'M') + x(k).toFixed(1) + ',' + y(conv(t.id, v)).toFixed(1); }).join(' ');
+      return { d: d, color: t.id === 'other' ? T.otherC : COLORS[i], width: t.id === 'main' ? 2.5 : 2 };
+    }).reverse();
+    var grid = [0, 0.25, 0.5, 0.75, 1].map(function (f) { var v = top * f; return { x1: L, x2: W - Rr, y: y(v).toFixed(1), tx: L - 8, ty: (y(v) + 4).toFixed(1), label: mode === 'pct' ? (v === 0 ? '0' : (v < 1 ? v.toFixed(2) : v.toFixed(1)) + '%') : (v === 0 ? '0' : fmtTok(v)) }; });
+    var step = Math.ceil(n / (PH ? 4 : 7));
+    var xticks = R.labels.map(function (l, k) { return { k: k, x: x(k).toFixed(1), y: H - 10, label: PH ? l.split(' ')[0] + (range === 'day' ? ' ' + l.split(' ')[2] : '') : l }; }).filter(function (t) { return t.k % step === 0; });
+    var markers = [];
+    if (R.fixAt >= 0 && R.fixAt <= n - 1) markers.push({ x: x(R.fixAt).toFixed(1), y1: Tp, y2: Tp + ph, color: T.doneFg, tx: (x(R.fixAt) - 6).toFixed(1), ty: Tp + 12, anchor: 'end', label: PH ? 'Fix' : 'Fix to main merged · Fri 23:10' });
+    (R.resets || []).forEach(function (k) { markers.push({ x: x(k).toFixed(1), y1: Tp, y2: Tp + ph, color: T.muted, tx: (x(k) + 4).toFixed(1), ty: Tp + 12, anchor: 'start', label: 'Reset' }); });
+    var endLabels = [];
+    if (!PH) {
+      var used = [];
+      order.slice(0, 4).forEach(function (o) {
+        var last = R.series[o.t.id][n - 1]; var yy = y(conv(o.t.id, last)) + 4;
+        used.forEach(function (u) { if (Math.abs(u - yy) < 14) yy = u + 14; }); used.push(yy);
+        endLabels.push({ x: (W - Rr + 8).toFixed(1), y: yy.toFixed(1), label: o.t.label.split(' · ')[0] });
+      });
+    }
+    var hovers = R.labels.map(function (l, k) {
+      var tip = l + ': ' + D.threads.map(function (t) { var v = conv(t.id, R.series[t.id][k]); return t.label.split(' · ')[0] + ' ' + (mode === 'pct' ? v.toFixed(2) + '%' : fmtTok(v)); }).join(', ');
+      return { x: (x(k) - pw / (2 * (n - 1))).toFixed(1), y: Tp, w: (pw / (n - 1)).toFixed(1), h: ph, tip: tip };
+    });
+    var rows = order.map(function (o) { return { label: o.t.label, env: o.t.env || 'several', color: o.t.id === 'other' ? T.otherC : COLORS[o.i], tokens: fmtTok(o.tok), share: Math.round(o.tok / allTok * 100) + '%', points: range === 'month' ? o.pts.toFixed(0) + ' pts' : fmtPts(o.pts) }; });
+    // forecast (always the current week)
+    var FW = PH ? 360 : 760, FH = PH ? 220 : 280, FL = PH ? 40 : 48, FR = PH ? 8 : 130, FT = 14, FB = 30;
+    var fpw = FW - FL - FR, fph = FH - FT - FB;
+    var fx = function (h) { return FL + fpw * h / D.weekHours; }, fy = function (v) { return FT + fph * (1 - Math.min(v, 110) / 110); };
+    var nowV = D.cum[D.now - 1], left = D.weekHours - D.now;
+    var actualD = D.cum.map(function (v, h) { return (h ? 'L' : 'M') + fx(h + 1).toFixed(1) + ',' + fy(v).toFixed(1); }).join(' ');
+    var fixV = D.cum[Math.floor(D.fixH)];
+    var beforeEnd = fixV + D.paceBefore * (D.weekHours - D.fixH);
+    var paceEnd = nowV + D.paceAfter * left;
+    var saved = D.sugg.filter(function (s) { return picked[s.id] && s.pointsWeek; }).reduce(function (a, s) { return a + s.pointsWeek * left / D.weekHours; }, 0);
+    var spread = D.sugg.filter(function (s) { return picked[s.id] && s.pointsWeek; }).reduce(function (a, s) { return a + s.spread * left / D.weekHours; }, 0);
+    var withEnd = paceEnd - saved;
+    var bandHi = withEnd + (withEnd - nowV) * 0.15 + spread, bandLo = withEnd - (withEnd - nowV) * 0.15 - spread;
+    var hitHour = D.fixH + (100 - fixV) / D.paceBefore;
+    var beforeD = 'M' + fx(D.fixH).toFixed(1) + ',' + fy(fixV).toFixed(1) + ' L' + fx(Math.min(hitHour, D.weekHours)).toFixed(1) + ',' + fy(Math.min(beforeEnd, 100)).toFixed(1);
+    var paceD = 'M' + fx(D.now).toFixed(1) + ',' + fy(nowV).toFixed(1) + ' L' + fx(D.weekHours).toFixed(1) + ',' + fy(paceEnd).toFixed(1);
+    var withD = 'M' + fx(D.now).toFixed(1) + ',' + fy(nowV).toFixed(1) + ' L' + fx(D.weekHours).toFixed(1) + ',' + fy(withEnd).toFixed(1);
+    var band = 'M' + fx(D.now).toFixed(1) + ',' + fy(nowV).toFixed(1) + ' L' + fx(D.weekHours).toFixed(1) + ',' + fy(bandHi).toFixed(1) + ' L' + fx(D.weekHours).toFixed(1) + ',' + fy(bandLo).toFixed(1) + ' Z';
+    var fgrid = [0, 25, 50, 75, 100].map(function (v) { return { x1: FL, x2: FW - FR, y: fy(v).toFixed(1), tx: FL - 8, ty: (fy(v) + 4).toFixed(1), label: v === 100 ? 'Cap' : v + '%', stroke: v === 100 ? T.bugFg : T.track, sw: v === 100 ? 1.5 : 1, dash: v === 100 ? '5 4' : '' }; });
+    var days = ['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon'];
+    var fticks = days.map(function (d, k) { return { x: fx(k * 24 + 12).toFixed(1), y: FH - 8, label: d }; });
+    var fends = PH ? [] : [
+      { x: (FW - 4).toFixed(1), y: (fy(Math.min(beforeEnd, 100)) + 4).toFixed(1), label: 'Cap reached Mon ' + String(Math.floor((hitHour + 8) % 24)).padStart(2, '0') + ':00', fill: T.muted, w: '400' },
+      { x: (FW - 4).toFixed(1), y: (fy(paceEnd) - 6).toFixed(1), label: Math.round(paceEnd) + '% at this pace', fill: T.text, w: '600' },
+      { x: (FW - 4).toFixed(1), y: (fy(withEnd) + 16).toFixed(1), label: 'about ' + Math.round(withEnd) + '% with them', fill: T.findFg, w: '700' }
+    ];
+    var nTicked = D.sugg.filter(function (s) { return picked[s.id] && s.pointsWeek; }).length;
+    var forecastLine = 'Used so far: ' + Math.round(nowV) + '%. Before the fix to main this week was heading for the cap by Monday. At the pace since the fix it ends near ' + Math.round(paceEnd) + '%' + (nTicked ? '; with the ' + nTicked + ' ticked suggestion' + (nTicked > 1 ? 's' : '') + ', about ' + Math.round(withEnd) + '% (' + Math.round(bandLo) + ' to ' + Math.round(bandHi) + '%).' : '.');
+    var suggs = D.sugg.map(function (s) {
+      var applied = s.status === 'applied', can = !!s.pointsWeek;
+      var saveLine = applied ? 'Applied Fri 27, 23:10' : can ? 'Saves about ' + fmtTok(s.tokensWeek) + ' tokens a week, ' + s.pointsWeek.toFixed(1) + ' points of the cap (±' + s.spread + ')' : 'Saves time only: about ' + Math.round(s.secondsWeek / 60) + ' min a week; no token saving to forecast';
+      return { title: s.title, kicker: applied ? 'Applied · ' + s.detector : s.detector, sure: s.sure, saveLine: saveLine, saveFg: applied ? T.doneFg : can ? T.findFg : T.sub,
+        basis: s.runs + ' runs · ' + s.process + (s.thread ? ' · mostly ' + D.threads.find(function (t) { return t.id === s.thread; }).label : ''),
+        applied: applied, predicted: s.predicted || '', measured: s.measured || '', canForecast: can && !applied, on: !!picked[s.id],
+        bg: applied ? T.goodBg : can ? T.findBg : T.card, bd: applied ? T.goodBd : T.findBd, bs: can || applied ? 'solid' : 'dashed', kFg: applied ? T.doneFg : T.findFg,
+        toggle: function () { var p = Object.assign({}, picked); p[s.id] = !picked[s.id]; self.setState({ picked: p }); },
+        open: function () { self.setState({ sel: s.id }); } };
+    });
+    var S = D.sugg.find(function (s) { return s.id === selId; });
+    var sel = S ? suggs[D.sugg.indexOf(S)] : suggs[0];
+    var selFull = Object.assign({}, sel, { process: (S || D.sugg[0]).process, change: (S || D.sugg[0]).change, evidence: (S || D.sugg[0]).evidence, runs: (S || D.sugg[0]).runs });
+    var pick = function (k, v) { return function () { var o = {}; o[k] = v; self.setState(o); }; };
+    var btn = function (label, on, fn) { return { label: label, on: on, pick: fn, bg: on ? T.tabOn : 'transparent', w: on ? '600' : '500', fg: on ? T.text : T.sub }; };
+    var top1 = order[0];
+    return {
+      span: R.span, rangeName: names[range],
+      rangeBtns: [btn('24 h', range === 'day', pick('range', 'day')), btn('This week', range === 'week', pick('range', 'week')), btn('30 days', range === 'month', pick('range', 'month'))],
+      modeBtns: [btn('% of the cap', mode === 'pct', pick('mode', 'pct')), btn('Tokens', mode === 'tokens', pick('mode', 'tokens'))],
+      unitLine: (mode === 'pct' ? 'Points of the cap' : 'Tokens') + ' per ' + R.bucket + ' · hover a point for every thread',
+      totalTokens: fmtTok(allTok), totalPoints: range === 'month' ? Math.round(allPts) + ' pts' : fmtPts(allPts), pointsLine: range === 'month' ? 'tokens reported · ' + Math.round(allPts) + ' cap points, summed over the 5 weekly windows it touches' : 'tokens reported · ' + fmtPts(allPts) + ' of ' + (range === 'week' ? 'this week’s cap' : 'the weekly cap'),
+      topLabel: top1.t.label, topLine: fmtTok(top1.tok) + ' tokens · ' + Math.round(top1.tok / allTok * 100) + '% of all usage · ' + (range === 'month' ? Math.round(top1.pts) + ' cap points' : fmtPts(top1.pts) + ' of the cap'),
+      hasImpact: range !== 'month',
+      legend: D.threads.map(function (t, i) { return { label: t.label, color: t.id === 'other' ? T.otherC : COLORS[i] }; }),
+      cw: W, ch: H, chartAria: 'Consumption per ' + R.bucket + ' by thread over ' + names[range] + '; the table below has the numbers.',
+      grid: grid, xticks: xticks, markers: markers, lines: lines, endLabels: endLabels, hovers: hovers, rows: rows,
+      fw: FW, fh: FH, fAria: 'Cap used this week so far and three forecasts to the reset; numbers in the line below.', fgrid: fgrid, fticks: fticks, band: band,
+      nowX: fx(D.now).toFixed(1), fTop: FT, fBottom: FT + fph, nowLabelY: FT + 10, beforeD: beforeD, paceD: paceD, withD: withD, actualD: actualD, fends: fends, forecastLine: forecastLine,
+      suggs: suggs, hasSel: !!S, sel: selFull, close: function () { self.setState({ sel: null }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

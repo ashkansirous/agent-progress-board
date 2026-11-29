@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Consumption: loading, empty, forecast not ready, failed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit}
+</style>
+</helmet>
+<div style="width: 1280px; height: 560px; box-sizing: border-box; padding: 40px; background: #F5F6F8; color: #14171C; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px">
+<section aria-label="Loading (after 500 ms)" style="background: #FFFFFF; border: 1px solid #E3E6EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px"><h2 style="margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #5B6370">Loading (after 500 ms)</h2><div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><div aria-hidden="true" style="width: 100%; height: 70px; border-radius: 10px; background: #F0F2F5"></div><div aria-hidden="true" style="width: 100%; height: 70px; border-radius: 10px; background: #F0F2F5"></div></div><div aria-hidden="true" style="width: 100%; height: 160px; border-radius: 10px; background: #F0F2F5"></div><div aria-hidden="true" style="width: 100%; height: 90px; border-radius: 10px; background: #F0F2F5"></div><p style="margin: 0; font-size: 13px; color: #5B6370">Loading consumption…</p></section><section aria-label="Nothing reported in this range" style="background: #FFFFFF; border: 1px solid #E3E6EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px"><h2 style="margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #5B6370">Nothing reported in this range</h2><div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#5B6370" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 7-8"></path><path d="M3 21h18"></path></svg><p style="margin: 0; font-size: 18px; font-weight: 700">No usage in this range</p><p style="margin: 0; max-width: 260px; color: #5B6370">No agent or chat reported tokens in the last 24 hours. Pick a longer range to see earlier use.</p></div></section><section aria-label="Forecast not ready" style="background: #FFFFFF; border: 1px solid #E3E6EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px"><h2 style="margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #5B6370">Forecast not ready</h2><div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#0B6B60" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><p style="margin: 0; font-size: 18px; font-weight: 700">Too early to forecast</p><p style="margin: 0; max-width: 260px; color: #5B6370">The week started 3 hours ago. The forecast and the suggestions’ effect show after 12 hours of reports.</p></div></section><section aria-label="Failed load" style="background: #FFFFFF; border: 1px solid #E3E6EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px"><h2 style="margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #5B6370">Failed load</h2><div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9.5 17h-19z"></path><path d="M12 10v4"></path><path d="M12 17.5v.01"></path></svg><p style="margin: 0; font-size: 18px; font-weight: 700">Couldn’t load consumption</p><p style="margin: 0; max-width: 260px; color: #5B6370">The usage API answered 503 (service unavailable).</p><button style="margin-top: 4px; min-height: 44px; padding: 0 22px; border-radius: 10px; border: 0; background: #14171C; color: #FFFFFF; font-weight: 600; cursor: pointer">Retry</button></div></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":560}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

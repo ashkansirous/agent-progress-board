@@ -506,11 +506,16 @@ export function withCosts(steps, id, root, now = Date.now()) {
   const tasks = readTasks(id, root);
   const rows = agentRows(agents, id, root, now);
   if ((!tasks.some((task) => costs[task.taskId]) && Object.keys(rows).length === 0) || !Array.isArray(steps)) return steps;
+  const taken = new Set(); // a task serves one label-matched step: a repeated subject goes to the next task (Slice 65)
   const taskFor = (step, top) => {
     const own = tasks.find((task) => step.id === taskRowId(task.taskId));
     if (own || !top || String(step.id || '').startsWith(TASK_ID_PREFIX)) return own && costs[own.taskId] ? own : undefined;
-    const at = matchTaskIndex(tasks, step.label); // the one matcher (Slice 60 Decision 5)
-    return at >= 0 && costs[tasks[at].taskId] ? tasks[at] : undefined;
+    // only a task this step can use is taken: an earlier pending step of the same label leaves it for a later done one
+    const free = tasks.filter((task) => !taken.has(task) && costs[task.taskId] && finishedRow(step, task));
+    const at = matchTaskIndex(free, step.label); // the one matcher (Slice 60 Decision 5)
+    if (at < 0) return undefined;
+    taken.add(free[at]);
+    return free[at];
   };
   const costFor = (step, top) => {
     const row = rows[step.id];

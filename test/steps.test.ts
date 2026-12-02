@@ -198,6 +198,15 @@ describe("the step tree (Slice 39)", () => {
     expect(() => normalizeSteps(parent(MAX_STEPS))).toThrow(/at most 200/);
   });
 
+  it("holds the 200-step bound at depth 3: 200 in all pass, 201 are refused (review 3 finding 3)", () => {
+    const leaves = (count: number): StepInput[] => Array.from({ length: count }, (_, i) => ({ label: `l${i}`, state: StepState.Pending }));
+    const deeper = (count: number): StepInput[] => [
+      { label: "P", state: StepState.Active, children: [{ label: "Q", state: StepState.Active, children: leaves(count) }] },
+    ];
+    expect(normalizeSteps(deeper(MAX_STEPS - 2))).toHaveLength(1);
+    expect(() => normalizeSteps(deeper(MAX_STEPS - 1))).toThrow(/at most 200 steps in all/);
+  });
+
   it("lets a flat resend name a stored child by id next to its parent without an id collision", () => {
     const stored = normalizeSteps([{ label: "P", state: StepState.Active, children: [{ label: "x", state: StepState.Active, id: "a" }, { label: "y", state: StepState.Pending }] }], { now: T1 })!;
     const resent = normalizeSteps([{ label: "P", state: StepState.Active }, { label: "x", state: StepState.Active, id: "a" }], { previous: stored, now: T1 })!;

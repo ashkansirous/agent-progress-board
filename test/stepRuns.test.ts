@@ -334,6 +334,12 @@ describe("Slice 65 cost rules", () => {
     expect(noModels[0]!.cost_ref).toBeUndefined();
   });
 
+  it("sets no cost_ref for a done step built without times: no row is stored for it (review finding 4)", () => {
+    const timeless = normalizeSteps([{ id: "a", label: "Step a", state: StepState.Done, cost: COST }])!;
+    expect(timeless[0]!.cost_ref).toBeUndefined();
+    expect(normalizeSteps([doneStep("a", COST)])![0]!.cost_ref).toBeDefined();
+  });
+
   it("drops a cost over the size bound", () => {
     expect(runsOf([doneStep("a", { ...COST, writer: "w".repeat(100), models: Array.from({ length: 20 }, (_, n) => model("m".repeat(100) + n, 1, 1, 1, 1)) })]).length).toBe(1);
     expect(runsOf([doneStep("a", { ...COST, extra: "x".repeat(20_000) } as StepCostInput)])).toHaveLength(0);

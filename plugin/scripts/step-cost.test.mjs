@@ -250,6 +250,26 @@ describe('the cost goes on the step', () => {
     board.server.close();
   });
 
+  test('Slice 65: two steps with one label go to two tasks, not both to the first', async () => {
+    const { board, root, env, transcript, input } = await session();
+    writeFileSync(transcript, MAIN);
+    refreshCosts(input(), env, NOW);
+    writeTask('sess-1', { ...TASKS[0], taskId: 't3', startedAt: at(30), doneAt: at(40) }, root); // the same subject, no cost of its own
+    const marked = withCosts([{ id: 'a', label: 'Write text', state: 'done' }, { id: 'b', label: 'Write text', state: 'done' }], 'sess-1', root);
+    assert.equal(marked.filter((step) => 'cost' in step).length, 1, 'the cost sits on one step only');
+    board.server.close();
+  });
+
+  test('review finding 1: an earlier pending step of the same label does not use up the task a later done step needs', async () => {
+    const { board, root, env, transcript, input } = await session();
+    writeFileSync(transcript, MAIN);
+    refreshCosts(input(), env, NOW);
+    const marked = withCosts([{ id: 'a', label: 'Write text', state: 'active' }, { id: 'b', label: 'Write text', state: 'done' }], 'sess-1', root);
+    assert.equal('cost' in marked[0], false);
+    assert.equal(marked[1].cost.peak_context, 3002);
+    board.server.close();
+  });
+
   test('a renamed task: a step still reported under the old name keeps its cost and times (Slice 60 Decision 5)', async () => {
     const { board, root, env, transcript, input } = await session();
     writeFileSync(transcript, MAIN);

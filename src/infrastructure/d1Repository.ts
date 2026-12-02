@@ -620,15 +620,8 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
   async findChain(key: string, limit: number): Promise<Item[]> {
     if (limit < 1) return [];
     const { results } = await this.db.prepare(CHAIN_ROWS).bind(key, limit).all<ItemRow>();
-    // Deliberate backstop: CHAIN_ROWS already stops at a repeat; this cut keeps a loop from ever reaching the caller if that SQL changes.
-    const seen = new Set<string>();
-    const chain: Item[] = [];
-    for (const row of results) {
-      if (seen.has(row.key)) break;
-      seen.add(row.key);
-      chain.push(toItem(row));
-    }
-    return chain;
+    // CHAIN_ROWS stops at a repeat itself; `test/partsTools.test.ts` reads it from SQL (Slice 49 2), so no second cut here.
+    return results.map(toItem);
   }
 
   async findWithDocSync(key: string): Promise<{ item: Item | null; inDocSync: boolean }> {

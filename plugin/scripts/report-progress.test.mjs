@@ -1,9 +1,9 @@
-/* global URL */
+/* global URL, process */
 // Tests for report-progress.mjs. A local fake HTTP server stands in for the board.
 // Run: node --test "plugin/**/*.test.mjs"
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +37,40 @@ describe('keys and config', () => {
     mkdirSync(repo);
     execFileSync('git', ['init', '-q', repo]);
     mkdirSync(join(repo, 'sub'));
-    assert.equal(projectSlug(repo, {}), 'demo-repo');
-    assert.equal(projectSlug(join(repo, 'sub'), {}), 'demo-repo');
+    const loadSafeMs = 30000; // the real 2 s git timeout fell back to the folder name in a loaded full run (Slice 65 item 8)
+    assert.equal(projectSlug(repo, {}, loadSafeMs), 'demo-repo');
+    assert.equal(projectSlug(join(repo, 'sub'), {}, loadSafeMs), 'demo-repo');
+  });
+
+  test('projectSlug: a git timeout gives null (no guessed slug); a clean "not a repo" answer gives the folder name (Slice 65 item 8)', () => {
+    const folder = join(trackedTemp('board-wt-'), 'Plain Folder');
+    mkdirSync(folder);
+    const timedOut = () => { throw Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }); };
+    assert.equal(projectSlug(folder, {}, 10, timedOut), null);
+    const notARepo = () => { throw Object.assign(new Error('fatal: not a git repository'), { status: 128 }); };
+    assert.equal(projectSlug(folder, {}, 10, notARepo), 'plain-folder');
+    const noGit = () => { throw Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' }); };
+    assert.equal(projectSlug(folder, {}, 10, noGit), 'plain-folder');
+  });
+
+  test('a git that fails (not a timeout) still reports under the folder name (review 3 finding 1)', async () => {
+    const root = trackedTemp('board-null-');
+    const board = await startFakeBoard();
+    try {
+      // A "git" that fails with a status other than 128 (node itself rejects the -C flag): not a clean answer.
+      const fake = join(root, 'bin');
+      mkdirSync(fake);
+      const shim = join(fake, process.platform === 'win32' ? 'git.exe' : 'git');
+      try { linkSync(process.execPath, shim); } catch { copyFileSync(process.execPath, shim); }
+      const sep = process.platform === 'win32' ? ';' : ':';
+      const env = envFor(board.url, join(root, 'state'), { PATH: `${fake}${sep}${process.env.PATH}` });
+      delete env.AGENT_BOARD_PROJECT;
+      const result = await runNode(SCRIPT, ['--key', 'x/task-1', '--status', 'in_progress', '--title', 't'], env);
+      assert.equal(result.code, 0);
+      assert.doesNotMatch(result.stderr, /project not found/);
+    } finally {
+      board.server.close();
+    }
   });
 
   test('resolveConfig: the plugin options win, the plain variables follow, /mcp is added once, no default address', () => {

@@ -221,6 +221,15 @@ export function attachStepCosts(steps: Step[] | null | undefined, runs: readonly
   }
 }
 
+/** The steps with the derived `cost` left off every level; the stored `cost_ref` stays (Slice 65: a reply too big to fit drops costs before events). */
+export function withoutStepCosts(steps: readonly Step[]): Step[] {
+  return steps.map((step) => {
+    const { cost, ...rest } = step;
+    void cost;
+    return { ...rest, children: withoutStepCosts(step.children) };
+  });
+}
+
 /** Whether a cost is worth showing: both times came from a hook or the reporter, never the server's own clock (Slice 51 rule). */
 export function isShownCost(cost: Pick<StepCost, "started_source" | "ended_source"> | null | undefined): boolean {
   return Boolean(cost) && cost!.started_source !== TimeSource.Stamped && cost!.ended_source !== TimeSource.Stamped;

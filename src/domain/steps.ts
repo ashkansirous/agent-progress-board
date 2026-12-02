@@ -250,10 +250,11 @@ function buildStep(input: StepInput, ctx: BuildContext): Step {
   const waitsOn = blocked ? (validWaitsOn(input.waits_on) ?? WaitsOn.Work) : null;
   const link = blocked ? validLink(input.link) : null;
   const compactions = keptCompactions(input.compactions, ctx.kept(id)?.compactions);
-  const costRef = costRefOfStep(input, ctx.kept(id));
+  const stamp = ctx.stamp(input, id, input.state);
+  const costRef = costRefOfStep(input, ctx.kept(id), stamp);
   const process = keptProcess(input.process, ctx.kept(id)?.process);
   const counts = keptCounts(input.counts, ctx.kept(id)?.counts);
-  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...ctx.stamp(input, id, input.state), waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), children };
+  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...stamp, waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), children };
 }
 
 /**
@@ -261,9 +262,11 @@ function buildStep(input: StepInput, ctx: BuildContext): Step {
  * cost's row (only a cost that is stored as one, Slice 65); else it keeps the reference it already had while it stays done (the stored step, or the one a server merge carried on
  * the input), so a step reopened and finished again shows nothing until a new cost arrives.
  */
-function costRefOfStep(input: StepInput, stored: Step | undefined): CostRef | null {
+function costRefOfStep(input: StepInput, stored: Step | undefined, built: Pick<Step, "started_at" | "done_at" | "started_source" | "done_source">): CostRef | null {
   if (input.state !== StepState.Done) return null;
-  if (input.cost && isStorableCost(input.cost)) return costRefOf(input.cost);
+  // a row is stored only for a built step with both times and sources (`stepRunsOf`), so the reference needs the same
+  const hasRunFacts = Boolean(built.started_at && built.done_at && built.started_source && built.done_source);
+  if (input.cost && hasRunFacts && isStorableCost(input.cost)) return costRefOf(input.cost);
   const carried = validCostRef(input.cost_ref);
   if (carried) return carried;
   return stored?.state === StepState.Done ? validCostRef(stored.cost_ref) : null;
@@ -593,8 +596,10 @@ function keepMirroredStep(sent: StepInput, match: Step | undefined): StepInput {
 }
 
 /** The task rows under a stored step the report dropped (at any depth below it), which a kept ancestor takes over (Slice 65). */
-function orphanedTaskRows(dropped: Step): StepInput[] {
-  return [...storedTaskRows(dropped.children), ...dropped.children.filter((child) => !isTaskRow(child.id)).flatMap(orphanedTaskRows)];
+function orphanedTaskRows(dropped: Step, resent: ReadonlySet<string>): StepInput[] {
+  // a descendant the report resent by id is placed where it was sent, and its task rows follow it
+  const below = dropped.children.filter((child) => !isTaskRow(child.id) && !resent.has(child.id));
+  return [...storedTaskRows(dropped.children), ...below.flatMap((child) => orphanedTaskRows(child, resent))];
 }
 
 function keepMirroredLevel(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
@@ -609,8 +614,11 @@ function keepMirroredLevel(stored: readonly Step[], sent: readonly StepInput[]):
   // A stored step this report no longer lists is dropped; its task rows stay, at this level (the closest kept ancestor).
   // One a flat resend moved below another step is not dropped: it is placed there by id.
   const resent = new Set(explicitIds(sent));
-  const orphans = stored.filter((step) => !isTaskRow(step.id) && !matched.has(step) && !resent.has(step.id)).flatMap(orphanedTaskRows);
-  return [...own, ...storedTaskRows(stored), ...orphans];
+  const orphans = stored.filter((step) => !isTaskRow(step.id) && !matched.has(step) && !resent.has(step.id)).flatMap((step) => orphanedTaskRows(step, resent));
+  const here = storedTaskRows(stored);
+  const carried = new Set(here.map((row) => row.id));
+  // a task row id is carried once at a level (review 3 finding 4)
+  return [...own, ...here, ...orphans.filter((row) => !carried.has(row.id) && carried.add(row.id))];
 }
 
 /**

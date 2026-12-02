@@ -115,11 +115,30 @@ describe("task tools as steps (Slice 53)", () => {
       expect(ids(built)).toEqual(["other", `${TASK_ROW_PREFIX}root`, `${TASK_ROW_PREFIX}a`]);
     });
 
+    it("a task row an orphan carries is not added twice when the level already holds its id (review 3 finding 4)", () => {
+      const before = stored();
+      const duplicate = before[0]!.children[0]!.children.find((step) => step.id === `${TASK_ROW_PREFIX}a`)!;
+      const crowded = [...before, { ...duplicate, children: [] }];
+      const dropped = crowded.map((step) => (step.id === "s1" ? { ...step, children: [{ ...step.children[0]!, children: [...step.children[0]!.children] }] } : step));
+      const built = keepMirroredRows(dropped, [{ id: "other", label: "Other", state: StepState.Active }]);
+      const rowIds = built.map((step) => step.id);
+      expect(rowIds.filter((id) => id === `${TASK_ROW_PREFIX}a`)).toHaveLength(1);
+      expect(rowIds).toEqual(["other", `${TASK_ROW_PREFIX}root`, `${TASK_ROW_PREFIX}a`]);
+    });
+
     it("a dropped child's task rows go under the kept parent, not to the top (Slice 65 item 1)", () => {
       const before = stored();
       const sent: StepInput[] = [{ id: "s1", label: "Build", state: StepState.Active, children: [{ id: "own", label: "Own", state: StepState.Active }] }];
       const built = normalizeSteps(keepMirroredRows(before, sent), { previous: before })!;
       expect(ids(built[0]!.children)).toEqual(["own", `${TASK_ROW_PREFIX}a`]);
+    });
+
+    it("a child of a dropped step that the report resends keeps its task rows with it (review finding 6)", () => {
+      const before = normalizeSteps([{ id: "p", label: "Parent", state: StepState.Active, children: [{ id: "c", label: "Child", state: StepState.Active, children: [task("tc")] }, task("tp")] }])!;
+      const sent: StepInput[] = [{ id: "c", label: "Child", state: StepState.Active }];
+      const built = normalizeSteps(keepMirroredRows(before, sent), { previous: before })!;
+      expect(ids(built)).toEqual(["c", `${TASK_ROW_PREFIX}tp`]);
+      expect(ids(built[0]!.children)).toEqual([`${TASK_ROW_PREFIX}tc`]);
     });
 
     it("a new item from a non-hook report keeps no task rows it did not own (Slice 65 item 2)", () => {

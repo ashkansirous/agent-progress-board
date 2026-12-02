@@ -13,8 +13,10 @@ export const STAMP_START = `window.${LAST_SCROLL_AT} = performance.now();`;
 export async function waitForQuietScrolls(page: Page) {
   await page.evaluate(
     ([property, quiet]) =>
-      new Promise<void>((resolve) => {
-        const stamp = () => (window as unknown as Record<string, number>)[property] ?? 0;
+      new Promise<void>((resolve, reject) => {
+        const stamp = () => (window as unknown as Record<string, number>)[property] as number;
+        // No start stamp means the test forgot STAMP_START: fail loudly, never resolve at once and bring the flake back silently.
+        if (typeof stamp() !== "number") return reject(new Error(`${property} is not set: add STAMP_START as an init script`));
         const check = () => {
           const left = quiet - (performance.now() - stamp());
           if (left <= 0) resolve();

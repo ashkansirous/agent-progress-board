@@ -1,9 +1,10 @@
 import type { CapReading } from "../domain/cap";
 import type { SyncRow, SyncWrite } from "../domain/docSync";
+import type { Fix } from "../domain/impact";
 import type { Item, ItemEvent, ItemStatus, ItemType, ItemWithEvents } from "../domain/item";
 import type { ExpiryRow } from "../domain/stale";
 import type { StepRun } from "../domain/stepRuns";
-import type { Step } from "../domain/stepTypes";
+import type { ModelTokens, Step } from "../domain/stepTypes";
 import type { ReportInput } from "../domain/upsert";
 import type { UsageSample } from "../domain/usage";
 
@@ -221,4 +222,30 @@ export interface UsageRepository {
    * out afterwards is the same. A second run deletes nothing more. Returns how many were deleted.
    */
   thinUsage(cutoff: string): Promise<number>;
+}
+
+/** One finished step of a process as the impact reads it (Slice 69): the item, the models it used and when it ended. */
+export interface ProcessStepRun {
+  item_key: string;
+  models: ModelTokens[];
+  ended_at: string;
+}
+
+/** Rows one impact read takes of a process's runs (the newest first); a busier process is read in part and its rates are of those runs. */
+export const IMPACT_RUN_LIMIT = 5000;
+
+/** The shipped fixes (Slice 69). Append-only: a fix is stored once, by its key. */
+export interface FixRepository {
+  /** Stores the fix unless its key is already stored (the first report wins); true when it was new. */
+  saveFix(fix: Fix): Promise<boolean>;
+  /** The stored fix of the key; null when none. */
+  fixByKey(key: string): Promise<Fix | null>;
+  /** The fixes merged at or after `from` (an empty text reads them all), oldest merge first. */
+  fixesFrom(from: string): Promise<Fix[]>;
+  /** Every stored fix that names one of the finding keys (no cap on how many fixes exist), oldest merge first. */
+  fixesNamingFindings(findingKeys: string[]): Promise<Fix[]>;
+  /** The finished steps of one process that ended in [from, to), newest first, at most `IMPACT_RUN_LIMIT` + 1 (one more than the limit tells a cut). */
+  stepRunsOfProcess(process: string, from: string, to: string): Promise<ProcessStepRun[]>;
+  /** When the earliest stored step run (of any process) began; null when there is none. */
+  firstStepRunAt(): Promise<string | null>;
 }

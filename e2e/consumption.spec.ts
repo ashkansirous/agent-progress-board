@@ -13,6 +13,33 @@ const USAGE_ROUTE = "**/api/usage?*";
 const PAGE = "/#/consumption";
 const TABS = ["Board", /^Active work\d*$/, "Consumption", "Usage"];
 
+const MS_PER_HOUR = 3_600_000;
+/** A fix merged 14 hours before the page's "now" (the fixture clock). */
+const FIX_MERGED = new Date(Date.parse(SERVER_TIME) - 14 * MS_PER_HOUR).toISOString();
+const FIX_WHEN = `${new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(FIX_MERGED))} ${FIX_MERGED.slice(11, 16)}`;
+
+/** The Worker's answer with one fix and its impact (before 0.31 points an hour, since 0.08; tokens 62k and 16k), as the fixture's data cannot say. */
+function withFix(body: ConsumptionPageResponse, impact: Partial<NonNullable<ConsumptionPageResponse["impact"]>> = {}): ConsumptionPageResponse {
+  const rates = { change: -0.742 };
+  return {
+    ...body,
+    fixes: [{ key: "demo-org/demo-app/pull-42", merged_at: FIX_MERGED, link: "https://github.com/demo-org/demo-app/pull/42", title: "Stop review pass 3", name: "slice/review", names: ["slice/review", "plan/sync"] }],
+    impact: {
+      fix_key: "demo-org/demo-app/pull-42",
+      name: "slice/review",
+      merged_at: FIX_MERGED,
+      has_earlier_runs: true,
+      has_runs_since: true,
+      hours_of_data: 14,
+      early_read: true,
+      top_thread: "main session · demo-app",
+      partial: false,
+      rates: { points: { before: 0.31, since: 0.08, ...rates }, tokens: { before: 62_000, since: 16_000, ...rates } },
+      ...impact,
+    },
+  };
+}
+
 const isPhone = () => test.info().project.name === "phone";
 const scheme = () => (isPhone() ? "dark" : "light");
 const palette = () => exampleConfig.palettes[scheme()] as Record<string, string>;
@@ -222,6 +249,75 @@ test.describe("consumption page", () => {
     await expect(page.getByText("No usage in this range")).toBeVisible();
     await expect(page.getByText("No agent or chat reported tokens in the last 24 hours. Pick a longer range to see earlier use.")).toBeVisible();
     await expect(rows(page)).toHaveCount(0);
+  });
+
+  test("a fix is marked at its merge time's place on the chart, and the impact tile reads down 74% as an early read (Slice 69)", async ({ page }) => {
+    await openConsumption(page, (url) => withFix(demoConsumption(rangeOf(url))));
+    const marker = page.getByTestId("consumption-fix");
+    await expect(marker).toHaveCount(1);
+    const label = isPhone() ? "Fix" : `Fix to slice/review merged · ${FIX_WHEN}`;
+    await expect(marker.locator("text")).toHaveText(label);
+    await expect(marker.locator("title")).toHaveText("Stop review pass 3 · fixes slice/review, plan/sync");
+    const frame = isPhone() ? { width: 360, left: 40, right: 8 } : { width: 1000, left: 56, right: 170 };
+    const buckets = demoConsumption(UsageRange.Window).buckets;
+    const index = (Date.parse(FIX_MERGED) - Date.parse(buckets[0]?.start ?? "")) / (6 * MS_PER_HOUR);
+    const want = frame.left + ((frame.width - frame.left - frame.right) * index) / (buckets.length - 1);
+    expect(Number(await marker.locator("line").getAttribute("x1"))).toBeCloseTo(want, 0);
+    expect(await marker.locator("line").getAttribute("stroke")).toBe("var(--doneFg)");
+    const tile = page.getByTestId("consumption-impact");
+    await expect(tile).toContainText(`Since the fix to slice/review (${FIX_WHEN})`);
+    await expect(tile).toContainText("−74%");
+    await expect(tile).toContainText("slice/review uses 0.08 points an hour, down from 0.31 · most of it in main session · demo-app · 14 h of data, an early read");
+    expect(await css(page, "[data-testid=consumption-impact]", "background-color")).toBe(rgbOf(palette().goodBg ?? ""));
+    expect(await css(page, "[data-testid=consumption-impact]", "border-top-color")).toBe(rgbOf(palette().goodBd ?? ""));
+  });
+
+  test("the impact tile follows the measure, and past 24 hours of data it is no longer an early read", async ({ page }) => {
+    await openConsumption(page, (url) => withFix(demoConsumption(rangeOf(url)), { hours_of_data: 30, early_read: false }));
+    const tile = page.getByTestId("consumption-impact");
+    await expect(tile).toContainText("0.08 points an hour, down from 0.31");
+    await expect(tile).toContainText("30 h of data");
+    await expect(tile).not.toContainText("early read");
+    await measureButton(page, "Tokens").click();
+    await expect(tile).toContainText("slice/review uses 16k tokens an hour, down from 62k ·");
+    await expect(tile).toContainText("−74%");
+  });
+
+  test("a fix whose process has no earlier runs says so, with no percentage", async ({ page }) => {
+    await openConsumption(page, (url) => withFix(demoConsumption(rangeOf(url)), { has_earlier_runs: false }));
+    const tile = page.getByTestId("consumption-impact");
+    await expect(tile).toContainText("slice/review: no earlier runs to compare");
+    await expect(tile).toContainText("14 h of data, an early read");
+    await expect(tile).not.toContainText("%");
+  });
+
+  test("a fix whose process has not run since the merge says so, never a 100% drop", async ({ page }) => {
+    await openConsumption(page, (url) =>
+      withFix(demoConsumption(rangeOf(url)), { has_runs_since: false, rates: { points: { before: 0.31, since: null, change: null }, tokens: { before: 62_000, since: null, change: null } } }),
+    );
+    const tile = page.getByTestId("consumption-impact");
+    await expect(tile).toContainText("slice/review: no runs since the fix");
+    await expect(tile).not.toContainText("%");
+  });
+
+  test("an unchanged cost reads 'unchanged', and a cut read says it is partial", async ({ page }) => {
+    const same = { change: 0 };
+    await openConsumption(page, (url) =>
+      withFix(demoConsumption(rangeOf(url)), { partial: true, rates: { points: { before: 0.5, since: 0.5, ...same }, tokens: { before: 5, since: 5, ...same } } }),
+    );
+    const tile = page.getByTestId("consumption-impact");
+    await expect(tile).toContainText("unchanged from 0.50");
+    await expect(tile).toContainText("partial: only the newest runs of this process were read");
+    await expect(tile).not.toContainText("down from");
+  });
+
+  test("30 days marks the fix but shows no impact tile; a range with no fix has neither", async ({ page }) => {
+    await openConsumption(page, (url) => (rangeOf(url) === UsageRange.Window ? demoConsumption(UsageRange.Window) : withFix(demoConsumption(rangeOf(url)))));
+    await expect(page.getByTestId("consumption-fix")).toHaveCount(0);
+    await expect(page.getByTestId("consumption-impact")).toHaveCount(0);
+    await rangeButton(page, "30 days").click();
+    await expect(page.getByTestId("consumption-fix")).toHaveCount(1);
+    await expect(page.getByTestId("consumption-impact")).toHaveCount(0);
   });
 
   test("a failed load shows the status and Retry loads again", async ({ page }) => {

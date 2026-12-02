@@ -7,6 +7,9 @@ import {
   ArchivedItemError,
   StepsChangedError,
   STEP_RUN_READ_LIMIT,
+  IMPACT_RUN_LIMIT,
+  type FixRepository,
+  type ProcessStepRun,
   type StepListFilter,
   type StepListPage,
   type StepListRow,
@@ -23,6 +26,7 @@ import type { ArchiveRepository, ArchiveRequest, BatchApplied, PurgeCounts, Sync
 import { ARCHIVED_NOTE } from "../domain/archive";
 import { COUNTED_CHECK_STATUSES } from "../domain/checks";
 import type { CapReading } from "../domain/cap";
+import type { Fix, FixTarget } from "../domain/impact";
 import type { UsageSample } from "../domain/usage";
 import { SYNC_LEFT_NOTE, type SyncRow, type SyncWrite } from "../domain/docSync";
 import {
@@ -542,7 +546,7 @@ interface CapReadingRow {
   source: string | null;
 }
 
-export class D1ItemRepository implements ItemRepository, UsageRepository, ArchiveRepository {
+export class D1ItemRepository implements ItemRepository, UsageRepository, ArchiveRepository, FixRepository {
   constructor(private readonly db: D1Database) {}
 
   async saveUsage(sample: UsageSample, now: string): Promise<boolean> {
@@ -791,6 +795,41 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     return results.map(toStepRun);
   }
 
+  async saveFix(fix: Fix): Promise<boolean> {
+    const result = await this.db.prepare(INSERT_FIX).bind(fix.key, fix.merged_at, fix.link, fix.title, JSON.stringify(fix.targets), fix.reported_at).run();
+    return (result.meta.changes ?? 0) > 0;
+  }
+
+  async fixByKey(key: string): Promise<Fix | null> {
+    const row = await this.db.prepare("SELECT key, merged_at, link, title, targets, reported_at FROM fixes WHERE key = ?1").bind(key).first<FixRow>();
+    return row === null ? null : { ...row, targets: parseTargets(row.targets) };
+  }
+
+  async fixesFrom(from: string): Promise<Fix[]> {
+    const { results } = await this.db.prepare(FIXES_FROM).bind(from, FIX_READ_LIMIT).all<FixRow>();
+    return results.map((row) => ({ ...row, targets: parseTargets(row.targets) })).reverse();
+  }
+
+  async fixesNamingFindings(findingKeys: string[]): Promise<Fix[]> {
+    if (findingKeys.length === 0) return [];
+    const sql = `SELECT key, merged_at, link, title, targets, reported_at FROM fixes
+      WHERE EXISTS (SELECT 1 FROM json_each(fixes.targets) AS t
+        WHERE json_extract(t.value, '$.finding_key') IN (SELECT value FROM json_each(?1)))
+      ORDER BY merged_at ASC, key ASC`;
+    const { results } = await this.db.prepare(sql).bind(JSON.stringify(findingKeys)).all<FixRow>();
+    return results.map((row) => ({ ...row, targets: parseTargets(row.targets) }));
+  }
+
+  async stepRunsOfProcess(process: string, from: string, to: string): Promise<ProcessStepRun[]> {
+    const { results } = await this.db.prepare(STEP_RUNS_OF_PROCESS).bind(process, from, to, IMPACT_RUN_LIMIT + 1).all<{ item_key: string; models: string; ended_at: string }>();
+    return results.map((row) => ({ item_key: row.item_key, models: parseModels(row.models), ended_at: row.ended_at }));
+  }
+
+  async firstStepRunAt(): Promise<string | null> {
+    const row = await this.db.prepare("SELECT MIN(started_at) AS at FROM step_runs").first<{ at: string | null }>();
+    return row?.at ?? null;
+  }
+
   async deleteStepRunsBefore(cutoff: string): Promise<number> {
     const result = await this.db.prepare("DELETE FROM step_runs WHERE ended_at < ?1").bind(cutoff).run();
     return result.meta.changes ?? 0;
@@ -820,6 +859,33 @@ interface StepListDbRow {
 const STEP_LISTS_SINCE = `SELECT key, project, agent, updated_at, steps FROM items
   WHERE archived_at IS NULL AND steps IS NOT NULL AND updated_at >= ?1 AND (?2 IS NULL OR project = ?2)
   ORDER BY updated_at DESC LIMIT ?3`;
+
+/** Slice 69: a fix is stored once; a second report of the same key changes nothing. */
+const INSERT_FIX = "INSERT OR IGNORE INTO fixes (key, merged_at, link, title, targets, reported_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+
+/** ?1 the earliest merge ('' reads all), ?2 the most rows. */
+const FIXES_FROM = "SELECT key, merged_at, link, title, targets, reported_at FROM fixes WHERE merged_at >= ?1 ORDER BY merged_at DESC, key DESC LIMIT ?2";
+
+/** Fixes one read takes; a board ships a handful a week, so this is a bound, not a page. */
+const FIX_READ_LIMIT = 500;
+
+/** ?1 the process key, ?2 the earliest end, ?3 the end it stops before (excluded), ?4 the most rows. */
+const STEP_RUNS_OF_PROCESS = `SELECT item_key, models, ended_at FROM step_runs
+  WHERE process_key = ?1 AND ended_at >= ?2 AND ended_at < ?3 ORDER BY ended_at DESC LIMIT ?4`;
+
+interface FixRow extends Omit<Fix, "targets"> {
+  targets: string;
+}
+
+/** The stored targets text; text that does not parse reads as no targets. */
+function parseTargets(text: string): FixTarget[] {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed) ? (parsed as FixTarget[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 /** A `step_runs` row as stored (`models` is JSON text). */
 interface StepRunRow extends Omit<StepRun, "models" | "started_source" | "ended_source"> {

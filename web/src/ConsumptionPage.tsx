@@ -5,6 +5,7 @@ import type { Environment } from "./BoardPage";
 import { ConsumptionChart, formatPoints, formatTokens } from "./ConsumptionChart";
 import { capText, ConsumptionTable } from "./ConsumptionTable";
 import { useBoardSnapshot } from "./hooks";
+import { ImpactTile } from "./ImpactTile";
 import { Route } from "./route";
 import { ConsumptionEmptyCard, ConsumptionErrorCard, ConsumptionLoadingCard, ConsumptionStaleNote } from "./StatePanels";
 import type { StringKey } from "./strings";
@@ -111,8 +112,8 @@ function biggestThread(data: ConsumptionPageResponse): ConsumptionPageResponse["
   return data.threads.reduce((best, thread) => ((thread.points ?? 0) > (best.points ?? 0) ? thread : best));
 }
 
-/** "Used in this range" and "Biggest user"; the impact tile is Slice 69's. */
-function Totals({ data }: { data: ConsumptionPageResponse }) {
+/** "Used in this range", "Biggest user" and, on the day and week ranges once a fix has an hour of data, the impact of the newest fix (Slice 69). */
+function Totals({ data, measure }: { data: ConsumptionPageResponse; measure: Measure }) {
   const { t } = useUsageView();
   const month = data.range === UsageRange.Month;
   const points = data.totals.points;
@@ -136,13 +137,19 @@ function Totals({ data }: { data: ConsumptionPageResponse }) {
     <section aria-label={t("consTotalsLabel")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
       <Tile label={t("consUsedTile")} value={formatTokens(data.totals.tokens)} note={pointsLine} big />
       <Tile label={t("consBiggestTile")} value={top?.name ?? ""} note={topNote} big={false} />
+      {data.impact !== null && !month && <ImpactTile impact={data.impact} measure={measure} />}
     </section>
   );
 }
 
-function ThreadsCard({ data }: { data: ConsumptionPageResponse }) {
+interface ThreadsCardProps {
+  data: ConsumptionPageResponse;
+  measure: Measure;
+  onMeasure: (measure: Measure) => void;
+}
+
+function ThreadsCard({ data, measure, onMeasure }: ThreadsCardProps) {
   const { t, phone } = useUsageView();
-  const [measure, setMeasure] = useState<Measure>(Measure.Points);
   const rangeName = t(RANGE_NAMES[data.range]);
   const unit = t(measure === Measure.Points ? "consUnitPoints" : "consUnitTokens", { bucket: t(bucketKey(data)) });
   const choices = [
@@ -157,7 +164,7 @@ function ThreadsCard({ data }: { data: ConsumptionPageResponse }) {
         </h2>
         <span style={{ fontSize: 13, color: "var(--muted)" }}>{unit}</span>
         <div style={{ marginLeft: "auto" }}>
-          <Segmented small label={t("consMeasureLabel")} choices={choices} value={measure} onChange={setMeasure} />
+          <Segmented small label={t("consMeasureLabel")} choices={choices} value={measure} onChange={onMeasure} />
         </div>
       </div>
       <ConsumptionChart data={data} measure={measure} rangeName={rangeName} />
@@ -176,17 +183,19 @@ interface BodyProps {
   state: ReturnType<typeof useConsumption>["state"];
   range: UsageRange;
   retry: () => void;
+  measure: Measure;
+  onMeasure: (measure: Measure) => void;
 }
 
-function Body({ state, range, retry }: BodyProps) {
+function Body({ state, range, retry, measure, onMeasure }: BodyProps) {
   const { t } = useUsageView();
   if (state.data) {
     if (state.data.threads.length === 0) return <ConsumptionEmptyCard rangeName={t(RANGE_NAMES[range])} />;
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {state.error && <ConsumptionStaleNote status={state.error.status} onRetry={retry} />}
-        <Totals data={state.data} />
-        <ThreadsCard data={state.data} />
+        <Totals data={state.data} measure={measure} />
+        <ThreadsCard data={state.data} measure={measure} onMeasure={onMeasure} />
       </div>
     );
   }
@@ -198,6 +207,7 @@ function Body({ state, range, retry }: BodyProps) {
 /** The Consumption view: what each thread used in a chosen range, as a chart over time and a table (Slice 68). */
 export function ConsumptionPage({ env }: { env: Environment }) {
   const [range, setRange] = useState<UsageRange>(UsageRange.Window);
+  const [measure, setMeasure] = useState<Measure>(Measure.Points);
   const { state, retry } = useConsumption(range);
   const activeCount = useBoardSnapshot().data?.working_count;
   const answered = state.data !== null;
@@ -214,7 +224,7 @@ export function ConsumptionPage({ env }: { env: Environment }) {
           <ViewTabs current={Route.Consumption} t={env.t} activeCount={activeCount} />
           <ConsumptionHeader range={range} onRange={setRange} data={state.data} updatedAt={state.updatedAt} />
           <div className="usage-body" aria-busy={state.loading}>
-            <Body state={state} range={range} retry={retry} />
+            <Body state={state} range={range} retry={retry} measure={measure} onMeasure={setMeasure} />
           </div>
         </div>
       </div>

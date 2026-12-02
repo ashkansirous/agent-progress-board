@@ -568,6 +568,7 @@ describe("raw http", () => {
       "process_stats",
       "query_runs",
       "report_cap",
+      "report_fix",
       "report_progress",
       "report_usage",
       "sync_snapshot",

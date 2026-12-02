@@ -2,7 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { type ArchiveRepository, archiveItem, getItemWithArchive } from "../application/archive";
 import { applyBatch, askHuman, type Clock, listOpen, listSynced, markDone, reportProgress, syncSnapshot, upsertItem, withStepCosts } from "../application/board";
-import type { ItemRepository, UsageRepository } from "../application/ports";
+import { reportFix } from "../application/fixes";
+import type { FixRepository, ItemRepository, UsageRepository } from "../application/ports";
 import { processStats, queryRuns } from "../application/processRuns";
 import { reportCap, reportUsage } from "../application/usage";
 import { parseConfig } from "../config";
@@ -20,6 +21,7 @@ import {
   processStatsShape,
   queryRunsShape,
   reportCapShape,
+  reportFixShape,
   reportProgressShape,
   reportUsageShape,
   syncSnapshotShape,
@@ -236,7 +238,7 @@ export function fitItem<T extends { key: string; events: unknown[] }>(item: T): 
 
 export interface ToolContext {
   scope: Scope;
-  repo: ItemRepository & UsageRepository & ArchiveRepository;
+  repo: ItemRepository & UsageRepository & ArchiveRepository & FixRepository;
   /** Raw BOARD_CONFIG, parsed only by list_open. */
   rawConfig: string | undefined;
   clock: Clock;
@@ -257,6 +259,7 @@ export enum ToolName {
   ReportCap = "report_cap",
   QueryRuns = "query_runs",
   ProcessStats = "process_stats",
+  ReportFix = "report_fix",
 }
 
 export function registerTools(server: McpServer, ctx: ToolContext): void {
@@ -274,6 +277,19 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
   registerReportCap(server, ctx);
   registerQueryRuns(server, ctx);
   registerProcessStats(server, ctx);
+  registerReportFix(server, ctx);
+}
+
+function registerReportFix(server: McpServer, ctx: ToolContext): void {
+  server.registerTool(
+    ToolName.ReportFix,
+    {
+      description:
+        "Report a shipped fix (idempotent by key): a merged change whose description has `Fix for: <finding key | process key>` lines. Send GitHub's own merge time. Each named finding card is marked done (applied), and the Consumption page marks the merge and measures the effect.",
+      inputSchema: reportFixShape,
+    },
+    (args) => run(ctx, Need.Write, () => reportFix(ctx.repo, args, ctx.clock)),
+  );
 }
 
 function registerReportUsage(server: McpServer, ctx: ToolContext): void {

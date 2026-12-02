@@ -42,6 +42,46 @@ export interface ConsumptionSeriesDto {
   values: (number | null)[];
 }
 
+/** A fix merged inside the range: one marker on the chart (Slice 69). */
+export interface ConsumptionFixDto {
+  key: string;
+  /** GitHub's merge time, UTC ISO. */
+  merged_at: string;
+  link: string;
+  title: string;
+  /** The first target's name (a process key, or a finding's title): the marker says "Fix to {name} merged". */
+  name: string;
+  /** Every target's name, in order, for the marker's tooltip. */
+  names: string[];
+}
+
+/** Cost per hour of the fix's process before and since the merge, in one measure; null where it cannot be told. */
+export interface ConsumptionRatesDto {
+  before: number | null;
+  since: number | null;
+  /** (since - before) / before: -0.74 is down 74%. */
+  change: number | null;
+}
+
+/** The impact tile of the newest fix (Slice 69); absent until an hour of data since the merge, and on 30 days. */
+export interface ConsumptionImpactDto {
+  fix_key: string;
+  name: string;
+  merged_at: string;
+  /** False: the process had no run in the "before" window ("no earlier runs to compare"). */
+  has_earlier_runs: boolean;
+  /** False: the process had no run since the merge ("no runs since the fix"), never a 100% drop. */
+  has_runs_since: boolean;
+  hours_of_data: number;
+  /** Under 24 hours of data since the merge. */
+  early_read: boolean;
+  /** The title of the thread that used the process most; null when no run of it is stored. */
+  top_thread: string | null;
+  /** Either read (before or since the merge) had more runs than it takes, so its rate covers only the newest of them (the tile says so). */
+  partial: boolean;
+  rates: Record<Measure, ConsumptionRatesDto>;
+}
+
 export interface ConsumptionResponse {
   server_time: string;
   range: UsageRange;
@@ -62,6 +102,9 @@ export interface ConsumptionResponse {
   /** Most tokens first, chats after the threads that report tokens. */
   threads: ConsumptionThreadDto[];
   measures: Record<Measure, ConsumptionSeriesDto[]>;
+  /** The fixes merged inside the range, oldest first (Slice 69). */
+  fixes: ConsumptionFixDto[];
+  impact: ConsumptionImpactDto | null;
   time_zone: string | null;
   utc_offset_minutes: number;
   palette: SeriesColor[];

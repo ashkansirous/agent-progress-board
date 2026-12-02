@@ -26,6 +26,7 @@ Each item quotes the finding.
 ## Verification
 
 - A test per item in `test/`, in the form of the scenario written above.
+- `npm test`: 61 files, 1245 tests passed.
 - Item 6 also shows on the live Consumption page (the check "Chat placement per session" in Slice 68's *Not yet verified*).
 
 ## Not yet verified
@@ -35,12 +36,13 @@ Each item quotes the finding.
 *Changed while building:*
 
 - Steps store `generated_id` (explicit id = false). Steps stored before this keep the old id-shape guess; a resend writes an explicit boolean (item 3).
-- Chat threads are one per session (`chat:<session key>`, named by the session card's title). A remainder thread `chat-env:<environment>` carries the environment's session spans and folds in sessions that ended before the range and shares under `NO_PLACED_POINTS` (item 6).
+- Chat threads are one per session (`chat:<session key>`, named by the session card's title). Every session is clipped to the range first; one with no positive time in it has no thread. A remainder thread `chat-env:<environment>` folds in the in-range sessions whose share is under `NO_PLACED_POINTS` and carries their clipped spans (the in-range sessions, else the whole range, when none); a remainder under the floor joins the largest own thread instead. A session with no card title is named by its environment and the last six characters of its key (item 6).
+- Decision: an environment's chat points are split between its sessions by in-range worked duration (`sessionWeights`, on spans clipped to the range), not by when the growth happened. Deliberate; a split per merged window is not built.
 - `checksAfterBatch` drops an upserted check with no parent whose stored parent is an ending slice (item 4).
 - `heldRow` reads only the batch outlook when there is one; the stored fallback stays for the snapshot path (item 1).
 - `builtKeys` moved to `web/src/cards.ts`.
 
-*Checks:* lint 0, typecheck 0, `npm test` 1236 pass (61 files), e2e 426 pass / 8 skipped.
+*Checks:* lint 0, typecheck 0, `npm test` 1245 pass (61 files) after the check-3 redesign, e2e 426 pass / 8 skipped (run before it; the redesign is Worker-only and the e2e tests fake `/api/board`).
 
 #### From review
 
@@ -49,6 +51,17 @@ Each item quotes the finding.
 - Skipped #8 (`reviews/pr-259-high.md`): "None of the six Work items is ticked" - a documentation finding, not a code fix; this docs pass ticked the items and recorded the live check.
 - Medium #1-4 and #6: fixed.
 - Skipped #5 (`reviews/pr-259-medium.md`): "With a batch outlook, `heldRow` ignores `stored`." - `planBatch` throws on a skipped child before `heldRow` runs, so `after` always covers every stored row in that path; the pass 1 test pins the fallback.
+- Check pass (`reviews/pr-259-check.md`) #1-3 and #5: fixed (#1 recorded as the Decision above, #5 as tests).
+- Skipped #4 (`reviews/pr-259-check.md`): "src/domain/docSync.ts:286, important (arguable: it may be the intended "written as sent" rule of review 1 item 6)." - pass 1 pins an explicitly parented check as written as sent.
+- Skipped #6 (`reviews/pr-259-check.md`): "src/domain/steps.ts:321, nit. For a resent stored step with no mark," - legacy rows only; the medium-pass fix 6 writes an explicit boolean from the shape once, and that is the wanted result.
+- Check pass 2 (`reviews/pr-259-check-2.md`) #1-2: fixed (remainder spans chosen by positive in-range overlap, `remainderSpans` in `src/application/consumption.ts`).
+- Skipped #3 (`reviews/pr-259-check-2.md`): "src/application/consumption.ts:241, nit." - names come from the session cards' titles by the rule at line 38; two cards titled alike are titled alike by their owner, and untitled ones now differ.
+- Check pass 3 (`reviews/pr-259-check-3.md`) #1-5: fixed, as one redesign of `chatThreads` in `src/application/consumption.ts`: weights are on spans clipped to the range, remainder spans fall back to the whole range, and a sub-floor remainder joins the largest thread.
+- Skipped #1 (`reviews/pr-259-check-4.md`): "uses an absolute `POINTS_EPSILON = 1e-9`" - placed points are cap points in the hundreds, far from 1e7, and the worst case adds float noise to the largest thread.
+- Skipped #2 (`reviews/pr-259-check-4.md`): "the thread list and chart series can grow" - the page already folds threads to the top N (Slice 68 `foldTop`), so hundreds of sessions show as one folded row.
+- Skipped #3 (`reviews/pr-259-check-4.md`): "Two sessions with the same title show identical names." - same as the check-2 skip: names come from the card titles by the rule at line 38.
+- Skipped #4 (`reviews/pr-259-check-4.md`): "No test for a session straddling" - a test gap only; the straddling cases are covered by the scenario tests of the check-3 fixes.
+- Skipped #5 (`reviews/pr-259-check-4.md`): "has no comment that it must stay disjoint" - a comment only, and the thread-key test fails if the prefixes collide.
 
 #### For CLAUDE.md
 

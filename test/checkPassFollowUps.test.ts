@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { slicesWithOpenChecks } from "../src/application/board";
 import { chatThreads } from "../src/application/consumption";
+import { spreadOverBuckets } from "../src/domain/threads";
 import { builtKeys } from "../web/src/cards";
 import { ItemStatus, ItemType } from "../src/domain/item";
 import { checksAfterBatch, type SnapshotItem, slicesHoldingOpenChecks } from "../src/domain/docSync";
@@ -156,6 +157,30 @@ describe("review 1 item 2: a client echoing the ids it read keeps the mark", () 
   });
 });
 
+describe("review 3 item 5: every merge path writes the stored step's own mark", () => {
+  const before = normalizeSteps([
+    { label: "Deploy", state: StepState.Active },
+    { id: "keep", label: "Keep", state: StepState.Active },
+    { id: "mirror-task:1", label: "Task", state: StepState.Active },
+  ])!;
+  const marks = (steps: readonly Step[]) => steps.map((step) => [step.id, step.generated_id]);
+
+  it("a label match (an id-less step) writes the mark of the stored step it took", () => {
+    const built = normalizeSteps(hookStepsInput(before, [{ label: "Deploy", state: StepState.Done }]), { previous: before })!;
+    expect(marks(built)).toContainEqual(["Deploy", true]);
+  });
+
+  it("hook rows echoing stored ids write each stored step's own mark", () => {
+    const built = normalizeSteps(hookStepsInput(before, [{ id: "keep", label: "Keep", state: StepState.Done }, { label: "Deploy", state: StepState.Done }]), { previous: before })!;
+    expect(marks(built)).toEqual(expect.arrayContaining([["keep", false], ["Deploy", true]]));
+  });
+
+  it("task rows keep their stored mark through a hook report", () => {
+    const built = normalizeSteps(hookStepsInput(before, [{ id: "mirror-task:1", label: "Task", state: StepState.Done }]), { previous: before })!;
+    expect(built.find((step) => step.id === "mirror-task:1")?.generated_id).toBe(before.find((step) => step.id === "mirror-task:1")?.generated_id);
+  });
+});
+
 describe("review 1 item 6: a check the batch upserted under an ending slice", () => {
   it("stays as the batch left it, so the slice holds it", () => {
     const rows = [{ key: "s1", type: ItemType.Slice, parent_key: null, archived_at: null, status: ItemStatus.Done }];
@@ -172,11 +197,44 @@ describe("review 1 items 3, 4 and 5: chat threads per session", () => {
   const threads = (windows: ReturnType<typeof win>[], points = 6) => chatThreads({ placed: new Map([["Claude chat", points]]) }, windows, config, new Map(), range);
   const total = (list: { points: number }[]) => list.reduce((sum, t) => sum + t.points, 0);
 
-  it("sessions that ended before the range fold into one environment thread and keep their points (item 3)", () => {
+  it("sessions that ended before the range have no thread and take no points (item 3; changed by the redesign: weights are in-range)", () => {
     const list = threads([win("a", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z"), win("b", "2026-11-10T10:00:00.000Z", "2026-11-10T11:00:00.000Z"), win("c", "2026-11-11T10:00:00.000Z", "2026-11-11T11:00:00.000Z")]);
-    expect(list.map((t) => t.key)).toEqual(["chat:a", "chat-env:Claude chat"]);
-    expect(list[0]?.points).toBeCloseTo(2, 6);
+    expect(list.map((t) => t.key)).toEqual(["chat:a"]);
     expect(total(list)).toBeCloseTo(6, 6);
+  });
+
+  it("a long pre-range session does not outweigh a short in-range one (review 4 item 1)", () => {
+    const list = threads([win("a", "2026-11-20T00:00:00.000Z", "2026-12-01T12:00:00.000Z"), win("b", "2026-12-01T13:00:00.000Z", "2026-12-01T18:00:00.000Z")], 6);
+    // in range: a 12 h, b 5 h
+    expect(list.find((t) => t.key === "chat:a")?.points).toBeCloseTo((6 * 12) / 17, 6);
+    expect(list.find((t) => t.key === "chat:b")?.points).toBeCloseTo((6 * 5) / 17, 6);
+  });
+
+  it("a session touching the range only at its edge gets no thread (review 4 item 3)", () => {
+    const list = threads([win("a", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z"), win("x", "2026-11-30T20:00:00.000Z", "2026-12-01T00:00:00.000Z"), win("y", "2026-12-02T00:00:00.000Z", "2026-12-02T05:00:00.000Z")]);
+    expect(list.map((t) => t.key)).toEqual(["chat:a"]);
+    expect(list[0]?.points).toBeCloseTo(6, 6);
+  });
+
+  it("a remainder under the floor joins the largest own thread, and the total stays equal (review 4 item 2)", () => {
+    const list = threads([win("a", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z"), win("t", "2026-12-01T12:00:00.000Z", "2026-12-01T12:00:24.000Z")], 3);
+    expect(list.map((t) => t.key)).toEqual(["chat:a"]);
+    expect(list[0]?.points).toBeCloseTo(3, 6);
+    expect(list.every((t) => t.points >= 0.05)).toBe(true);
+  });
+
+  it("a remainder at or over the floor is its own thread over its folded in-range spans (review 4 items 2 and 4)", () => {
+    const list = threads([win("a", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z"), win("t1", "2026-12-01T12:00:00.000Z", "2026-12-01T12:00:24.000Z"), win("t2", "2026-12-01T12:10:00.000Z", "2026-12-01T12:10:24.000Z")]);
+    expect(list.map((t) => t.key)).toEqual(["chat:a", "chat-env:Claude chat"]);
+    expect(list[1]?.spans.map((s) => s.key)).toEqual(["t1", "t2"]);
+    expect(total(list)).toBeCloseTo(6, 6);
+  });
+
+  it("when no session is in range the whole range carries the points (review 4 items 4 and 5)", () => {
+    const out = threads([win("b", "2026-11-10T10:00:00.000Z", "2026-11-10T11:00:00.000Z")]);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.points).toBeCloseTo(6, 6);
+    expect(out[0]?.spans.map((s) => [s.start, s.end])).toEqual([[FROM, "2026-12-02T00:00:00.000Z"]]);
   });
 
   it("overlapping sessions split their overlap, and a zero-length session is not listed as a 0-point thread (item 4)", () => {
@@ -187,15 +245,10 @@ describe("review 1 items 3, 4 and 5: chat threads per session", () => {
 
   it("an environment with placed points and no session keeps one fallback thread (item 5)", () => {
     const list = threads([]);
-    expect(list).toEqual([{ key: "chat-env:Claude chat", name: "Claude chat", points: 6, spans: [] }]);
-  });
-
-  it("the remainder thread carries the environment's session spans, so its points spread over when it worked (review 2 item 1)", () => {
-    const a = win("a", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z");
-    const b = win("b", "2026-11-10T10:00:00.000Z", "2026-11-10T11:00:00.000Z");
-    const rest = threads([a, b]).find((t) => t.key === "chat-env:Claude chat");
-    expect(rest?.points).toBeCloseTo(3, 6);
-    expect(rest?.spans.map((s) => s.key)).toEqual(["a", "b"]);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ key: "chat-env:Claude chat", name: "Claude chat", points: 6 });
+    // changed by the redesign: spread over the whole range instead of no span (review 4 item 5)
+    expect(list[0]?.spans.map((s) => [s.start, s.end])).toEqual([[FROM, "2026-12-02T00:00:00.000Z"]]);
   });
 
   it("a share under the floor folds into the remainder thread, not a thread of its own (review 2 item 2)", () => {
@@ -205,8 +258,27 @@ describe("review 1 items 3, 4 and 5: chat threads per session", () => {
     expect(total(list)).toBeCloseTo(0.5, 6);
   });
 
+  it("the remainder carries only the spans of the sessions it folds in, and its chart sums to its points (review 3 item 2)", () => {
+    const a = win("a", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z");
+    const t1 = win("t1", "2026-12-01T12:00:00.000Z", "2026-12-01T12:00:24.000Z");
+    const t2 = win("t2", "2026-12-01T12:10:00.000Z", "2026-12-01T12:10:24.000Z");
+    const rest = threads([a, t1, t2, win("b", "2026-11-10T10:00:00.000Z", "2026-11-10T11:00:00.000Z")]).find((t) => t.key === "chat-env:Claude chat");
+    expect(rest?.spans.map((s) => s.key)).toEqual(["t1", "t2"]);
+    const buckets = [0, 1, 2].map((i) => ({ key: `k${i}`, startMs: Date.parse("2026-12-01T00:00:00.000Z") + i * 8 * 3600_000, endMs: Date.parse("2026-12-01T00:00:00.000Z") + (i + 1) * 8 * 3600_000 }));
+    const values = spreadOverBuckets(rest?.points ?? 0, rest?.spans ?? [], buckets);
+    expect(values.reduce((sum, v) => sum + v, 0)).toBeCloseTo(rest?.points ?? 0, 6);
+    // a ran 10:00-11:00 (bucket 1): the points are there, not piled into the newest bucket
+    expect(values[1]).toBeCloseTo(rest?.points ?? 0, 6);
+    expect(values[2]).toBe(0);
+  });
+
+  it("untitled sessions of one environment get different names (review 3 item 3)", () => {
+    const list = threads([win("sess-aaaaaa", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z"), win("sess-bbbbbb", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z")]);
+    expect(list.map((t) => t.name)).toEqual(["Claude chat aaaaaa", "Claude chat bbbbbb"]);
+  });
+
   it("a session named like the environment never shares a thread key with its remainder (review 2 item 3)", () => {
-    const list = threads([win("Claude chat", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z"), win("b", "2026-11-10T10:00:00.000Z", "2026-11-10T11:00:00.000Z")]);
+    const list = threads([win("Claude chat", "2026-12-01T10:00:00.000Z", "2026-12-01T11:00:00.000Z"), win("t1", "2026-12-01T12:00:00.000Z", "2026-12-01T12:00:24.000Z"), win("t2", "2026-12-01T12:10:00.000Z", "2026-12-01T12:10:24.000Z")]);
     expect(list.map((t) => t.key)).toEqual(["chat:Claude chat", "chat-env:Claude chat"]);
   });
 });

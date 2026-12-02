@@ -94,7 +94,7 @@ function remainderKeyOf(environment: string): string {
 
 /**
  * One thread per session (Slice 73 item 6). `placeInWindows` places points per environment (its windows merge); each environment's
- * points are split between its sessions pro rata to how long each worked, equally when none has a length. `titles` are the session
+ * points are split between its sessions pro rata to how long each worked inside the range (a session with no time in it has no thread). `titles` are the session
  * cards' titles by key; a session with none reads as its environment's name.
  */
 export function chatThreads(costing: Pick<Costing, "placed">, windows: SessionWindow[], config: UsageConfig, titles: ReadonlyMap<string, string>, range: { from: string; now: Date }): ChatThread[] {
@@ -104,17 +104,53 @@ export function chatThreads(costing: Pick<Costing, "placed">, windows: SessionWi
     .flatMap(([environment, points]) => {
       const label = config.environmentLabels[environment] ?? environment;
       const sessions = windows.filter((w) => environmentIdentity(w.environment) === environmentIdentity(environment)).sort((a, b) => a.key.localeCompare(b.key));
-      if (sessions.length === 0) return [{ key: remainderKeyOf(environment), name: label, points, spans: [] }];
-      const weights = sessionWeights(sessions);
+      // Every session is clipped to the range first: only time inside it is weighed or drawn. A session with no positive overlap has no thread.
+      const inRange = sessions.flatMap((w) => clipToRange(w, range) ?? []);
+      const weights = sessionWeights(inRange);
       const total = weights.reduce((sum, weight) => sum + weight, 0);
-      const share = (index: number) => (total === 0 ? points / sessions.length : (points * (weights[index] ?? 0)) / total);
-      const inRange = (w: SessionWindow) => Date.parse(w.end) >= Date.parse(range.from) && Date.parse(w.start) <= range.now.getTime();
-      const own = sessions.flatMap((w, index) => (inRange(w) && (total === 0 || (weights[index] ?? 0) > 0) && share(index) >= NO_PLACED_POINTS ? [{ key: chatKeyOf(w.key), name: titles.get(w.key) ?? label, points: share(index), spans: [w] }] : []));
-      // sessions that ended before the range, worked for no time, or hold less than the floor fold into one thread of their environment: their points still count.
-      // It is drawn over the environment's windows (every session's span), never a span-less thread that would pile into the newest bucket.
-      const rest = own.reduce((sum, chat) => sum + chat.points, 0);
-      return points - rest > POINTS_EPSILON ? [...own, { key: remainderKeyOf(environment), name: label, points: points - rest, spans: sessions }] : own;
+      const share = (index: number) => (points * (weights[index] ?? 0)) / total;
+      const own = inRange.flatMap((w, index) => (share(index) >= NO_PLACED_POINTS ? [{ key: chatKeyOf(w.key), name: titles.get(w.key) ?? untitledName(label, w.key), points: share(index), spans: [w] }] : []));
+      // A share under the floor folds into one thread of the environment (sessions outside the range have no share): its points still count.
+      const rest = points - own.reduce((sum, chat) => sum + chat.points, 0);
+      if (rest <= POINTS_EPSILON) return own;
+      // a remainder under the floor joins the largest own thread, so no thread under the floor is listed; the environment's total stays equal
+      const largest = own.reduce<ChatThread | null>((best, chat) => (best === null || chat.points > best.points ? chat : best), null);
+      if (largest !== null && rest < NO_PLACED_POINTS) {
+        largest.points += rest;
+        return own;
+      }
+      const owned = new Set(own.map((chat) => chat.key));
+      const folded = inRange.filter((w) => !owned.has(chatKeyOf(w.key)));
+      return [...own, { key: remainderKeyOf(environment), name: label, points: rest, spans: remainderSpans(folded, inRange, environment, range) }];
     });
+}
+
+/** A session cut to the range, or null when it has no positive time inside it (a zero-length or out-of-range session). */
+function clipToRange(w: SessionWindow, range: { from: string; now: Date }): SessionWindow | null {
+  const start = Math.max(Date.parse(w.start), Date.parse(range.from));
+  const end = Math.min(Date.parse(w.end), range.now.getTime());
+  return end - start > 0 ? { ...w, start: new Date(start).toISOString(), end: new Date(end).toISOString() } : null;
+}
+
+/**
+ * The spans a remainder thread is drawn over (all clipped to the range): the sessions it absorbed, else the in-range sessions,
+ * else the whole range, so its points never pile into the newest bucket.
+ */
+function remainderSpans(folded: SessionWindow[], inRange: SessionWindow[], environment: string, range: { from: string; now: Date }): SessionWindow[] {
+  if (folded.length > 0) return folded;
+  if (inRange.length > 0) return inRange;
+  return [wholeRange(environment, range)];
+}
+
+function wholeRange(environment: string, range: { from: string; now: Date }): SessionWindow {
+  return { key: remainderKeyOf(environment), environment, start: new Date(range.from).toISOString(), end: range.now.toISOString() };
+}
+
+const SESSION_SUFFIX_LENGTH = 6;
+
+/** A session with no card title reads as its environment plus a short id tail, so untitled sessions of one environment differ (review 3 item 3). */
+function untitledName(label: string, sessionKey: string): string {
+  return `${label} ${sessionKey.slice(-SESSION_SUFFIX_LENGTH)}`;
 }
 
 /** How long each session worked, an overlap with other sessions split equally between the sessions that share it (Slice 73 item 6). */

@@ -3,6 +3,10 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 73: Slice 59 check-pass follow-ups ([slice](slices/73-slice-59-check-pass-follow-ups.md))
+
+- [owner] **You:** Check chat threads on the Consumption page | Open `<board address>` after the batched release; on the Consumption tab confirm thread names are the session cards' titles, the remainder thread's points spread over the windows, and the newest bucket shows no spike.
+
 ### Slice 72: The optimiser's suggestions on the Consumption page, with their effect on the week ([slice](slices/72-suggestions-in-the-page.md))
 
 - [chrome] The live Consumption page lists the newest weekly report's suggestions, a tick moves the forecast's third line, and Details opens and closes.

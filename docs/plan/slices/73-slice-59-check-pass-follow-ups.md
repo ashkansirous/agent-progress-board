@@ -1,6 +1,6 @@
 ### Slice 73 — Slice 59 check-pass follow-ups
 
-*Planned 2026-12-02 by the wave 2 coordinator from Slices 59 and 68's reviews. Built 2026-12-02 (night 2026-12-02-0136 wave 6), PR #259, not merged; the live Consumption page check is not yet done.*
+*Planned 2026-12-02 by the wave 2 coordinator from Slices 59 and 68's reviews. Built 2026-12-02 (night 2026-12-02-0136 wave 6), merged as PR #259 (3e7e8a0), live with the next batched release; the live Consumption page check is not yet done.*
 
 **Product:** agent-progress-board.
 
@@ -63,7 +63,7 @@ Each item quotes the finding.
 - Skipped #4 (`reviews/pr-259-check-4.md`): "No test for a session straddling" - a test gap only; the straddling cases are covered by the scenario tests of the check-3 fixes.
 - Skipped #5 (`reviews/pr-259-check-4.md`): "has no comment that it must stay disjoint" - a comment only, and the thread-key test fails if the prefixes collide.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - A step's `generated_id` is set only by `generatedMark` / `placeIds` in `src/domain/steps.ts` (Slice 73: docs/plan/slices/73-slice-59-check-pass-follow-ups.md).
 - The chat thread split is only `chatThreads` / `sessionWeights` in `src/application/consumption.ts` (Slice 73: docs/plan/slices/73-slice-59-check-pass-follow-ups.md).

@@ -16,6 +16,8 @@ export interface View {
   projects: ProjectConfig[];
   /** The slice items by key: a working card or a bug names its slice in `parent_key` and the drawer lists that slice's parts and checks. */
   slices: Map<string, BoardItemDto>;
+  /** The keys of the slices the Worker grouped as Built (`groupBoard`); the page never decides Built itself (Slice 59 Decision 10). */
+  built: ReadonlySet<string>;
 }
 
 const ViewContext = createContext<View | null>(null);

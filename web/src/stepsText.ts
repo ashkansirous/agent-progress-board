@@ -17,14 +17,20 @@ export function isChecksOnly(item: BoardItemDto): boolean {
   return (item.progress?.open_checks ?? 0) > 0 && (item.steps ?? []).length === 0;
 }
 
-/** A done slice with open checks and no steps is Built (Slice 42), never "Done": its status text is the existing Built pill text (Slice 59, review 2 #2); null for any other item. */
-export function builtStatusText(item: BoardItemDto, t: Translate): string | null {
-  return item.status === ItemStatus.Done && isChecksOnly(item) ? pillText(SliceState.Built, t) : null;
+/** The Built pill text exactly when the Worker listed the item as Built (`built`: `groupBoard`, steps or not; Slice 59 Decision 10); null for any other item. The page never decides Built itself. */
+export function builtStatusText(item: BoardItemDto, built: ReadonlySet<string>, t: Translate): string | null {
+  return built.has(item.key) ? pillText(SliceState.Built, t) : null;
 }
+
+const STEPS_CHECKS_LEFT_ONE = "stepsChecksLeftOne";
+const STEPS_CHECKS_LEFT_MANY = "stepsChecksLeft";
 
 /** "Done" for a finished task; "N running" for several running leaves; the running leaf's label; "Waiting for the next step" once something is done; else "Starting". A checks-only slice names its open checks. */
 export function currentStepText(item: BoardItemDto, t: Translate): string {
-  if (isChecksOnly(item)) return t("stepsChecksLeft", { n: item.progress?.open_checks ?? 0 });
+  if (isChecksOnly(item)) {
+    const n = item.progress?.open_checks ?? 0;
+    return t(t.plural(n, STEPS_CHECKS_LEFT_ONE, STEPS_CHECKS_LEFT_MANY), { n });
+  }
   if (item.status === ItemStatus.Done) return t("stepDone");
   const progress = item.progress;
   if (progress && progress.running > 1) return t("stepsRunning", { n: progress.running });

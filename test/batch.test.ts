@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBatch } from "../src/application/board";
-import { ItemStatus } from "../src/domain/item";
-import { BatchOp, docHash, hasStoredOpenCheck, MAX_BATCH_ITEMS, type SnapshotItem } from "../src/domain/docSync";
+import { ItemStatus, ItemType } from "../src/domain/item";
+import { BatchOp, checksAfterBatch, docHash, hasStoredOpenCheck, MAX_BATCH_ITEMS, type SnapshotItem, slicesHoldingOpenChecks } from "../src/domain/docSync";
 import { D1ItemRepository } from "../src/infrastructure/d1Repository";
 import { callTool, countRows, READ_TOKEN, resetBoard } from "./helpers";
 
@@ -46,6 +46,15 @@ describe("apply_batch", () => {
       expect(reply.isError, reply.text).toBe(false);
       expect((await stored("demo-app/slice-1"))?.status).toBe("in_progress");
     }
+  });
+
+  it("a stored check the same batch upserts as done no longer holds its slice done (Slice 59 Decision 11)", async () => {
+    await batch([upsert(slice(1, { status: "done", checks: [{ key: "demo-app/slice-1/check-1", title: "On the S21" }] }))]);
+    at(5);
+    const check = { key: "demo-app/slice-1/check-1", project: PROJECT, type: "check", title: "On the S21", status: "done", parent_key: "demo-app/slice-1" } as TestItem;
+    const reply = await batch([upsert(check), upsert(slice(1, { status: "in_progress" }))]);
+    expect(reply.isError, reply.text).toBe(false);
+    expect((await stored("demo-app/slice-1"))?.status).toBe("in_progress");
   });
 
   it("accepts 200 items and refuses 201, writing nothing for the refused call", async () => {
@@ -208,6 +217,30 @@ describe("list_synced", () => {
   it("can be read with a read token", async () => {
     await batch([upsert(slice(1))]);
     expect((await callTool("list_synced", { project: PROJECT }, READ_TOKEN)).isError).toBe(false);
+  });
+});
+
+describe("checksAfterBatch (Slice 59 Decision 11)", () => {
+  const row = (key: string, parent: string, status: ItemStatus, archived_at: string | null = null) => ({ key, type: ItemType.Check, parent_key: parent, status, archived_at });
+  const upserted = (key: string, status: ItemStatus, parent_key?: string) => ({ key, type: ItemType.Check, status, parent_key });
+  const holding = (rows: ReturnType<typeof row>[], applied: ReturnType<typeof upserted>[], ending: string[] = []) =>
+    [...slicesHoldingOpenChecks(checksAfterBatch(rows, applied, new Set(ending)))].sort();
+
+  it("a stored open check holds its slice", () => {
+    expect(holding([row("c1", "s1", ItemStatus.Open)], [])).toEqual(["s1"]);
+  });
+  it("a check upserted done holds nothing", () => {
+    expect(holding([row("c1", "s1", ItemStatus.Open)], [upserted("c1", ItemStatus.Done)])).toEqual([]);
+  });
+  it("a check moved to another slice holds the new one, not the old", () => {
+    expect(holding([row("c1", "s1", ItemStatus.Open)], [upserted("c1", ItemStatus.Open, "s2")])).toEqual(["s2"]);
+  });
+  it("a check the batch archives or closes holds nothing, even when it also upserts it", () => {
+    expect(holding([row("c1", "s1", ItemStatus.Open)], [], ["c1"])).toEqual([]);
+    expect(holding([row("c1", "s1", ItemStatus.Open)], [upserted("c1", ItemStatus.Open)], ["c1"])).toEqual([]);
+  });
+  it("a new open check in the batch holds its slice; an archived stored one does not", () => {
+    expect(holding([row("c2", "s1", ItemStatus.Open, "2026-11-15T10:00:00.000Z")], [upserted("c3", ItemStatus.Open, "s3")])).toEqual(["s3"]);
   });
 });
 

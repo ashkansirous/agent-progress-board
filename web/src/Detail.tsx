@@ -22,7 +22,7 @@ function Fields({ item }: { item: BoardItemDto }) {
     <dl className="fields">
       <dt>{t("fieldStatus")}</dt>
       <dd className="field-status" style={{ color: looks.status(item.status).fg }}>
-        {builtStatusText(item, t) ?? statusLabel(item, view)}
+        {builtStatusText(item, view.built, t) ?? statusLabel(item, view)}
       </dd>
       <dt>{t("fieldProject")}</dt>
       <dd>{projectLabel(item.project, projects)}</dd>

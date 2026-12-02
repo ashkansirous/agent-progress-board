@@ -144,7 +144,7 @@ export function SessionDrawer({ item, onClose }: DrawerProps) {
       <aside className={phone ? "card-drawer card-drawer-phone" : "card-drawer"} role="dialog" aria-modal="true" aria-label={t("cardDetails")}>
         <TopRow item={item} kicker={kicker} onClose={onClose} closeRef={closeRef} />
         <div className="drawer-heading">
-          <h2><AddressText text={question ? (cardQuestion(item) ?? item.title) : item.title} /></h2>
+          <h2><AddressText text={question ? (cardQuestion(item, t) ?? item.title) : item.title} /></h2>
           {purpose && isSessionItem(item) && <span className="drawer-purpose">{purpose}</span>}
           <span className="drawer-meta">{metaText(item, kicker, view)}</span>
         </div>

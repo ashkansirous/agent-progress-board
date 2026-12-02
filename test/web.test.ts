@@ -287,9 +287,19 @@ describe("active work", () => {
     const progress = { done: 0, total: 2, percent: 0, running: 0, blocked: 0, open_checks: 2, current: null };
     const checksOnly = item({ progress, status: ItemStatus.Done, steps: null });
     expect(currentStepText(checksOnly, t)).toBe("2 checks to do");
-    expect(builtStatusText(checksOnly, t)).toBe("Built");
-    const withSteps = item({ progress: { ...progress, total: 3, done: 1 }, status: ItemStatus.Done, steps: [storedStep("A", StepState.Done)] });
-    expect(builtStatusText(withSteps, t)).toBeNull();
+    const built = new Set([checksOnly.key]);
+    expect(builtStatusText(checksOnly, built, t)).toBe("Built");
+    const withSteps = item({ key: "demo-app/slice-9", progress: { ...progress, total: 3, done: 1 }, status: ItemStatus.Done, steps: [storedStep("A", StepState.Done)] });
+    expect(builtStatusText(withSteps, built, t)).toBeNull();
+    // Decision 10: Built is the Worker's list, steps or not, never the page's own rule.
+    expect(builtStatusText(withSteps, new Set([withSteps.key]), t)).toBe("Built");
+    expect(builtStatusText(checksOnly, new Set(), t)).toBeNull();
+  });
+
+  it("one open check reads singular (Slice 59, pr-243-check #4)", () => {
+    const t = translator();
+    const one = { done: 0, total: 1, percent: 0, running: 0, blocked: 0, open_checks: 1, current: null };
+    expect(currentStepText(item({ progress: one, steps: null }), t)).toBe("1 check to do");
   });
 
   it("a blocked step's open box says since when it was blocked, not when it started (Slice 59, review 2 #1)", () => {

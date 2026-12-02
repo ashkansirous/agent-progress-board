@@ -316,9 +316,9 @@ describe("history in plain words", () => {
 
   it("Slice 45: one reading of what a card asks serves the card and the drawer heading", () => {
     const step = item({ type: ItemType.WaitingForMe, key: "p/slice-4/check-0a1b2c3d4e5f", title: "Open the page", needs_you: null });
-    expect(cardQuestion(step)).toBe("Open the page");
-    expect(cardQuestion(item({ needs_you: "Which phone?" }))).toBe("Which phone?");
-    expect(cardQuestion(item({ needs_you: null, why: null }))).toBeNull();
+    expect(cardQuestion(step, t)).toBe("Open the page");
+    expect(cardQuestion(item({ needs_you: "Which phone?" }), t)).toBe("Which phone?");
+    expect(cardQuestion(item({ needs_you: null, why: null }), t)).toBeNull();
   });
 
   it("Slice 45: a step's own link scan skips the board pages the link row already builds", () => {

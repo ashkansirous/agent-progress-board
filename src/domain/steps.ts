@@ -511,15 +511,25 @@ function ownerKind(id: string | undefined): "agent" | "task" | "own" {
 }
 
 /**
- * The stored step each sent one stands for, in the sent order (Slice 59 item 3, Decision 7): by id first, else (a sent id that is
- * new while its label is stored) by label, only to a stored step of the same owner kind that no other sent step took, so no id repeats.
+ * Whether a stored step's id was generated from its label (`generatedId`: the label path, maybe with "#n" or a hash tail), not given
+ * explicitly (Slice 59 Decision 12). Only such a step may be matched by label.
+ */
+function hasLabelId(stored: Step): boolean {
+  const id = stored.id.replace(/#\d+$/, "");
+  return id === stored.label || id.endsWith(`${ID_SEPARATOR}${stored.label}`) || stored.id.includes(HASH_MARK);
+}
+
+/**
+ * The stored step each sent one stands for, in the sent order (Slice 59 item 3, Decisions 7 and 12): by id first, else (a sent id that is
+ * new while its label is stored) by label, only to a stored step of the same owner kind whose id was made from its label and that no
+ * sent step claims by id or took by label. A stored step with an explicit id is matched by id only, so no id repeats and a new step stays new.
  */
 function storedMatches(stored: readonly Step[], sent: readonly StepInput[]): (Step | undefined)[] {
   const byId = sent.map((step) => stored.find((candidate) => sameStep(step, candidate)));
   const taken = new Set(byId.filter((match): match is Step => match !== undefined));
   return sent.map((step, index) => {
     if (byId[index] || !step.id?.trim()) return byId[index];
-    const found = stored.find((candidate) => !taken.has(candidate) && ownerKind(candidate.id) === ownerKind(step.id) && candidate.label === step.label.trim());
+    const found = stored.find((candidate) => !taken.has(candidate) && hasLabelId(candidate) && ownerKind(candidate.id) === ownerKind(step.id) && candidate.label === step.label.trim());
     if (found) taken.add(found);
     return found;
   });

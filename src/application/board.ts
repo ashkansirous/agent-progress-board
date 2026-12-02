@@ -4,13 +4,15 @@ import {
   assertSameProject,
   BatchOp,
   closeTargets,
-  hasStoredOpenCheck,
+  type CheckAfterBatch,
+  checksAfterBatch,
   isRevived,
   keepsDoneForChecks,
   MAX_BATCH_ITEMS,
   MAX_EXPANDED_ITEMS,
   planItem,
   type SnapshotItem,
+  slicesHoldingOpenChecks,
   type SyncedEntry,
   type SyncRow,
   syncedEntries,
@@ -247,19 +249,18 @@ function slicesWithOpenChecks(
   kept: ReadonlySet<string>,
   stored: Map<string, SyncRow>,
   now: string,
-  /** `apply_batch` (Slice 59, Decision 1): a slice sent with no `checks` field keeps its stored checks, so those still count. */
-  keepsStoredChecks = false,
-  /** Keys the same batch archives or closes: a stored check among them is no longer a check to do (Slice 59, review 2 #4). */
-  ending: ReadonlySet<string> = new Set(),
+  /**
+   * `apply_batch` (Slice 59, Decisions 1 and 11): every check's state after the whole batch (`checksAfterBatch`); a slice sent with
+   * no `checks` field keeps its stored checks, so those still count. Null for a snapshot sync, which reads the stored rows as they are.
+   */
+  after: ReadonlyMap<string, CheckAfterBatch> | null = null,
 ): Set<string> {
   const heldRow = (check: SnapshotItem) => {
-    const row = stored.get(check.key);
-    return row !== undefined && !ending.has(check.key) && isCountedCheck(row.status);
+    const state = after?.get(check.key) ?? stored.get(check.key);
+    return state !== undefined && isCountedCheck(state.status);
   };
-  const storedOpenChecks = (slice: SnapshotItem) =>
-    keepsStoredChecks &&
-    slice.checks === undefined &&
-    hasStoredOpenCheck([...stored.values()].filter((row) => !ending.has(row.key)), slice.key);
+  const holding = after ? slicesHoldingOpenChecks(after) : new Set<string>();
+  const storedOpenChecks = (slice: SnapshotItem) => after !== null && slice.checks === undefined && holding.has(slice.key);
   const stays = (slice: SnapshotItem) => {
     if (storedOpenChecks(slice)) return true;
     const checks = nestedChecks(slice);
@@ -431,7 +432,8 @@ function planBatch(
   const first = skipped[0];
   if (first) throw new DomainError("operations", `field operations: ${first.key} is refused: ${first.reason}`);
   const ending = new Set(operations.flatMap((operation) => (operation.op === BatchOp.Upsert ? [] : [operation.key])));
-  const withChecks = slicesWithOpenChecks(groups.map((group) => group.item), new Set(items.map((item) => item.key)), byKey, now, true, ending);
+  const after = checksAfterBatch(byKey.values(), items, ending);
+  const withChecks = slicesWithOpenChecks(groups.map((group) => group.item), new Set(items.map((item) => item.key)), byKey, now, after);
   const archives = archiveOperations(project, operations, byKey, canSync);
   const outlook = archiveOutlook(items, byKey, project, now, withChecks, true, new Set(archives.archiveKeys));
   const merges = items.map((snap) => ({

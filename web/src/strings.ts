@@ -281,6 +281,7 @@ const en = {
   stepStarting: "Starting",
   stepsRunning: "{n} running",
   stepsWaiting: "Waiting for the next step",
+  stepsChecksLeftOne: "1 check to do",
   stepsChecksLeft: "{n} checks to do",
   stepNoReason: "No reason given",
   stepStateDone: "Done · {dur}",

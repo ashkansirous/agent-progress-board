@@ -19,7 +19,7 @@ function StatusText({ item }: { item: BoardItemDto }) {
   return (
     <span className="status" style={{ color: colours.fg }}>
       {!view.phone && <span className="status-dot" style={dot} />}
-      {builtStatusText(item, view.t) ?? statusLabel(item, view)}
+      {builtStatusText(item, view.built, view.t) ?? statusLabel(item, view)}
     </span>
   );
 }

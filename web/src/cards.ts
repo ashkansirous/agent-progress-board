@@ -2,7 +2,7 @@ import type { BoardEventDto, BoardItemDto } from "../../src/api/boardDto";
 import { EventMarker, HEARTBEAT_NOTE, ItemStatus, ItemType, NEEDS_YOU_NOTE_PREFIX, NOTE_SEPARATOR, STATUS_DROPPED_NOTE } from "../../src/domain/item";
 import { SESSION_AGENT, SESSION_STALE_AFTER_MINUTES } from "../../src/domain/stale";
 import { ownerBlockedSteps } from "../../src/domain/stepTypes";
-import { type Translate, translator } from "./strings";
+import type { Translate } from "./strings";
 import { isTime, minutesSince } from "./time";
 
 const MINUTES_PER_HOUR = 60;
@@ -43,15 +43,15 @@ export function ownerStepFallback(item: BoardItemDto): string | null {
 }
 
 /** What a card blocked on the owner asks: each blocked step's label and its note, one line; null when none is. */
-function ownerBlockedText(item: BoardItemDto): string | null {
+function ownerBlockedText(item: BoardItemDto, t: Translate): string | null {
   if (!item.blocked_on_owner) return null;
-  const lines = ownerBlockedSteps(item.steps).map((step) => `${step.label}: ${step.note || translator()("stepNoReason")}`);
+  const lines = ownerBlockedSteps(item.steps).map((step) => `${step.label}: ${step.note || t("stepNoReason")}`);
   return lines.length > 0 ? lines.join(" · ") : null;
 }
 
 /** What a card asks: its own question, else a step blocked on the owner, else (an owner step, or a card with a why) its title; null when it asks nothing. The one reading for the card and its drawer heading. */
-export function cardQuestion(item: BoardItemDto): string | null {
-  return item.needs_you ?? ownerBlockedText(item) ?? ownerStepFallback(item);
+export function cardQuestion(item: BoardItemDto, t: Translate): string | null {
+  return item.needs_you ?? ownerBlockedText(item, t) ?? ownerStepFallback(item);
 }
 
 /** The steps under an owner step's title (the doc sync's `details_md`, Slice 44), or null when it has none or is not an owner step. */

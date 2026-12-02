@@ -202,16 +202,16 @@ describe("task tools as steps (Slice 53)", () => {
   });
 
   it("a label match keeps the stored step's times and blocked_at under its stored id (Slice 59, review 2 #6)", () => {
-    const stored = normalizeSteps([{ id: "b1", label: "Wait", state: StepState.Blocked, note: "Needs the owner" }], { now: "2026-12-02T10:30:00.000Z" });
+    const stored = normalizeSteps([{ label: "Wait", state: StepState.Blocked, note: "Needs the owner" }], { now: "2026-12-02T10:30:00.000Z" });
     const sent: StepInput[] = [{ id: "b-new", label: "Wait", state: StepState.Blocked, note: "Needs the owner" }];
     const built = only(normalizeSteps(hookStepsInput(stored, sent), { previous: stored, now: "2026-12-02T11:00:00.000Z" }));
-    expect(built.id).toBe("b1");
+    expect(built.id).toBe("Wait");
     expect([built.started_at, built.blocked_at]).toEqual(["2026-12-02T10:30:00.000Z", "2026-12-02T10:30:00.000Z"]);
   });
 
   it("the label fallback never crosses owner kinds and takes each stored step once (Slice 59 Decision 7)", () => {
     const stored = normalizeSteps([
-      { id: "r1", label: "Review", state: StepState.Active, children: [{ id: "c1", label: "Own child", state: StepState.Active }] },
+      { label: "Review", state: StepState.Active, children: [{ id: "c1", label: "Own child", state: StepState.Active }] },
       { id: "agent-1", label: "Helper", state: StepState.Active, children: [{ id: "h1", label: "Helper own", state: StepState.Active }] },
     ]);
     const sent: StepInput[] = [
@@ -225,9 +225,30 @@ describe("task tools as steps (Slice 53)", () => {
     expect(childIds["agent-7"]).toEqual([]);
     expect(childIds["x2"]).toEqual([]);
     expect(childIds["x3"]).toEqual([]);
-    expect(childIds["r1"]).toEqual(["c1"]);
+    expect(childIds["Review"]).toEqual(["c1"]);
     const renamed = normalizeSteps(hookStepsInput(stored, [{ id: "y1", label: "Review", state: StepState.Active }, { id: "y2", label: "Review", state: StepState.Active }]), { previous: stored })!;
     expect(renamed.map((step) => step.children.map((child) => child.id))).toEqual([["c1"], []]);
+  });
+
+  it("a new step with a stored step's label but a new explicit id stays separate, and an id-less stored step's rename keeps its times (Slice 59 Decision 12)", () => {
+    const stored = normalizeSteps(
+      [
+        { id: "a", label: "Run tests", state: StepState.Done, started_at: "2026-12-02T10:00:00Z", done_at: "2026-12-02T10:05:00Z" },
+        { label: "Deploy", state: StepState.Active },
+      ],
+      { now: "2026-12-02T10:30:00.000Z" },
+    );
+    const sent: StepInput[] = [
+      { id: "a", label: "Run tests", state: StepState.Done },
+      { id: "b", label: "Run tests", state: StepState.Active },
+      { id: "deploy-2", label: "Deploy", state: StepState.Active },
+    ];
+    const built = normalizeSteps(hookStepsInput(stored, sent), { previous: stored, now: "2026-12-02T11:00:00.000Z" })!;
+    const b = built.find((step) => step.id === "b")!;
+    expect(b.started_at).not.toBe("2026-12-02T10:00:00.000Z");
+    expect(built.find((step) => step.id === "a")?.done_at).toBe("2026-12-02T10:05:00.000Z");
+    expect(built.map((step) => step.id)).toEqual(["a", "b", "Deploy"]);
+    expect(built.find((step) => step.id === "Deploy")?.started_at).toBe("2026-12-02T10:30:00.000Z");
   });
 
   it("a start after the end with no clock stamps the end at the start, a zero-second step (Slice 59 item 5)", () => {

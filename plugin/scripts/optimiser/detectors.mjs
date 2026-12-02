@@ -68,19 +68,43 @@ function evidenceOf(row) {
   return { item_key: row.item_key, step_id: row.step_id, label: row.label, process: row.process, started_at: row.started_at, done_at: row.done_at, seconds: secondsOf(row), tokens: tokensOf(row) };
 }
 
-function finding(detector, project, process, title, rows, numbers, saving, proposal) {
-  return { detector, project, process, title, evidence: rows.slice(0, EVIDENCE_MAX).map(evidenceOf), runs: rows.length, numbers, saving, proposal };
+// `units` is what one run (or chain) saves, for the weekly estimate (Slice 70): { seconds, tokens, models }; see `estimateOf`.
+function finding(detector, project, process, title, rows, numbers, saving, proposal, units = [], cheaperModel = null) {
+  return { detector, project, process, title, evidence: rows.slice(0, EVIDENCE_MAX).map(evidenceOf), runs: rows.length, numbers, saving, proposal, units, cheaperModel };
 }
 
 const saving = (seconds, tokens) => ({ seconds, tokens });
 const roundOrNull = (value) => (value === null ? null : Math.round(value));
+
+// ---- what one run saves (Slice 70) ---------------------------------------------------------------------------
+
+const TOKEN_KINDS = ['input', 'cache_write', 'cache_read', 'output'];
+const KIND_FIELDS = { input: 'input_tokens', cache_write: 'cache_write_tokens', cache_read: 'cache_read_tokens', output: 'output_tokens' };
+
+const unit = (seconds, tokens, models) => ({ seconds, tokens, models });
+
+// { model: { input, cache_write, cache_read, output } } of the cost entries given, or null when there are none.
+function modelTotals(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  const totals = {};
+  for (const entry of entries) {
+    const into = (totals[entry.model] ||= { input: 0, cache_write: 0, cache_read: 0, output: 0 });
+    for (const kind of TOKEN_KINDS) into[kind] += Number.isFinite(entry[KIND_FIELDS[kind]]) ? entry[KIND_FIELDS[kind]] : 0;
+  }
+  return totals;
+}
+
+// A whole run as saved: its own seconds, its own tokens and its tokens by model and kind.
+const runUnit = (row) => unit(secondsOf(row), tokensOf(row), row.cost ? modelTotals(row.cost.models) : null);
 
 // ---- 1. repeated fan-out ---------------------------------------------------------------------------------------
 
 // The rows of one item's labels that ran more than once, and how many such labels (siblings) there are.
 function redoneSiblings(itemRows) {
   const labels = [...groupBy(itemRows, (row) => normalLabel(row.label)).values()].filter((group) => group.length >= 2);
-  return { siblings: labels.length, rows: labels.flat() };
+  // `again`: the runs after each label's first one, the ones a keep-the-others change would not have to do.
+  const again = labels.flatMap((group) => [...group].sort((a, b) => boundsOf(a).start - boundsOf(b).start).slice(1));
+  return { siblings: labels.length, rows: labels.flat(), again };
 }
 
 /** The same step redone across N siblings of one item (rows of one item_key with one process and different labels). */
@@ -104,7 +128,8 @@ export function detectFanOut(rows, config, project = '') {
       finding(DETECTORS.fanOut, project, process, `${process}: the same step redone across ${worst[0].siblings} siblings`, all, {
         items: worst.length, largest_group: worst[0].siblings, redone_runs: redone, total_seconds: roundOrNull(sumOrNull(seconds)), median_seconds: roundOrNull(typical),
       }, saving(typical === null ? null : Math.round(redone * typical), null),
-      'Redo only the siblings a change touches; keep the others from the last run instead of rebuilding every one after each change.'),
+      'Redo only the siblings a change touches; keep the others from the last run instead of rebuilding every one after each change.',
+      worst.flatMap((group) => group.again).map((row) => unit(secondsOf(row), null, null))),
     );
   }
   return found;
@@ -134,7 +159,8 @@ export function detectBeforeApproval(rows, config, project = '') {
         finding(DETECTORS.approval, project, `${approvalKey} -> ${gatedKey}`,`${gatedKey}: started before ${approvalKey} was done`, early, {
           approval: approvalKey, runs_before_approval: early.length, seconds_at_risk: roundOrNull(sumOrNull(known(early.map(secondsOf)))), tokens_at_risk: tokens,
         }, saving(null, tokens),
-        `Start ${gatedKey} only after ${approvalKey} is done; work done before the approval is lost when the owner changes the text.`),
+        `Start ${gatedKey} only after ${approvalKey} is done; work done before the approval is lost when the owner changes the text.`,
+        early.map(runUnit)),
       );
     }
   }
@@ -171,6 +197,14 @@ function maxGapMs(settings) {
   return DEFAULT_MAX_GAP_MINUTES * SECONDS_PER_MINUTE * MS_PER_SECOND;
 }
 
+// Run together, a chain takes as long as its longest step: the saving is the rest of its steps.
+function chainSeconds(chain) {
+  const lengths = chain.map((row) => boundsOf(row).end - boundsOf(row).start);
+  return (sum(lengths) - Math.max(...lengths)) / MS_PER_SECOND;
+}
+
+const chainUnit = (chain) => unit(chainSeconds(chain), null, null);
+
 /** Rows of one group of independent process keys that ran one after the other. Config: { serial: { independent: [[key, key], ...], maxGapMinutes? (default 30), maxGapSeconds? } }. */
 export function detectSerial(rows, config, project = '') {
   const settings = config.serial;
@@ -184,16 +218,13 @@ export function detectSerial(rows, config, project = '') {
       chains.push(...serialChains(itemRows, maxGap));
     }
     if (chains.length === 0) continue;
-    // Run together, a chain takes as long as its longest step: the saving is the rest of its steps.
-    const saved = sum(chains.map((chain) => {
-      const lengths = chain.map((row) => boundsOf(row).end - boundsOf(row).start);
-      return (sum(lengths) - Math.max(...lengths)) / MS_PER_SECOND;
-    }));
+    const saved = sum(chains.map(chainSeconds));
     found.push(
       finding(DETECTORS.serial, project, keys.join(' + '), `${keys.join(' + ')}: independent steps ran one after the other`, chains.flat(), {
         serial_chains: chains.length,
       }, saving(Math.round(saved), null),
-      `Run ${keys.join(' and ')} at the same time (separate helpers); neither needs the other's result.`),
+      `Run ${keys.join(' and ')} at the same time (separate helpers); neither needs the other's result.`,
+      chains.map(chainUnit)),
     );
   }
   return found;
@@ -216,7 +247,8 @@ export function detectOverBudget(rows, config, project = '') {
       finding(DETECTORS.overBudget, project, process, `${process}: ${over.length} of ${withTime.length} runs over the ${minutes}-minute budget`, over, {
         budget_seconds: limit, timed_runs: withTime.length, runs_over: over.length, longest_seconds: secondsOf(over[0]), median_seconds: roundOrNull(median(withTime.map(secondsOf))),
       }, saving(Math.round(sum(over.map((row) => secondsOf(row) - limit))), null),
-      `Cut ${process} to its budget: run only the part a change affects, split it into parts that run at the same time, or raise the budget on purpose.`),
+      `Cut ${process} to its budget: run only the part a change affects, split it into parts that run at the same time, or raise the budget on purpose.`,
+      over.map((row) => unit(secondsOf(row) - limit, null, null))),
     );
   }
   return found;
@@ -257,7 +289,8 @@ export function detectDuplicates(rows, config, project = '') {
       finding(DETECTORS.duplicate, project, process, `${process}: the same step done again ${repeats.length} time${repeats.length === 1 ? '' : 's'}`, flagged.flat(), {
         steps_repeated: flagged.length, extra_runs: repeats.length, extra_seconds: roundOrNull(seconds), extra_tokens: tokens,
       }, saving(roundOrNull(seconds), tokens),
-      `Do ${process} once per run and reuse its result; a repeat should need a changed input.`),
+      `Do ${process} once per run and reuse its result; a repeat should need a changed input.`,
+      repeats.map(runUnit)),
     );
   }
   return found;
@@ -290,7 +323,8 @@ export function detectLowYield(rows, config, project = '') {
         passes: weak.length, tokens, max_yield_per_100k_tokens: settings.maxYieldPer100kTokens,
         worst_yield_per_100k_tokens: Math.min(...weak.map((row) => yieldOf(row, findingsName, fixesName))),
       }, saving(roundOrNull(sumOrNull(known(weak.map(secondsOf)))), tokens),
-      `Skip the later ${process} pass when the first one found little, or run it only on what the first pass's fixes changed.`),
+      `Skip the later ${process} pass when the first one found little, or run it only on what the first pass's fixes changed.`,
+      weak.map(runUnit)),
     );
   }
   return found;
@@ -317,6 +351,22 @@ export function countUnknownCompactions(rows, config) {
   return rows.filter((row) => row.cost && row.cost.peak_context > bloatLimit(row.process, settings, own) && !Number.isFinite(row.cost.compactions)).length;
 }
 
+const cacheReadOf = (row) => sum((Array.isArray(row.cost.models) ? row.cost.models : []).map((entry) => (Number.isFinite(entry.cache_read_tokens) ? entry.cache_read_tokens : 0)));
+
+// The run's cache-read tokens above `typical`, split over its models by their share of the run's cache reads.
+function bloatUnit(row, typical) {
+  if (!Array.isArray(row.cost.models)) return unit(secondsOf(row), null, null);
+  const read = cacheReadOf(row);
+  const excess = Math.max(0, read - typical);
+  const models = {};
+  for (const entry of Array.isArray(row.cost.models) ? row.cost.models : []) {
+    const own = Number.isFinite(entry.cache_read_tokens) ? entry.cache_read_tokens : 0;
+    const into = (models[entry.model] ||= { input: 0, cache_write: 0, cache_read: 0, output: 0 });
+    into.cache_read += read > 0 ? (excess * own) / read : 0;
+  }
+  return unit(secondsOf(row), excess, models);
+}
+
 /** A finished step whose largest request passed the limit with no compaction (`compactions` 0; a row that does not record it is unknown and skipped). Config: { contextBloat: { peakContext } }, per process from budgets.processes[..].peakContext. */
 export function detectContextBloat(rows, config, project = '') {
   const settings = config.contextBloat;
@@ -327,17 +377,31 @@ export function detectContextBloat(rows, config, project = '') {
     const limit = bloatLimit(process, settings, own);
     const bloated = processRows.filter((row) => row.cost && row.cost.peak_context > limit && row.cost.compactions === 0).sort((a, b) => b.cost.peak_context - a.cost.peak_context);
     if (bloated.length === 0) continue;
+    // Saved per run: its cache-read tokens above the process's typical run (Slice 70 Decision 1). The typical run is the median of the
+    // runs at or below the bloat limit, so bloated runs never raise their own baseline; with none left, the median of every run.
+    const withModels = processRows.filter((row) => row.cost && Array.isArray(row.cost.models));
+    const within = withModels.filter((row) => !(row.cost.peak_context > limit));
+    const typical = median((within.length > 0 ? within : withModels).map(cacheReadOf)) ?? 0;
+    // A run with no models list has no cache-read figure: its saving is unknown (null), never 0.
+    const units = bloated.map((row) => bloatUnit(row, typical));
     found.push(
       finding(DETECTORS.contextBloat, project, process, `${process}: ${bloated.length} run${bloated.length === 1 ? '' : 's'} grew past ${limit} tokens of context with no compact`, bloated, {
-        limit, runs: bloated.length, largest_peak_context: bloated[0].cost.peak_context,
-      }, saving(null, null),
-      `Compact or split ${process} before its context passes ${limit} tokens; a long context is paid for again on every request.`),
+        limit, runs: bloated.length, largest_peak_context: bloated[0].cost.peak_context, median_cache_read_tokens: roundOrNull(typical),
+      }, saving(null, sumOrNull(known(units.map((each) => each.tokens)))),
+      `Compact or split ${process} before its context passes ${limit} tokens; a long context is paid for again on every request.`,
+      units),
     );
   }
   return found;
 }
 
 // ---- 8. a big model on a mechanical step ----------------------------------------------------------------------
+
+// A big-model run: no token saving (the tokens stay, on a smaller model); `tokens` is what moves, `models` says by model and kind.
+function bigUnit(row, isBig) {
+  const models = modelTotals(row.cost.models.filter(isBig));
+  return unit(secondsOf(row), sum(Object.values(models).map((totals) => sum(TOKEN_KINDS.map((kind) => totals[kind])))), models);
+}
 
 /** A mechanical process that used a big model. Config: { bigModel: { mechanical: [process key], models: [model name part] } }. */
 export function detectBigModel(rows, config, project = '') {
@@ -356,7 +420,9 @@ export function detectBigModel(rows, config, project = '') {
       finding(DETECTORS.bigModel, project, process, `${process}: ${used.length} run${used.length === 1 ? '' : 's'} on a big model (${names.join(', ')})`, used, {
         runs: used.length, tokens_on_big_model: tokens, models: names,
       }, saving(null, null),
-      `Run ${process} on a small model: it is mechanical and needs no judgment.`),
+      `Run ${process} on a small model: it is mechanical and needs no judgment.`,
+      used.map((row) => bigUnit(row, isBig)),
+      typeof settings.cheaperModel === 'string' && settings.cheaperModel ? settings.cheaperModel : null),
     );
   }
   return found;
@@ -368,12 +434,78 @@ const ALL = [detectFanOut, detectBeforeApproval, detectSerial, detectOverBudget,
 
 export const RANKING_RULE = 'Ranked by estimated tokens wasted per week, most first; ties by seconds wasted per week; findings that save only seconds rank below any that save tokens. Every saving shown is the window scaled to one week.';
 
-/** Every detector over the rows of one project, ranked by estimated tokens wasted per week (the window's days scale it), ties by seconds, then title. No sum of the two units. The saving's shown figures are the per-week ones the sort uses. */
+// ---- the weekly estimate, spread and how sure (Slice 70) -----------------------------------------------------
+
+export const DEFAULT_FAIRLY_SURE_RUNS = 8;
+export const DEFAULT_FAIRLY_SURE_SPREAD = 0.5;
+const LOW_PERCENTILE = 0.1;
+const HIGH_PERCENTILE = 0.9;
+export const HOW_SURE = { fairly: 'fairly_sure', rough: 'rough_guess' };
+
+// The value at fraction `p` (0 to 1) of the values, by linear steps between the sorted neighbours.
+export function percentile(values, p) {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = p * (sorted.length - 1);
+  const below = Math.floor(at);
+  const above = Math.ceil(at);
+  return sorted[below] + (sorted[above] - sorted[below]) * (at - below);
+}
+
+const positiveOr = (value, fallback) => (Number.isFinite(value) && value > 0 ? value : fallback);
+
+// The units' tokens by model and kind, scaled to a week, as the list the board prices; models sorted.
+function modelsPerWeek(units, perWeek) {
+  const totals = {};
+  for (const each of units) {
+    for (const [model, kinds] of Object.entries(each.models || {})) {
+      if (TOKEN_KINDS.every((kind) => !(kinds[kind] > 0))) continue; // a model that saves nothing must not make the points a dash
+      const into = (totals[model] ||= { input: 0, cache_write: 0, cache_read: 0, output: 0 });
+      for (const kind of TOKEN_KINDS) into[kind] += kinds[kind];
+    }
+  }
+  return Object.keys(totals).sort().map((model) => ({ model, ...Object.fromEntries(TOKEN_KINDS.map((kind) => [kind, Math.round(totals[model][kind] * perWeek)])) }));
+}
+
+/**
+ * What one finding saves per week, from what each run (unit) saves: the mean per run times the runs per week over the window
+ * (`perWeek` scales the window to 7 days); the spread is the 10th to 90th percentile across runs, scaled the same way; "how sure"
+ * is "fairly_sure" with at least `savings.minRuns` runs (default 8) and a spread under `savings.spreadShare` of the mean (default
+ * 0.5), else "rough_guess". The spread is in tokens when the runs have tokens, else in seconds; null when no run has either.
+ * Points are never computed here (Decision 4): the board prices `by_model`.
+ */
+export function estimateOf(units, perWeek, settings = {}) {
+  const tokenValues = known(units.map((each) => each.tokens));
+  const useTokens = tokenValues.length > 0;
+  const values = useTokens ? tokenValues : known(units.map((each) => each.seconds));
+  // `by_model` covers the same runs as the spread and `tokens_per_week`: those with the figure the spread is in.
+  const counted = useTokens ? units.filter((each) => each.tokens !== null) : units;
+  // A run with tokens but no models list cannot be split by model: the whole split is then unknown (empty, a dash on the board), never a partial one that skews the points.
+  const allSplit = counted.every((each) => isObject(each.models) && Object.keys(each.models).length > 0);
+  const base = { by_model: allSplit ? modelsPerWeek(counted, perWeek) : [], spread: null, how_sure: HOW_SURE.rough };
+  if (values.length === 0) return base;
+  // The same base as `tokens_per_week` (the sum over the runs that know the figure): mean x known runs = that sum.
+  const scale = values.length * perWeek;
+  const mean = sum(values) / values.length;
+  const [low, high] = [percentile(values, LOW_PERCENTILE), percentile(values, HIGH_PERCENTILE)];
+  const sure = values.length >= positiveOr(settings.minRuns, DEFAULT_FAIRLY_SURE_RUNS) && high - low < positiveOr(settings.spreadShare, DEFAULT_FAIRLY_SURE_SPREAD) * mean;
+  return {
+    ...base,
+    spread: { unit: useTokens ? 'tokens' : 'seconds', low: Math.round(low * scale), high: Math.round(high * scale), mean: Math.round(mean * scale) },
+    how_sure: sure ? HOW_SURE.fairly : HOW_SURE.rough,
+  };
+}
+
+/** Every detector over the rows of one project, ranked by estimated tokens wasted per week (the window's days scale it), ties by seconds, then title. No sum of the two units. The saving's shown figures are the per-week ones the sort uses; `estimate` is the structured weekly estimate (`estimateOf`). */
 export function detectAll(rows, config, project = '', days = DAYS_PER_WEEK) {
   const settings = isObject(config) ? config : {};
   const perWeek = days > 0 ? DAYS_PER_WEEK / days : 1;
   const scaled = (value) => (value === null || value === undefined ? value : Math.round(value * perWeek));
-  const withWeekly = (item) => ({ ...item, saving: { seconds: scaled(item.saving.seconds), tokens: scaled(item.saving.tokens), tokens_per_week: scaled(item.saving.tokens ?? 0) } });
+  const withWeekly = ({ units, cheaperModel, ...item }) => {
+    const weekly = { seconds: scaled(item.saving.seconds), tokens: scaled(item.saving.tokens), tokens_per_week: scaled(item.saving.tokens ?? 0) };
+    const estimate = { ...estimateOf(units, perWeek, settings.savings), tokens_per_week: weekly.tokens, seconds_per_week: weekly.seconds, cheaper_model: cheaperModel };
+    return { ...item, saving: weekly, estimate };
+  };
   return ALL.flatMap((detect) => detect(rows, settings, project)).map(withWeekly)
     .sort((a, b) => b.saving.tokens_per_week - a.saving.tokens_per_week || (b.saving.seconds ?? 0) - (a.saving.seconds ?? 0) || a.title.localeCompare(b.title));
 }

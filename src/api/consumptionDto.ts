@@ -1,4 +1,5 @@
 import type { BoardConfig, SeriesColor } from "../config";
+import type { Suggestion } from "../domain/suggestions";
 import type { BucketUnit, UsageRange } from "../domain/usage";
 import type { UsageBucketDto } from "./usageDto";
 
@@ -42,6 +43,13 @@ export interface ConsumptionSeriesDto {
   values: (number | null)[];
 }
 
+/** One optimiser suggestion with its weekly saving in points of the cap, derived at read (Slice 70); points are null (a dash) while the estimate is not ready or a model has no weight. */
+export interface SuggestionDto extends Suggestion {
+  points_per_week: number | null;
+  /** The range of `points_per_week` across runs; null when there is no token spread. */
+  points_spread: { low: number; high: number } | null;
+}
+
 export interface ConsumptionResponse {
   server_time: string;
   range: UsageRange;
@@ -61,6 +69,8 @@ export interface ConsumptionResponse {
   totals: { tokens: number; points: number | null };
   /** Most tokens first, chats after the threads that report tokens. */
   threads: ConsumptionThreadDto[];
+  /** The optimiser's suggestions with their weekly saving in points (Slice 70); empty when none were reported. The Worker always sends it; it is optional only so the page's e2e fixture (outside Slice 70's Touches) needs no change, and the slice that shows it reads `?? []`. */
+  suggestions?: SuggestionDto[];
   measures: Record<Measure, ConsumptionSeriesDto[]>;
   time_zone: string | null;
   utc_offset_minutes: number;

@@ -34,7 +34,10 @@ code names a process, a model or a threshold. A detector whose section is missin
 - `fanOut`: `{ "minSiblings": 3 }`; `serial`: `{ "independent": [["<key>", "<key>"]], "maxGapSeconds": 600 }`;
   `duplicate`: `{ "minRepeats": 2 }`; `reviews`: `{ "processes": ["<key>"], "minPass": 2, "maxYieldPer100kTokens": 2,
   "findingsCount": "findings", "fixesCount": "fixed" }`; `contextBloat`: `{ "peakContext": 150000 }`;
-  `bigModel`: `{ "mechanical": ["<key>"], "models": ["<part of a model name>"] }`.
+  `bigModel`: `{ "mechanical": ["<key>"], "models": ["<part of a model name>"], "cheaperModel": "<the smaller model's exact name>" }`
+  (`cheaperModel` lets the board price the saving; without it the points show a dash);
+  `savings`: `{ "minRuns": 8, "spreadShare": 0.5 }` (a finding is "Fairly sure" with at least `minRuns` runs and a 10th-to-90th
+  percentile spread under `spreadShare` of the mean per run, else "Rough guess").
 
 ## The detectors
 
@@ -49,6 +52,16 @@ set (a stamped-only row is skipped, never guessed), and a figure with no data is
 6. **low-yield**: a later review pass whose findings plus fixes per 100,000 tokens fall under the threshold.
 7. **context-bloat**: a step whose largest request passed the limit with no compaction.
 8. **big-model**: a mechanical process that used a big model.
+
+## What a finding saves per week (Slice 70)
+
+Per run, in tokens: duplicate, low-yield and approval save the runs' own tokens; context-bloat the cache-read tokens above the
+process's median run; big-model no tokens (the tokens move to `cheaperModel`, the board prices the difference); fan-out, serial
+and over-budget save time only (tokens "not known", never ticked). Per week is the saving over the window scaled to 7 days.
+The report card ends with a fenced `suggestions-json` block (one entry per finding: evidence up to 8, tokens by model and kind
+per week, seconds per week, spread, how sure, the proposed change, the finding key); the board reads it and turns the tokens
+into points of the cap, the script never does. When the block would pass the card's size limit, the lowest weekly savings are
+dropped and its `dropped` count says how many.
 
 ## After it runs
 

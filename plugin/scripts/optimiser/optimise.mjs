@@ -14,7 +14,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { callTool, parseArgs, resolveConfig, sendCardReport, SESSION_VARIABLE, stateRoot } from '../report-progress.mjs';
 import { countUnknownCompactions, detectAll, RANKING_RULE } from './detectors.mjs';
-import { FINDING_KEY_PART, hasCloseMarker, withCloseMarker, findingDetails, findingKey, findingTitle, isoWeek, reportDetails, reportKey, reportOutcome, reportTitle, savingText } from './report.mjs';
+import { FINDING_KEY_PART, hasCloseMarker, withCloseMarker, findingDetails, findingKey, findingTitle, isoWeek, reportDetails, reportKey, reportOutcome, reportTitle, reportWithSuggestions, savingText } from './report.mjs';
 
 export const DEFAULT_DAYS = 7;
 export const RUN_LIMIT = 1000; // the board's largest `query_runs` page
@@ -138,11 +138,9 @@ function send(env, boardConfig, session, args) {
   return sendCardReport(stateRoot(env), SENDER, session, boardConfig, 'report_progress', args);
 }
 
-// The report's two extra lines: how the findings are ranked, and the runs the context-bloat detector had to skip.
-function withReportNotes(details, skippedBloat, listNotice) {
-  const [head, ...rest] = details.split('\n');
-  const notes = [RANKING_RULE, ...(skippedBloat > 0 ? [`context-bloat: ${skippedBloat} runs skipped, compactions not recorded`] : []), ...(listNotice ? [`**Project list:** ${listNotice}`] : [])];
-  return [head, ...notes, ...rest].join('\n');
+// The report's extra lines: how the findings are ranked, and the runs the context-bloat detector had to skip. `reportDetails` keeps them whole and clips the finding lines instead.
+function reportNotes(skippedBloat, listNotice) {
+  return [RANKING_RULE, ...(skippedBloat > 0 ? [`context-bloat: ${skippedBloat} runs skipped, compactions not recorded`] : []), ...(listNotice ? [`**Project list:** ${listNotice}`] : [])];
 }
 
 export function reportArgs({ project, week, findings, runCount, dryRun, notice = '', skippedBloat = 0, listNotice = '' }) {
@@ -156,7 +154,7 @@ export function reportArgs({ project, week, findings, runCount, dryRun, notice =
     title: reportTitle(week),
     outcome: reportOutcome(findings.length, dryRun),
     why: 'Weekly look for wasted tokens and time in the recorded runs',
-    details_md: withReportNotes(reportDetails({ week, findings, runCount, dryRun, notice }), skippedBloat, listNotice),
+    details_md: reportWithSuggestions(reportDetails({ week, findings, runCount, dryRun, notice, notes: reportNotes(skippedBloat, listNotice) }), findings),
   };
 }
 

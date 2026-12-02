@@ -16,7 +16,8 @@ import {
   withBaseEnvironment,
 } from "../domain/usage";
 import type { Clock } from "./board";
-import type { SessionWindow, UsageRepository } from "./ports";
+import type { ItemRepository, SessionWindow, UsageRepository } from "./ports";
+import { readSuggestions } from "./suggestions";
 import {
   type CapState,
   clampedStart,
@@ -152,7 +153,7 @@ function totalPoints(threads: ConsumptionThreadDto[], ready: boolean): number | 
 }
 
 /** The whole Consumption answer for one request (Slice 68): per thread, in the chosen range, in tokens and in points of the cap. */
-export async function readConsumption(repo: UsageRepository, query: UsageQuery, config: UsageConfig, clock: Clock): Promise<ConsumptionResponse> {
+export async function readConsumption(repo: UsageRepository & ItemRepository,query: UsageQuery, config: UsageConfig, clock: Clock): Promise<ConsumptionResponse> {
   const now = clock.now();
   const cap = await loadCap(repo, query, config, now);
   const from = clampedStart(rangeStart(query.range, now, cap), now);
@@ -193,6 +194,7 @@ export async function readConsumption(repo: UsageRepository, query: UsageQuery, 
     points_ready: ready,
     totals: { tokens: context.totalTokens, points: totalPoints(threads, ready) },
     threads,
+    suggestions: await readSuggestions(repo, ready ? costing.fit : null, costing.base, clock),
     measures: { [Measure.Points]: seriesDtos(charts[Measure.Points]), [Measure.Tokens]: seriesDtos(charts[Measure.Tokens]) },
     time_zone: query.timeZone,
     utc_offset_minutes: offsetOf(offset, now.getTime()),

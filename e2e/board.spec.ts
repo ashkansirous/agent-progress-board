@@ -116,7 +116,7 @@ test.describe("board", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Board");
     await expect(page.locator(".legend")).toHaveCount(0);
     const tabs = page.getByRole("navigation", { name: "Views" });
-    await expect(tabs.getByRole("link")).toHaveText(["Board", /^Active work\d*$/, "Usage"]);
+    await expect(tabs.getByRole("link")).toHaveText(["Board", /^Active work\d*$/, "Consumption", "Usage"]);
     const box = (await tabs.boundingBox())!;
     expect(box.y).toBeLessThan(80);
   });

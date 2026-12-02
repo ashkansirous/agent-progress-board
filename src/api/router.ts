@@ -1,4 +1,5 @@
 import type { Clock } from "../application/board";
+import { readConsumption } from "../application/consumption";
 import type { ItemRepository, UsageRepository } from "../application/ports";
 import { parseUsageQuery, readUsage } from "../application/usage";
 import { type BoardConfig, parseConfig } from "../config";
@@ -8,10 +9,12 @@ import type { TokenSecrets } from "./auth";
 import { boardResponse, pageConfigOf } from "./board";
 import { CHAT_TEXT_PATH, chatTextResponse } from "./chatText";
 import { type GrantHelpers, GRANTS_PATH, isRevokePath, listGrantsResponse, revokeGrantResponse } from "./grants";
+import type { ConsumptionPageResponse } from "./consumptionDto";
 import type { UsagePageResponse } from "./usageDto";
 
 export const BOARD_PATH = "/api/board";
 export const USAGE_PATH = "/api/usage";
+export const CONSUMPTION_PATH = "/api/consumption";
 const READ_METHODS = ["GET", "HEAD"];
 const WRITE_METHODS = ["POST"];
 
@@ -41,6 +44,7 @@ export async function route(request: Request, env: RouterEnv, deps: RouterDeps):
   if (url.pathname === CHAT_TEXT_PATH) return chatTextResponse();
   if (url.pathname === GRANTS_PATH || isRevokePath(url.pathname)) return grantsRoute(request, url, env);
   if (url.pathname === USAGE_PATH) return usageResponse(deps, url, parseConfig(env.BOARD_CONFIG));
+  if (url.pathname === CONSUMPTION_PATH) return consumptionResponse(deps, url, parseConfig(env.BOARD_CONFIG));
   return env.ASSETS ? env.ASSETS.fetch(request) : notFound();
 }
 
@@ -49,6 +53,18 @@ async function usageResponse(deps: RouterDeps, url: URL, config: BoardConfig): P
   try {
     const usage = await readUsage(deps.repo, parseUsageQuery(url.searchParams), config.usage, deps.clock);
     const body: UsagePageResponse = { ...usage, palettes: pageConfigOf(config).palettes };
+    return Response.json(body, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof DomainError) return new Response(error.message, { status: 400 });
+    throw error;
+  }
+}
+
+/** Same Access check and same query rules as the usage route (range, plan, utc_offset, time_zone); a bad query answers 400 naming the field (Slice 68). */
+async function consumptionResponse(deps: RouterDeps, url: URL, config: BoardConfig): Promise<Response> {
+  try {
+    const consumption = await readConsumption(deps.repo, parseUsageQuery(url.searchParams), config.usage, deps.clock);
+    const body: ConsumptionPageResponse = { ...consumption, palettes: pageConfigOf(config).palettes };
     return Response.json(body, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof DomainError) return new Response(error.message, { status: 400 });

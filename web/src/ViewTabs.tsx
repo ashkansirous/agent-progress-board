@@ -16,6 +16,7 @@ interface Tab {
 const TABS: Tab[] = [
   { route: Route.Board, label: "tabBoard" },
   { route: Route.Active, label: "tabActive" },
+  { route: Route.Consumption, label: "tabConsumption" },
   { route: Route.Usage, label: "tabUsage" },
 ];
 

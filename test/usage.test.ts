@@ -272,4 +272,11 @@ describe("buckets and splits", () => {
     expect(ranked.top).toEqual([["b", 9], ["a", 5]]);
     expect(ranked.rest).toEqual([["c", 5], ["d", 1]]);
   });
+
+  it("adds no empty six-hour bucket when the range ends exactly on a bucket edge", () => {
+    const from = Date.parse("2026-11-01T08:00:00.000Z");
+    const buckets = bucketsBetween(from, from + 12 * 3_600_000, () => 0, BucketUnit.SixHours);
+    expect(buckets).toHaveLength(2);
+    expect(buckets[1]?.endMs).toBe(from + 12 * 3_600_000);
+  });
 });

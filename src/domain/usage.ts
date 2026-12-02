@@ -35,6 +35,8 @@ export enum UsageRange {
 export enum BucketUnit {
   Day = "day",
   Hour = "hour",
+  /** Six real hours from the range start (Slice 68): the Consumption page's window range, aligned to the window start. */
+  SixHours = "six_hours",
 }
 
 export type TokenTotals = Record<TokenKind, number>;
@@ -244,6 +246,18 @@ function wallKey(wall: number, unit: BucketUnit): string {
   return new Date(wall).toISOString().slice(0, unit === BucketUnit.Day ? DAY_KEY_LENGTH : HOUR_KEY_LENGTH);
 }
 
+const MS_PER_SIX_HOURS = 6 * MS_PER_HOUR;
+
+/** Six real hours at a time from the range start itself (not from a clock edge), so the first bucket starts where the window does; keyed by the local hour it starts in. */
+function sixHourBuckets(fromMs: number, toMs: number, offset: OffsetAt): Bucket[] {
+  const buckets: Bucket[] = [];
+  const seen = new Map<string, number>();
+  for (let start = fromMs; start < toMs || start === fromMs; start += MS_PER_SIX_HOURS) {
+    addBucket(buckets, seen, wallKey(wallOf(start, offset), BucketUnit.Hour), start, start + MS_PER_SIX_HOURS);
+  }
+  return buckets;
+}
+
 /** The real moment a viewer-time wall clock value shows, found through the offset function (the offset is read twice, so a change near the value is honoured). */
 function momentOfWall(wall: number, offset: OffsetAt): number {
   const guess = wall - offsetOf(offset, wall) * MS_PER_MINUTE;
@@ -288,6 +302,7 @@ function dayBuckets(fromMs: number, toMs: number, offset: OffsetAt): Bucket[] {
  * and an hour the clocks repeated is two buckets. The loop ends on milliseconds, never on key order.
  */
 export function bucketsBetween(fromMs: number, toMs: number, offset: OffsetAt, unit: BucketUnit): Bucket[] {
+  if (unit === BucketUnit.SixHours) return sixHourBuckets(fromMs, toMs, offset);
   return unit === BucketUnit.Day ? dayBuckets(fromMs, toMs, offset) : hourBuckets(fromMs, toMs, offset);
 }
 

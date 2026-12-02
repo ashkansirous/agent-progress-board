@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FIXTURE_PROJECT, NEGATIVE, POSITIVE } from '../fixtures/optimiser/fixtures.mjs';
 import {
-  DETECTORS, detectAll, detectBeforeApproval, detectBigModel, detectContextBloat, detectDuplicates, detectFanOut, detectLowYield, detectOverBudget, detectSerial,
+  DETECTORS, countUnknownCompactions, detectAll, detectBeforeApproval, detectBigModel, detectContextBloat, detectDuplicates, detectFanOut, detectLowYield, detectOverBudget, detectSerial, RANKING_RULE,
 } from './detectors.mjs';
 
 const CONFIG = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/optimiser/config.json', import.meta.url)), 'utf8'));
@@ -134,6 +134,83 @@ describe('what each finding says', () => {
     const [item] = detectBigModel(POSITIVE[DETECTORS.bigModel], CONFIG, FIXTURE_PROJECT);
     assert.equal(item.numbers.tokens_on_big_model, 80_000);
     assert.deepEqual(item.numbers.models, ['model-opus-x']);
+  });
+});
+
+describe('Slice 61 follow-ups', () => {
+  const step = (item, process, label, start, end, extra = {}) => ({ item_key: `p/${item}`, project: 'p', step_id: `${process}${start}`, label, process, started_at: `2026-11-16T${start}:00.000Z`, done_at: `2026-11-16T${end}:00.000Z`, duration_seconds: 60, counts: null, cost: null, ...extra });
+
+  test('serial: with no maxGap set, runs 40 minutes apart are not one chain, 20 minutes apart are (default 30 minutes)', () => {
+    const config = { serial: { independent: [['a/one', 'b/two']] } };
+    assert.deepEqual(detectSerial([step('x', 'a/one', 'a', '08:00', '08:10'), step('x', 'b/two', 'b', '08:50', '09:00')], config, 'p'), []);
+    assert.equal(detectSerial([step('x', 'a/one', 'a', '08:00', '08:10'), step('x', 'b/two', 'b', '08:30', '08:40')], config, 'p').length, 1);
+  });
+
+  test('serial: a process that repeats ends the chain (A, B, A is not one chain of three); an infinite maxGap falls back to 30 minutes', () => {
+    const config = { serial: { independent: [['a/one', 'b/two']], maxGapMinutes: Infinity } };
+    const rows = [step('x', 'a/one', 'a', '08:00', '08:10'), step('x', 'b/two', 'b', '08:12', '08:20'), step('x', 'a/one', 'a2', '08:25', '08:35')];
+    const [item] = detectSerial(rows, config, 'p');
+    assert.equal(item.runs, 2);
+    assert.equal(item.numbers.serial_chains, 1);
+    assert.deepEqual(detectSerial([rows[0], step('x', 'b/two', 'b', '09:00', '09:10')], config, 'p'), []);
+  });
+
+  test('duplicate: minRepeats applies to the back-to-back count (lint, fix, lint, lint is 3 runs, 1 repeat)', () => {
+    const rows = [step('x', 'q/lint', 'lint', '08:00', '08:01'), step('x', 'q/fix', 'fix', '08:02', '08:03'), step('x', 'q/lint', 'lint', '08:04', '08:05'), step('x', 'q/lint', 'lint', '08:06', '08:07')];
+    assert.equal(detectDuplicates(rows, { duplicate: { minRepeats: 2 } }, 'p').length, 1);
+    assert.deepEqual(detectDuplicates(rows, { duplicate: { minRepeats: 3 } }, 'p'), []);
+  });
+
+  test('detectAll scales tokens to a week: the same finding saves 7 times more per week over 1 day than over 7, and 0.5 times over 14', () => {
+    const rows = Object.values(POSITIVE).flat();
+    const weekly = (days) => detectAll(rows, CONFIG, FIXTURE_PROJECT, days)[0].saving.tokens_per_week;
+    const base = weekly(7);
+    assert.ok(base > 0);
+    assert.equal(weekly(1), base * 7);
+    assert.ok(Math.abs(weekly(14) - base / 2) <= 1);
+    assert.match(RANKING_RULE, /only seconds rank below/);
+  });
+
+  test('detectAll shows the per-week figures its sort uses: saving.tokens equals tokens_per_week and seconds are scaled the same way', () => {
+    const rows = Object.values(POSITIVE).flat();
+    const [week] = detectAll(rows, CONFIG, FIXTURE_PROJECT, 7);
+    const [day] = detectAll(rows, CONFIG, FIXTURE_PROJECT, 1);
+    for (const item of [week, day]) assert.equal(item.saving.tokens, item.saving.tokens_per_week);
+    assert.match(RANKING_RULE, /tokens wasted per week/);
+    const sameTitle = detectAll(rows, CONFIG, FIXTURE_PROJECT, 1).find((item) => item.title === week.title);
+    assert.equal(sameTitle.saving.tokens, week.saving.tokens * 7);
+  });
+
+  test('serial: maxGapMinutes from the config wins over the default', () => {
+    const config = { serial: { independent: [['a/one', 'b/two']], maxGapMinutes: 60 } };
+    assert.equal(detectSerial([step('x', 'a/one', 'a', '08:00', '08:10'), step('x', 'b/two', 'b', '08:50', '09:00')], config, 'p').length, 1);
+  });
+
+  test('duplicate: a repeat after a different process finished a step on the card is not flagged; a back-to-back one is', () => {
+    const config = { duplicate: {} };
+    const lint = (start, end) => step('x', 'lint/run', 'Lint', start, end);
+    const fix = step('x', 'fix/apply', 'Fix', '08:10', '08:20');
+    assert.deepEqual(detectDuplicates([lint('08:00', '08:05'), fix, lint('08:30', '08:35')], config, 'p'), []);
+    assert.equal(detectDuplicates([lint('08:00', '08:05'), lint('08:30', '08:35')], config, 'p')[0].numbers.extra_runs, 1);
+    assert.equal(detectDuplicates([lint('08:00', '08:05'), fix, lint('08:30', '08:35'), lint('08:40', '08:45')], config, 'p')[0].numbers.extra_runs, 1);
+  });
+
+  test('context bloat: a row with no compactions is skipped and counted; 0 still flags', () => {
+    const config = { contextBloat: { peakContext: 100 } };
+    const row = (compactions) => step('x', 'r/read', 'Read', '08:00', '08:10', { cost: { total_tokens: 1, peak_context: 500, ...(compactions === undefined ? {} : { compactions }) } });
+    assert.deepEqual(detectContextBloat([row(undefined)], config, 'p'), []);
+    assert.equal(detectContextBloat([row(0)], config, 'p').length, 1);
+    assert.equal(countUnknownCompactions([row(undefined), row(undefined), row(0), row(2)], config), 2);
+    assert.equal(countUnknownCompactions([row(undefined)], {}), 0);
+  });
+
+  test('detectAll ranks by tokens per week, ties by seconds, and never mixes the two units', () => {
+    const found = detectAll(Object.values(POSITIVE).flat(), CONFIG, FIXTURE_PROJECT);
+    const tokens = found.map((item) => item.saving.tokens ?? 0);
+    assert.deepEqual(tokens, [...tokens].sort((x, y) => y - x));
+    for (let index = 1; index < found.length; index += 1) {
+      if (tokens[index] === tokens[index - 1]) assert.ok((found[index - 1].saving.seconds ?? 0) >= (found[index].saving.seconds ?? 0));
+    }
   });
 });
 

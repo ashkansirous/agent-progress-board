@@ -8,7 +8,7 @@
 `web/src/ForecastCard.tsx`, `web/src/ConsumptionPage.tsx`, `web/src/strings.ts`, `test/forecast.test.ts`,
 `e2e/consumption.spec.ts`, `e2e/consumptionFixture.ts`.
 
-*Built (wave 2026-12-02), PR #252, not merged.*
+*Built (wave 2026-12-02), merged as PR #252 (b9edbca).*
 
 ## Why
 
@@ -92,6 +92,6 @@ Files: `reviews/pr-252-high.md` (10 findings), `reviews/pr-252-medium.md` (4 fin
   - #2 `src/application/consumption.ts:1`, nit: the same import spacing as check-2 #4.
   - #3 `web/src/ForecastCard.tsx:200`, nit: "the card reads started 0 hours ago in the first hour."
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - The week forecast is derived at read only by `forecastOf` (`src/domain/forecast.ts`), one rounding rule `roundPercent`, one unknown-reset rule `windowResetMs`; the page renders what it returns and never computes a pace (Slice 71: docs/plan/slices/71-week-forecast.md).

@@ -7,7 +7,7 @@ the skipped review findings of Slices 53 and 54 were listed only in those built 
 
 *Plan cleanup check 2026-11-26: keep open. Items 1-6 and 8 are not built on origin/main (no Slice 65 commit; `keepMirroredRows` is still skipped for non-hook creation at `src/domain/upsert.ts:69-74`; the cost bound still reuses the `MAX_STEPS` text at `src/domain/steps.ts:139`). Item 7's stat-failure part is already built: `agentTime` in `plugin/scripts/hooks/background-agents.mjs` returns null (agent kept) on a failed stat, test 'Slice 49 2' covers it; the rest of item 7 is the Slice 49 nit lists, checked at build time. No outside waits.*
 
-*Built (wave 2026-12-02), PR #253; items 1-5 and 7 done, items 6 and 8 partly (open parts in *Follow-ups*); not merged.*
+*Built (wave 2026-12-02), PR #253; items 1-5 and 7 done, items 6 and 8 partly (open parts in *Follow-ups*); merged as PR #253 (f90e469).*
 
 **Touches:** `src/domain/steps.ts`, `src/domain/upsert.ts`, `src/domain/stepRuns.ts`, `src/application/board.ts`,
 `src/infrastructure/d1Repository.ts`, `src/mcp/schemas.ts`, `src/mcp/tools.ts`, `src/application/processRuns.ts`,
@@ -106,6 +106,6 @@ Read: `pr-253-high.md` 9/9, `pr-253-medium.md` 6/6, `pr-253-check-medium.md` 4/4
 - Skipped #6 (`reviews/pr-253-medium.md`): "plugin/scripts/report-progress.test.mjs:47, nit." - the slug cache is deleted, so the test writes no cache files.
 - Skipped #5 (`reviews/pr-253-high.md`): "A cost without `seq` is dropped silently (the refusal decision is right)." - only a cost file written before `seq` existed goes out without it and the next Stop rewrites it; the slice Decision chose refusal over stamping.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - `projectSlug` (`plugin/scripts/report-progress.mjs`) makes one git call with a 2 s limit; only a timeout returns null, and every caller then skips its report (fail open); never guess a slug from the folder after a timeout (Slice 65: docs/plan/slices/65-step-and-cost-follow-ups.md).

@@ -11,7 +11,7 @@ open: `cardText`/`toolText` in `plugin/scripts/hooks/waiting-card.mjs` already b
 transcript tail holds a pending tool_use, yet the live card of 2026-11-26 said only "Claude needs your permission", so the
 real payload and transcript must be recorded to see why the tool is missing.*
 
-*Built (wave 2026-12-02), PR #251, not yet verified live (item 1; item 2 was already built).*
+*Built (wave 2026-12-02), merged as PR #251 (08ec4eb), not yet verified live (item 1; item 2 was already built).*
 
 **Decision (wave coordinator, 2026-12-02, night run):** no real payload can be recorded in a headless night session (it
 has no permission prompts), so item 1 is built from Claude Code's documented Notification hook input (context7):
@@ -74,7 +74,7 @@ The owner cannot tell from the card what is being asked. Separately, `ask_human`
 
 - No real payload could be recorded in a headless night run, so the tool name comes from the documented Notification `message` ("permission to use <Tool>") when the transcript has no pending tool_use; a pending tool_use (no user entry after it) always wins with its command. `messageTool` and `permissionTool` in `plugin/scripts/hooks/waiting-card.mjs`. `session-waiting.mjs` re-reads the transcript tail up to 3 times, 150 ms apart (`toolRetryMs` seam), only when `transcript_path` exists. Tests use synthetic payloads, marked so, in `waiting-card.test.mjs`.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - The permission card's tool comes only from `permissionTool` in `plugin/scripts/hooks/waiting-card.mjs`: a pending tool_use wins with its command; the message's tool is used only when none is pending (Slice 64: docs/plan/slices/64-permission-card-names-tool.md).
 

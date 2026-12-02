@@ -3,6 +3,22 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 71: This week's cap and where it is heading ([slice](slices/71-week-forecast.md))
+
+- [chrome] On the owner's board the forecast shows once the window is 12 hours old.
+- [chrome] On the live board the forecast card shows once the week's window is 12 hours old, and the at-cap card after a cap.
+
+### Slice 65: Task-row and step-cost review follow-ups ([slice](slices/65-step-and-cost-follow-ups.md))
+
+- [session] Item 8a: run the full suite (`npm test`, `npm run test:e2e`) under load a few times; the one vitest case and the two `active.spec` cases that failed once did not repeat in isolation and no cause is named.
+- [session] Item 5 and the `projectSlug` change in a real Claude Code session: a hook report files under the real project, and a forced git timeout skips the report instead of filing under the folder name.
+- [session] Item 4: a real plugin copy's Stop hook sends `seq` on every cost, so no step loses its cost to the refusal.
+- [owner] 6a: whether a step whose run is older than an item's newest 1000 should show a mark; needs a reply field and page design.
+
+### Slice 64: A permission-prompt card names the tool and command ([slice](slices/64-permission-card-names-tool.md))
+
+- [session] A real permission prompt's card names the tool and command after the plugin update reaches the installed copy; record one real payload then (the same check sits in the Slice 27 block of this file).
+
 ### Slice 69: A shipped fix shows on the chart with its measured impact ([slice](slices/69-fix-marker-and-impact.md))
 
 - [session] After the first real `Fix for:` merge, the board's `fixes` row holds GitHub's `mergedAt` (read back).

@@ -6,7 +6,16 @@
 
 *Check 2026-11-26 (plan-cleanup-check): all four items read on origin/main (budgets.ts:9 plain index, ranMsOf skips stamped sources only for done steps, readBudgets logs only unknown process limits, breachText falls through to the context message). Verdict: keep open; nothing waits, nothing moved out.*
 
-**Touches:** `src/domain/budgets.ts`, `src/config.ts`, `web/src/stepsText.ts`, their tests
+*In progress (wave 2026-12-02), draft PR.*
+
+**Touches:** `src/domain/budgets.ts`, `src/config.ts`, `web/src/stepsText.ts`, their tests (`test/budgets*.test.ts`, `test/config*.test.ts`, the `web/` stepsText test)
+
+**Migrations:** none.
+
+## Decisions (coordinator, 2026-12-02, from the premise check)
+
+1. Item 2: board-stamped times never count toward a time budget, for a running or a finished step alike (the finished-step rule wins; it matches `betterTime`'s precedence: a stamp is the weakest source). A running step whose start is only stamped shows no time breach. One rule, in `breachOf` / `ranMsOf`.
+2. Item 3: the known top-level keys under `budgets` are exactly those `readBudgets` reads today (the builder lists them from the code in a constant next to it); every other key is logged once by name, and the default stays in force.
 
 Moved from Slice 56 (`reviews/pr-214-check-medium.md` #1 to #4). Needs Slice 56 (merged).
 

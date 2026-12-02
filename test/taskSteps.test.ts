@@ -183,4 +183,23 @@ describe("task tools as steps (Slice 53)", () => {
     const batched = only(normalizeSteps([{ id: "s1", label: "Write", state: StepState.Done }], { previous: hookSent, now: T2 }));
     expect([batched.started_at, batched.done_at, batched.started_source, batched.done_source]).toEqual([T0, T1, TimeSource.Observed, TimeSource.Observed]);
   });
+
+  it("a non-hook report keeps a step with an agent- id, and only a hook report merges (Slice 59 item 6)", () => {
+    const stored = normalizeSteps([{ id: "s1", label: "Plan", state: StepState.Done }]);
+    const sent: StepInput[] = [{ id: "s1", label: "Plan", state: StepState.Done }, { id: "agent-plumbing", label: "Plumbing", state: StepState.Active }];
+    const built = normalizeSteps(keepMirroredRows(stored, sent), { previous: stored })!;
+    expect(built.map((step) => step.id)).toEqual(["s1", "agent-plumbing"]);
+  });
+
+  it("a hook step sent with an id and a renamed label keeps the stored step's non-agent children (Slice 59 item 3)", () => {
+    const stored = normalizeSteps([{ label: "Build", state: StepState.Active, children: [{ id: "h1", label: "Own child", state: StepState.Active }] }]);
+    const sent: StepInput[] = [{ id: "build-renamed", label: "Build", state: StepState.Active }];
+    const built = only(normalizeSteps(hookStepsInput(stored, sent), { previous: stored }));
+    expect(built.children.map((child) => child.id)).toEqual(["h1"]);
+  });
+
+  it("a start after the end with no clock stamps the end at the start, a zero-second step (Slice 59 item 5)", () => {
+    const built = only(normalizeSteps([{ id: "a", label: "A", state: StepState.Done, started_at: "2026-11-25T10:30:00Z", started_source: TimeSource.Reported, done_at: "2026-11-25T10:00:00Z", done_source: TimeSource.Reported }]));
+    expect([built.started_at, built.done_at, built.done_source]).toEqual(["2026-11-25T10:30:00.000Z", "2026-11-25T10:30:00.000Z", TimeSource.Stamped]);
+  });
 });

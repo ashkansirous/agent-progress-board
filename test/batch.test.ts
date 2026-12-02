@@ -25,6 +25,17 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 describe("apply_batch", () => {
+  it("does not reopen a done slice sent in progress with no checks field while a stored check is open (Slice 59 item 8)", async () => {
+    await batch([upsert(slice(1, { status: "done", checks: [{ key: "demo-app/slice-1/check-1", title: "On the S21" }] }))]);
+    at(5);
+    await batch([upsert(slice(1, { status: "in_progress" }))]);
+    expect((await stored("demo-app/slice-1"))?.status).toBe("done");
+    await env.DB.prepare("UPDATE items SET status = 'done' WHERE key = 'demo-app/slice-1/check-1'").run();
+    at(10);
+    await batch([upsert(slice(1, { status: "in_progress", title: "Again" }))]);
+    expect((await stored("demo-app/slice-1"))?.status).toBe("in_progress");
+  });
+
   it("accepts 200 items and refuses 201, writing nothing for the refused call", async () => {
     const ok = await batch(Array.from({ length: MAX_BATCH_ITEMS }, (_, i) => upsert(slice(i + 1))));
     expect(ok.isError).toBe(false);

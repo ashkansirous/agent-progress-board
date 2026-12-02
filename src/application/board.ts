@@ -246,12 +246,17 @@ function slicesWithOpenChecks(
   kept: ReadonlySet<string>,
   stored: Map<string, SyncRow>,
   now: string,
+  /** `apply_batch` (Slice 59, Decision 1): a slice sent with no `checks` field keeps its stored checks, so those still count. */
+  keepsStoredChecks = false,
 ): Set<string> {
   const heldRow = (check: SnapshotItem) => {
     const row = stored.get(check.key);
     return row !== undefined && isCountedCheck(row.status);
   };
+  const storedOpenChecks = (slice: SnapshotItem) =>
+    keepsStoredChecks && slice.checks === undefined && [...stored.values()].some((row) => row.parent_key === slice.key && row.type === ItemType.Check && !row.archived_at && isCountedCheck(row.status));
   const stays = (slice: SnapshotItem) => {
+    if (storedOpenChecks(slice)) return true;
     const checks = nestedChecks(slice);
     const applied = checks.filter((check) => kept.has(check.key));
     return keepsDoneForChecks(applied, stored, now) || checks.some((check) => !kept.has(check.key) && heldRow(check));
@@ -420,7 +425,7 @@ function planBatch(
   const { items, skipped } = screenSnapshot(project, groups, byKey);
   const first = skipped[0];
   if (first) throw new DomainError("operations", `field operations: ${first.key} is refused: ${first.reason}`);
-  const withChecks = slicesWithOpenChecks(groups.map((group) => group.item), new Set(items.map((item) => item.key)), byKey, now);
+  const withChecks = slicesWithOpenChecks(groups.map((group) => group.item), new Set(items.map((item) => item.key)), byKey, now, true);
   const archives = archiveOperations(project, operations, byKey, canSync);
   const outlook = archiveOutlook(items, byKey, project, now, withChecks, true, new Set(archives.archiveKeys));
   const merges = items.map((snap) => ({

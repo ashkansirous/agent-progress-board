@@ -11,7 +11,7 @@ import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sliceKey } from './report-progress.mjs';
-import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, chunkOperations, collect, docHash, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
+import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, chunkOperations, collect, docHash, expandedCount, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const SCRIPT = join(here, 'sync-docs.mjs');
@@ -1175,6 +1175,14 @@ describe('Slice 31: plan sync reads the documents right', () => {
     assert.equal(syncLine(snapshot, { created: 1 }), 'sync-docs: demo-app items=2 created=1');
     assert.equal(syncLine(snapshot, undefined), 'sync-docs: demo-app items=2 the board gave no counts');
     assert.ok(!syncLine(snapshot, 'text').includes('undefined'));
+  });
+
+  test('the result line counts the rows the board counts, so created never exceeds items (Slice 59 item 9)', () => {
+    const slice = { key: `${PROJECT}/slice-1`, parts: [{ letter: 'A' }, { letter: 'B' }], checks: [{ key: `${PROJECT}/slice-1/c1` }] };
+    const snapshot = { project: PROJECT, items: [slice, { key: `${PROJECT}/slice-2` }], expanded: expandedCount(slice) + 1 };
+    assert.ok(snapshot.expanded > snapshot.items.length);
+    const line = syncLine(snapshot, { created: snapshot.expanded });
+    assert.equal(line, `sync-docs: demo-app items=${snapshot.expanded} created=${snapshot.expanded}`);
   });
 
   test('a park note is a marked line in the slice header: prose, later sections and code fences do not count', () => {

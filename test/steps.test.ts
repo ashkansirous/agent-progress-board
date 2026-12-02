@@ -8,6 +8,7 @@ import {
   MAX_STEP_NOTE,
   MAX_STEPS,
   normalizeSteps,
+  ownerBlockedSince,
   parseStoredSteps,
   replaceChildren,
   stepProgress,
@@ -15,7 +16,7 @@ import {
   type WorkingRow,
 } from "../src/domain/steps";
 import { isExpired } from "../src/domain/stale";
-import { type Step, type StepInput, StepState } from "../src/domain/stepTypes";
+import { type Step, type StepInput, StepState, WaitsOn } from "../src/domain/stepTypes";
 import { DomainError } from "../src/domain/upsert";
 import { storedStep } from "./stepFixtures";
 
@@ -278,8 +279,29 @@ describe("the step tree (Slice 39)", () => {
     expect(parseStoredSteps(old)).toEqual([storedStep("A", StepState.Done), storedStep("B", StepState.Active, { note: "now" })]);
     const tree = normalizeSteps(book, { now: T1 })!;
     expect(parseStoredSteps(JSON.stringify(tree))).toEqual(tree);
-    expect(parseStoredSteps(JSON.stringify([{ label: "A", state: "bogus" }]))).toBeNull();
+    expect(parseStoredSteps(JSON.stringify([{ label: "A" }]))).toBeNull();
     expect(parseStoredSteps("[]")).toBeNull();
+  });
+
+  it("reads a stored step with an unknown state or waits_on as its default, and keeps the list (Slice 59 item 7)", () => {
+    const raw = JSON.stringify([{ label: "A", state: "bogus" }, { label: "B", state: "blocked", note: "x", waits_on: "nobody" }]);
+    const read = parseStoredSteps(raw)!;
+    expect(read.map((step) => [step.label, step.state, step.waits_on])).toEqual([["A", StepState.Pending, null], ["B", StepState.Blocked, "work"]]);
+  });
+
+  it("shows progress for a slice with open checks and no steps, and none with neither (Slice 59 item 2)", () => {
+    expect(stepProgress(null, ItemStatus.InProgress, 0)).toBeNull();
+    expect(stepProgress([], ItemStatus.InProgress, 2)).toMatchObject({ done: 0, total: 2, percent: 0, open_checks: 2, running: 0 });
+    expect(stepProgress(null, ItemStatus.Done, 1)).toMatchObject({ done: 0, total: 1, percent: 0, open_checks: 1 });
+  });
+
+  it("stamps a step when it enters blocked, so ownerBlockedSince is the block time (Slice 59 item 1)", () => {
+    const before = normalizeSteps([{ id: "s", label: "S", state: StepState.Active }], { now: T1 })!;
+    const after = normalizeSteps([{ id: "s", label: "S", state: StepState.Blocked, note: "needs you", waits_on: WaitsOn.Owner }], { previous: before, now: T2 })!;
+    expect(after[0]!.started_at).toBe(T2);
+    expect(ownerBlockedSince(after)).toBe(T2);
+    const again = normalizeSteps([{ id: "s", label: "S", state: StepState.Blocked, note: "needs you", waits_on: WaitsOn.Owner }], { previous: after, now: T3 })!;
+    expect(again[0]!.started_at).toBe(T2);
   });
 
   it("does not read a stored list far over the write limit, so a legacy row cannot make every board read build it (Slice 47 2b)", () => {

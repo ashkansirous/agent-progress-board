@@ -44,7 +44,6 @@ function checkStep(step: StepInput, at: string): void {
   if (step.id !== undefined && (step.id.trim().length < 1 || step.id.trim().length > MAX_STEP_ID)) {
     fail(`${at} id needs 1 to ${MAX_STEP_ID} characters`);
   }
-  checkBlocked(step, at);
 }
 
 /** Whether the text is a process key: lower-case words joined by "/", at most `MAX_PROCESS_KEY` characters. */
@@ -102,10 +101,10 @@ function keptCounts(given: unknown, stored: Record<string, number> | undefined):
   return valid.length > 0 ? Object.fromEntries(valid.slice(0, MAX_STEP_COUNTS)) : null;
 }
 
-/** A blocked step says what it waits on (its note). A bad `waits_on` or `link` never refuses the report: `buildStep` drops it. */
-function checkBlocked(step: StepInput, at: string): void {
-  if (step.state === StepState.Blocked && (step.note ?? "").trim().length < 1) fail(`${at} is blocked: its note must say what it waits on`);
-}
+/** The note a blocked step gets when its report left it empty (Slice 59 item 7): the report is never refused for it. */
+export const DEFAULT_BLOCKED_NOTE = "Blocked";
+
+// A bad `waits_on` or `link` or an empty note on a blocked step never refuses the report: `buildStep` drops or defaults it (Slice 59 Decision 2).
 
 function validWaitsOn(value: string | null | undefined): WaitsOn | null {
   return Object.values(WaitsOn).find((known) => known === value) ?? null;
@@ -254,7 +253,7 @@ function buildStep(input: StepInput, ctx: BuildContext): Step {
   const costRef = costRefOfStep(input, ctx.kept(id));
   const process = keptProcess(input.process, ctx.kept(id)?.process);
   const counts = keptCounts(input.counts, ctx.kept(id)?.counts);
-  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...ctx.stamp(input, id, input.state), waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), children };
+  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || (blocked ? DEFAULT_BLOCKED_NOTE : null), ...ctx.stamp(input, id, input.state), waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), children };
 }
 
 /**
@@ -425,7 +424,10 @@ function orderedTimes(start: TimeValue | null, end: TimeValue | null, now: strin
 function resolveTimes(input: StepInput, id: string, state: StepState, before: Step | undefined, now: string | null): TimeFields {
   const none: TimeFields = { started_at: null, done_at: null, started_source: null, done_source: null };
   if (state === StepState.Pending) return none;
-  const start = betterTime(storedTime(before?.started_at, before?.started_source), givenTime(input.started_at, input.started_source, now)) ?? stampedNow(now);
+  // A step that enters blocked is stamped when it did (Slice 59 item 1): `ownerBlockedSince` reads this time, so the card says "waiting on you" since then, not since the step began.
+  const entersBlocked = state === StepState.Blocked && before !== undefined && before.state !== StepState.Blocked && now !== null;
+  const given = givenTime(input.started_at, input.started_source, now);
+  const start = entersBlocked ? (given ?? stampedNow(now)) : (betterTime(storedTime(before?.started_at, before?.started_source), given) ?? stampedNow(now));
   const keptEnd = before?.state === StepState.Done ? storedTime(before.done_at, before.done_source) : null;
   const end = state === StepState.Done ? (betterTime(keptEnd, givenTime(input.done_at, input.done_source, now)) ?? stampedNow(now)) : null;
   const ordered = orderedTimes(start, end, now);
@@ -497,6 +499,11 @@ function sameStep(sent: StepInput, stored: Step): boolean {
   return id ? id === stored.id : sent.label.trim() === stored.label;
 }
 
+/** The stored step a sent one stands for: by id, else (a renamed label keeps its new id off the stored one) by label (Slice 59 item 3). */
+function storedMatch(stored: readonly Step[], sent: StepInput): Step | undefined {
+  return stored.find((candidate) => sameStep(sent, candidate)) ?? stored.find((candidate) => candidate.label === sent.label.trim() && !isHookOwned(candidate.id));
+}
+
 function isHookOwned(id: string | undefined): boolean {
   return isAgentRow(id) || isTaskRow(id);
 }
@@ -506,14 +513,14 @@ function hookStep(sent: StepInput, match: Step | undefined): StepInput {
   const given = sent.children ?? [];
   const givenOwn = given.filter((child) => !isHookOwned(child.id));
   const own: StepInput[] = givenOwn.length > 0 ? hookLevel(match?.children ?? [], givenOwn) : (match?.children ?? []).filter((child) => !isHookOwned(child.id));
-  const rows = given.filter((child) => isAgentRow(child.id)).map((row) => hookAgentRow(row, (match?.children ?? []).find((candidate) => sameStep(row, candidate))));
+  const rows = given.filter((child) => isAgentRow(child.id)).map((row) => hookAgentRow(row, storedMatch(match?.children ?? [], row)));
   return { ...sent, children: [...own, ...rows, ...given.filter((child) => isTaskRow(child.id)).map(hookTaskRow)] };
 }
 
 /** One level of a hook report: only the steps sent, the session's own first in order, then the agent rows and the task rows sent. */
 function hookLevel(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
-  const own = sent.filter((step) => !isHookOwned(step.id)).map((step) => hookStep(step, stored.find((candidate) => sameStep(step, candidate))));
-  const rows = sent.filter((step) => isAgentRow(step.id)).map((row) => hookAgentRow(row, stored.find((candidate) => sameStep(row, candidate))));
+  const own = sent.filter((step) => !isHookOwned(step.id)).map((step) => hookStep(step, storedMatch(stored, step)));
+  const rows = sent.filter((step) => isAgentRow(step.id)).map((row) => hookAgentRow(row, storedMatch(stored, row)));
   return [...own, ...rows, ...sent.filter((step) => isTaskRow(step.id)).map(hookTaskRow)];
 }
 
@@ -540,7 +547,7 @@ function keepMirroredStep(sent: StepInput, match: Step | undefined): StepInput {
 }
 
 function keepMirroredLevel(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
-  const own = sent.filter((step) => !isTaskRow(step.id)).map((step) => keepMirroredStep(step, stored.find((candidate) => sameStep(step, candidate))));
+  const own = sent.filter((step) => !isTaskRow(step.id)).map((step) => keepMirroredStep(step, storedMatch(stored, step)));
   return [...own, ...storedTaskRows(stored)];
 }
 
@@ -577,12 +584,12 @@ interface StoredStep extends StepInput {
 function isStoredStep(value: unknown): value is StoredStep {
   if (typeof value !== "object" || value === null) return false;
   const { label, state, note, id, children, started_at, done_at } = value as Record<string, unknown>;
-  const stateOk = Object.values(StepState).includes(state as StepState);
+  const stateOk = typeof state === "string";
   const timeOk = (time: unknown): boolean => time === undefined || time === null || typeof time === "string";
   const childrenOk = children === undefined || (Array.isArray(children) && children.every(isStoredStep));
   const idOk = id === undefined || typeof id === "string";
   const { waits_on, link } = value as Record<string, unknown>;
-  const waitsOk = waits_on === undefined || waits_on === null || Object.values(WaitsOn).includes(waits_on as WaitsOn);
+  const waitsOk = waits_on === undefined || waits_on === null || typeof waits_on === "string";
   const linkOk = link === undefined || link === null || typeof link === "string";
   const { compactions } = value as Record<string, unknown>;
   const compactionsOk = compactions === undefined || compactions === null || typeof compactions === "number";
@@ -594,6 +601,15 @@ export const STORED_STEPS_READ_MAX = MAX_STEPS * 5;
 
 function countStored(steps: readonly StoredStep[]): number {
   return steps.reduce((sum, step) => sum + 1 + countStored(step.children ?? []), 0);
+}
+
+/** A stored step with a state this version does not know reads as pending, and only that field: the list is kept (Slice 59 item 7). */
+function withKnownStates(steps: readonly StoredStep[]): StoredStep[] {
+  return steps.map((step) => ({
+    ...step,
+    state: Object.values(StepState).includes(step.state) ? step.state : StepState.Pending,
+    children: step.children === undefined ? undefined : withKnownStates(step.children),
+  }));
 }
 
 /** Reads the stored steps column; text that does not parse or is not a valid list reads as no steps. An old flat list reads as a tree of depth 1. */
@@ -611,8 +627,9 @@ export function parseStoredSteps(raw: string | null): Step[] | null {
         at === null ? null : Object.values(TimeSource).includes(source as TimeSource) ? (source as TimeSource) : TimeSource.Stamped;
       return { started_at: started, done_at: done, started_source: sourceOf(started, stored.started_source), done_source: sourceOf(done, stored.done_source) };
     };
-    const ctx: BuildContext = { explicit: new Set(explicitIds(parsed)), stamp, kept: () => undefined };
-    return buildSteps(resolveIds(parsed, ctx), ctx);
+    const known = withKnownStates(parsed);
+    const ctx: BuildContext = { explicit: new Set(explicitIds(known)), stamp, kept: () => undefined };
+    return buildSteps(resolveIds(known, ctx), ctx);
   } catch {
     return null;
   }
@@ -639,12 +656,12 @@ export function ownerBlockedSince(steps: readonly Step[] | null | undefined): st
  * list is kept. `current` is the running leaf's label when one runs.
  */
 export function stepProgress(steps: Step[] | null | undefined, status: ItemStatus, openChecks = 0): StepProgress | null {
-  if (!steps || steps.length === 0) return null;
-  const leaves = leavesOf(steps);
+  if ((!steps || steps.length === 0) && openChecks === 0) return null;
+  const leaves = leavesOf(steps ?? []);
   const total = leaves.length + openChecks;
   const finished = status === ItemStatus.Done;
   const done = finished ? leaves.length : leaves.filter((step) => step.state === StepState.Done).length;
-  const running = finished ? [] : runningLeaves(steps);
+  const running = finished ? [] : runningLeaves(steps ?? []);
   const percent = Math.round((done / total) * PERCENT);
   return {
     done,

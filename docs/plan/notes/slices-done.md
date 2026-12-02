@@ -70,3 +70,6 @@ Rows moved out of `plan.md`'s status table once built.
 | 60 | Process-key review follow-ups (from Slice 55) | built (merged 2026-12-02; live check open) | #247 | | [60](../slices/60-process-key-follow-ups.md) |
 | 70 | The optimiser estimates tokens saved per week and sends structured suggestions | built (merged 2026-12-02; live checks open) | #248 | | [70](../slices/70-optimiser-savings-in-tokens.md) |
 | 69 | A shipped fix shows on the chart with its measured impact | built (merged 2026-12-02; live checks open) | #246 | | [69](../slices/69-fix-marker-and-impact.md) |
+| 64 | A permission-prompt card names the tool and command | built (merged 2026-12-02; live check open) | #251 | | [64](../slices/64-permission-card-names-tool.md) |
+| 65 | Task-row and step-cost review follow-ups (from Slices 53 and 54) | built (merged 2026-12-02; items 6a-6c, 8a, 9a-9b open) | #253 | | [65](../slices/65-step-and-cost-follow-ups.md) |
+| 71 | This week's cap and where it is heading | built (merged 2026-12-02; live checks open) | #252 | | [71](../slices/71-week-forecast.md) |

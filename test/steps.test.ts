@@ -20,6 +20,8 @@ import { type Step, type StepInput, StepState, TimeSource, WaitsOn } from "../sr
 import { DomainError } from "../src/domain/upsert";
 import { storedStep } from "./stepFixtures";
 
+/** A step whose id the server made from its label (Slice 73 item 3). */
+const GEN = { generated_id: true } as const;
 const NOW = new Date("2026-11-16T13:48:00.000Z");
 const MINUTES = 120;
 const ago = (minutes: number): string => new Date(NOW.getTime() - minutes * 60_000).toISOString();
@@ -41,9 +43,9 @@ describe("normalizeSteps", () => {
       { label: "Merging", state: StepState.Pending, note: "" },
     ];
     expect(normalizeSteps(given)).toEqual([
-      storedStep("Implementation", StepState.Done),
-      storedStep("Review 1", StepState.Active, { note: "Two helper agents count under this step" }),
-      storedStep("Merging", StepState.Pending),
+      storedStep("Implementation", StepState.Done, GEN),
+      storedStep("Review 1", StepState.Active, { note: "Two helper agents count under this step", ...GEN }),
+      storedStep("Merging", StepState.Pending, GEN),
     ]);
   });
 
@@ -137,7 +139,7 @@ describe("step text lengths are checked on the trimmed text", () => {
     const label = `  ${"a".repeat(MAX_STEP_LABEL)}  `;
     const note = ` ${"n".repeat(MAX_STEP_NOTE)} `;
     expect(normalizeSteps([{ label, note, state: StepState.Active }])).toEqual([
-      storedStep("a".repeat(MAX_STEP_LABEL), StepState.Active, { note: "n".repeat(MAX_STEP_NOTE) }),
+      storedStep("a".repeat(MAX_STEP_LABEL), StepState.Active, { note: "n".repeat(MAX_STEP_NOTE), ...GEN }),
     ]);
     expect(() => normalizeSteps([{ label: "a".repeat(MAX_STEP_LABEL + 1), state: StepState.Done }])).toThrow();
   });
@@ -286,7 +288,7 @@ describe("the step tree (Slice 39)", () => {
 
   it("reads an old flat stored list as a tree of depth 1, and a stored tree back as it was", () => {
     const old = JSON.stringify([{ label: "A", state: "done", note: null }, { label: "B", state: "active", note: "now" }]);
-    expect(parseStoredSteps(old)).toEqual([storedStep("A", StepState.Done), storedStep("B", StepState.Active, { note: "now" })]);
+    expect(parseStoredSteps(old)).toEqual([storedStep("A", StepState.Done, GEN), storedStep("B", StepState.Active, { note: "now", ...GEN })]);
     const tree = normalizeSteps(book, { now: T1 })!;
     expect(parseStoredSteps(JSON.stringify(tree))).toEqual(tree);
     expect(parseStoredSteps(JSON.stringify([{ label: "A" }]))).toBeNull();

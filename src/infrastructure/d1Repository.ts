@@ -436,8 +436,8 @@ const ENVIRONMENT_IDENTITY = (column: string): string => `lower(trim(${column}, 
  * environments with no usage_series row (the same identity as `environmentIdentity`), and per environment only
  * its newest ?3 cards, so one busy environment cannot crowd out the older windows of another.
  */
-const SESSION_WINDOWS = `SELECT environment, start_at, end_at FROM (
-  SELECT i.environment AS environment, MIN(e.at) AS start_at, MAX(e.at) AS end_at,
+const SESSION_WINDOWS = `SELECT key, environment, start_at, end_at FROM (
+  SELECT i.key AS key, i.environment AS environment, MIN(e.at) AS start_at, MAX(e.at) AS end_at,
     ROW_NUMBER() OVER (PARTITION BY ${ENVIRONMENT_IDENTITY("i.environment")} ORDER BY MAX(e.at) DESC, i.key) AS rn
   FROM items i JOIN events e ON e.item_key = i.key
   WHERE i.agent = ?1 AND i.archived_at IS NULL AND i.environment IS NOT NULL AND i.environment <> '' AND e.status <> '${ItemStatus.Stale}'
@@ -600,8 +600,8 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     const { results } = await this.db
       .prepare(SESSION_WINDOWS)
       .bind(SESSION_AGENT, from, limit, IDENTITY_TRIM_CHARS)
-      .all<{ environment: string; start_at: string; end_at: string }>();
-    return results.map((row) => ({ environment: row.environment, start: row.start_at, end: row.end_at }));
+      .all<{ key: string; environment: string; start_at: string; end_at: string }>();
+    return results.map((row) => ({ key: row.key, environment: row.environment, start: row.start_at, end: row.end_at }));
   }
 
   async thinUsage(cutoff: string): Promise<number> {

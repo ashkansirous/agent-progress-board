@@ -280,6 +280,10 @@ export function checksAfterBatch(
     states.set(item.key, { parent: item.parent_key === undefined ? (before?.parent ?? null) : item.parent_key, status: item.status });
   }
   for (const key of ending) states.delete(key);
+  // the checks of an ending slice end with it (Slice 73 item 4); a check this batch upserted with a parent of its own is written as sent, so it stays as the batch left it (item 6 of review 1).
+  // One upserted with no parent_key only keeps its stored parent, so it ends with that slice (review 2 item 4).
+  const upserted = new Set(applied.filter((item) => item.type === ItemType.Check && item.parent_key !== undefined).map((item) => item.key));
+  for (const [key, state] of states) if (!upserted.has(key) && state.parent !== null && ending.has(state.parent)) states.delete(key);
   return states;
 }
 

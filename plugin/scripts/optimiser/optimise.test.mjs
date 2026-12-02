@@ -176,6 +176,131 @@ describe('the script against a fake board', () => {
     assert.match(filled.calls.find((call) => call.args.type === 'unplanned').args.details_md, /Partial read/);
   });
 
+  test('discovery: a project found by discovery and read in full has its gone finding closed, even when the discovery read was cut (Slice 61)', async () => {
+    const gone = `${FIXTURE_PROJECT}/finding-fan-out-0123456789`;
+    const cards = { [gone]: { key: gone, status: 'open' } };
+    const board = await startFakeBoard((record, res) => {
+      const { name, arguments: args } = record.body.params;
+      let result = { content: [{ type: 'text', text: JSON.stringify({ key: args.key }) }] };
+      if (name === 'query_runs') result = { content: [{ type: 'text', text: JSON.stringify(POSITIVE_ROWS) }, ...(args.project ? [] : [{ type: 'text', text: 'showing 100 of 600 runs' }])] };
+      if (name === 'list_open') result = { content: [{ type: 'text', text: JSON.stringify(Object.values(cards)) }] };
+      if (name === 'get_item') result = { isError: true, content: [{ type: 'text', text: `no item ${args.key}` }] };
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result }));
+    });
+    const state = join(trackedTemp('optimiser-state-'), 'state');
+    const result = await runNode(SCRIPT, ['--config', CONFIG_FILE, '--now', FIXTURE_NOW, '--file-findings'], envFor(board.url, state));
+    board.server.close();
+    const calls = callsOf(board);
+    assert.match(result.stderr, /project list is partial/);
+    assert.deepEqual(calls.filter((call) => call.args.status === 'done' && call.args.type !== 'unplanned').map((call) => call.args.key), [gone]);
+    assert.doesNotMatch(calls.find((call) => call.args.type === 'unplanned').args.details_md, /Partial read/);
+  });
+
+  test('an invalid --now exits 2 with its own line and reads nothing', async () => {
+    const board = await startFakeBoard(replyRows(POSITIVE_ROWS));
+    const state = join(trackedTemp('optimiser-state-'), 'state');
+    const result = await runNode(SCRIPT, ['--config', CONFIG_FILE, '--now', 'not-a-date'], envFor(board.url, state));
+    board.server.close();
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /invalid --now: not-a-date/);
+    assert.equal(callsOf(board).length, 0);
+  });
+
+  test('--now with no value or an empty value exits 2 and reads nothing', async () => {
+    for (const args of [['--now'], ['--now', '--file-findings'], ['--now', '']]) {
+      const board = await startFakeBoard(replyRows(POSITIVE_ROWS));
+      const state = join(trackedTemp('optimiser-state-'), 'state');
+      const result = await runNode(SCRIPT, ['--config', CONFIG_FILE, ...args], envFor(board.url, state));
+      board.server.close();
+      assert.equal(result.code, 2);
+      assert.match(result.stderr, /invalid --now/);
+      assert.equal(callsOf(board).length, 0);
+    }
+  });
+
+  test('--now=<value> is read by the same parser: an unparsable, empty or missing value exits 2 with its own line, a good one is used (Decision 7)', async () => {
+    const cases = [[['--now=notadate'], /invalid --now: notadate/], [['--now='], /invalid --now: \(missing\)/], [['--now', '--days', '3'], /invalid --now: \(missing\)/], [['--now=notadate', '--file-findings'], /invalid --now: notadate/]];
+    for (const [args, expected] of cases) {
+      const board = await startFakeBoard(replyRows(POSITIVE_ROWS));
+      const state = join(trackedTemp('optimiser-state-'), 'state');
+      const result = await runNode(SCRIPT, ['--config', CONFIG_FILE, ...args], envFor(board.url, state));
+      board.server.close();
+      assert.equal(result.code, 2, args.join(' '));
+      assert.match(result.stderr, expected);
+      assert.equal(callsOf(board).length, 0);
+    }
+    assert.equal(readOptions(['--now=2026-11-23T10:00:00Z']).now.toISOString(), '2026-11-23T10:00:00.000Z');
+    assert.equal(readOptions(['--now', '2026-11-23T10:00:00Z', '--days', '3']).days, 3);
+    assert.equal(readOptions(['--now=2026-11-23T10:00:00Z', '--days', '3']).days, 3);
+  });
+
+  // A board where query_runs answers per project through `runsOf(project)` (a reply object or rows) and list_open gives `cards`.
+  async function runIdle({ runsOf, cards, args = ['--file-findings'] }) {
+    const board = await startFakeBoard((record, res) => {
+      const { name, arguments: callArgs } = record.body.params;
+      let result = { content: [{ type: 'text', text: JSON.stringify({ key: callArgs.key }) }] };
+      if (name === 'query_runs') result = runsOf(callArgs.project || '');
+      if (name === 'list_open') result = { content: [{ type: 'text', text: JSON.stringify(Object.values(cards)) }] };
+      if (name === 'get_item') result = { isError: true, content: [{ type: 'text', text: `no item ${callArgs.key}` }] };
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result }));
+    });
+    const state = join(trackedTemp('optimiser-state-'), 'state');
+    const result = await runNode(SCRIPT, ['--config', CONFIG_FILE, '--now', FIXTURE_NOW, ...args], envFor(board.url, state));
+    board.server.close();
+    return { result, calls: callsOf(board) };
+  }
+  const rowsReply = (rows, note = '') => ({ content: [{ type: 'text', text: JSON.stringify(rows) }, ...(note ? [{ type: 'text', text: note }] : [])] });
+  const closedKeys = (calls) => calls.filter((call) => call.args.status === 'done' && call.args.type !== 'unplanned').map((call) => call.args.key);
+
+  test('an unlisted project is closed only by its own full read (Decision 8)', async () => {
+    const idle = 'idle-app/finding-fan-out-0123456789';
+    const cards = { [idle]: { key: idle, status: 'open' } };
+    const asked = [];
+    const ran = await runIdle({ cards, runsOf: (project) => { asked.push(project); return rowsReply(project === 'idle-app' ? [] : POSITIVE_ROWS); } });
+    assert.ok(asked.includes('idle-app'));
+    assert.deepEqual(closedKeys(ran.calls), [idle]);
+    assert.match(ran.result.stderr, /idle-app: not in the project list/);
+  });
+
+  test('an empty discovery list, a failed own read, a cut own read and a runs file close nothing (Decision 8)', async () => {
+    const idle = 'idle-app/finding-fan-out-0123456789';
+    const cards = { [idle]: { key: idle, status: 'open' } };
+    const empty = await runIdle({ cards, runsOf: () => rowsReply([]) });
+    assert.deepEqual(closedKeys(empty.calls), []);
+    assert.match(empty.result.stderr, /project list is empty/);
+    const failed = await runIdle({ cards, runsOf: (project) => (project === 'idle-app' ? { isError: true, content: [{ type: 'text', text: 'boom' }] } : rowsReply(POSITIVE_ROWS)) });
+    assert.deepEqual(closedKeys(failed.calls), []);
+    const cut = await runIdle({ cards, runsOf: (project) => rowsReply(project === 'idle-app' ? [] : POSITIVE_ROWS, project === 'idle-app' ? 'showing 100 of 600 runs' : '') });
+    assert.deepEqual(closedKeys(cut.calls), []);
+    assert.match(cut.result.stderr, /idle-app: own read failed or partial/);
+    const file = join(trackedTemp('optimiser-runs-'), 'rows.json');
+    writeFileSync(file, JSON.stringify(POSITIVE_ROWS));
+    const fromFile = await runIdle({ cards, args: ['--file-findings', '--runs-file', file], runsOf: () => rowsReply([]) });
+    assert.deepEqual(closedKeys(fromFile.calls), []);
+  });
+
+  test('discovery: a project with no runs this week has its open finding cards closed after a full read; a cut read closes none and the report says so', async () => {
+    const idle = 'idle-app/finding-fan-out-0123456789';
+    const cards = { [idle]: { key: idle, status: 'open' } };
+    const full = await runWith(POSITIVE_ROWS, ['--file-findings'], { cards });
+    assert.deepEqual(full.calls.filter((call) => call.args.status === 'done' && call.args.key === idle).map((call) => call.args.key), [idle]);
+    const cut = await runWith(POSITIVE_ROWS, ['--file-findings'], { cards, note: 'showing 100 of 600 runs' });
+    assert.equal(cut.calls.some((call) => call.args.key === idle && call.args.status === 'done'), false);
+    assert.match(cut.calls.find((call) => call.args.type === 'unplanned').args.details_md, /\*\*Project list:\*\* the project list is partial/);
+  });
+
+  test('the report states the ranking rule and counts the runs the context-bloat detector skipped', async () => {
+    const unknown = { ...POSITIVE[DETECTORS.contextBloat][0], step_id: 'unknown', cost: { ...POSITIVE[DETECTORS.contextBloat][0].cost, compactions: undefined } };
+    const ran = await runWith([...POSITIVE_ROWS, unknown]);
+    const details = ran.calls.find((call) => call.args.type === 'unplanned').args.details_md;
+    assert.match(details, /Ranked by estimated tokens wasted per week/);
+    assert.match(details, /context-bloat: 1 runs skipped, compactions not recorded/);
+    const clean = await runWith(POSITIVE_ROWS);
+    assert.doesNotMatch(clean.calls.find((call) => call.args.type === 'unplanned').args.details_md, /runs skipped/);
+  });
+
   test('a card the script closed carries its marker; it is reopened when the finding returns, a done card without it is left (Decision 14)', async () => {
     const found = detectAll(POSITIVE_ROWS, JSON.parse(readFileSync(CONFIG_FILE, 'utf8')), FIXTURE_PROJECT);
     const [mine, theirs, archived] = found.slice(0, 3).map((item) => findingKey(FIXTURE_PROJECT, item));

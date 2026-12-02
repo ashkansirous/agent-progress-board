@@ -13,7 +13,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { callTool, parseArgs, resolveConfig, sendCardReport, SESSION_VARIABLE, stateRoot } from '../report-progress.mjs';
-import { detectAll } from './detectors.mjs';
+import { countUnknownCompactions, detectAll, RANKING_RULE } from './detectors.mjs';
 import { FINDING_KEY_PART, hasCloseMarker, withCloseMarker, findingDetails, findingKey, findingTitle, isoWeek, reportDetails, reportKey, reportOutcome, reportTitle, savingText } from './report.mjs';
 
 export const DEFAULT_DAYS = 7;
@@ -21,13 +21,39 @@ export const RUN_LIMIT = 1000; // the board's largest `query_runs` page
 const MS_PER_DAY = 86_400_000;
 const SENDER = 'optimiser';
 const EXIT_DELAY_MS = 100;
+const EXIT_INVALID_ARGUMENT = 2;
 const SWITCHES = ['file-findings'];
 
 export const LOG = (line) => process.stderr.write(`optimise: ${line}\n`);
 
+const NOW_FLAG = '--now';
+const NOW_MISSING = '(missing)';
+
+// The one reader of --now (Decision 7): `--now <value>` and `--now=<value>`. Returns the given value (null when --now is
+// absent, '' when it has none) and the other arguments without it, so no other path sees the flag.
+function takeNow(argv) {
+  const rest = [];
+  let value = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg.startsWith(`${NOW_FLAG}=`)) {
+      value = arg.slice(NOW_FLAG.length + 1);
+    } else if (arg === NOW_FLAG) {
+      const next = argv[index + 1];
+      const given = next !== undefined && !next.startsWith('--');
+      value = given ? next : '';
+      if (given) index += 1;
+    } else {
+      rest.push(arg);
+    }
+  }
+  return { value, rest };
+}
+
 // parseArgs of the reporter treats every flag as taking a value; a switch is read from the raw list.
 export function readOptions(argv, env = process.env) {
-  const parsed = parseArgs(argv.filter((arg) => !SWITCHES.includes(arg.slice(2))));
+  const { value: nowValue, rest } = takeNow(argv);
+  const parsed = parseArgs(rest.filter((arg) => !SWITCHES.includes(arg.slice(2))));
   const days = Number(parsed.days || DEFAULT_DAYS);
   return {
     configFile: parsed.config || '',
@@ -35,7 +61,8 @@ export function readOptions(argv, env = process.env) {
     days: Number.isFinite(days) && days >= 1 ? Math.floor(days) : DEFAULT_DAYS,
     fileFindings: argv.includes('--file-findings'),
     runsFile: parsed['runs-file'] || '',
-    now: parsed.now ? new Date(parsed.now) : new Date(),
+    now: nowValue === null ? new Date() : new Date(nowValue.trim() === '' ? Number.NaN : nowValue), // a given --now with no value is invalid, never the real clock
+    nowInput: nowValue === null ? '' : nowValue.trim() === '' ? NOW_MISSING : nowValue,
     session: env[SESSION_VARIABLE] || '',
   };
 }
@@ -81,7 +108,7 @@ async function projectsToRead(options, boardConfig, optimiserConfig) {
   if (!first) return null;
   const notice = first.notice ? `the project list is partial (${first.notice}); name the projects in the config's "projects" list` : '';
   if (notice) LOG(notice);
-  return { projects: [...new Set(first.rows.map((row) => row.project))].sort(), notice };
+  return { projects: [...new Set(first.rows.map((row) => row.project))].sort(), notice, discovered: true };
 }
 
 // A Map of project -> { rows, notice }, each project read on its own with its own row cap, so a busy project never
@@ -93,15 +120,17 @@ async function loadRuns(options, boardConfig, optimiserConfig) {
     if (!rows) return null;
     const projects = options.project ? [options.project] : [...new Set(rows.map((row) => row.project))].sort();
     for (const project of projects) loaded.set(project, { rows: rows.filter((row) => row.project === project), notice: '' });
-    return loaded;
+    return { loaded, discovery: null };
   }
   const found = await projectsToRead(options, boardConfig, optimiserConfig);
   if (!found) return null;
   for (const project of found.projects) {
     const read = await readRuns(options, boardConfig, project);
-    if (read) loaded.set(project, { rows: read.rows, notice: read.notice || found.notice });
+    // Only this project's own read decides whether it is partial: a cut discovery read says the list may miss projects, not that these rows are short (Slice 61).
+    if (read) loaded.set(project, { rows: read.rows, notice: read.notice });
   }
-  return loaded;
+  // `discovery` (a project list taken from the runs seen): its notice and every project it listed, for the idle-project close.
+  return { loaded, discovery: found.discovered ? { notice: found.notice, listed: new Set(found.projects) } : null };
 }
 
 // One report_progress through the shared sender (never a card report around it).
@@ -109,7 +138,14 @@ function send(env, boardConfig, session, args) {
   return sendCardReport(stateRoot(env), SENDER, session, boardConfig, 'report_progress', args);
 }
 
-export function reportArgs({ project, week, findings, runCount, dryRun, notice = '' }) {
+// The report's two extra lines: how the findings are ranked, and the runs the context-bloat detector had to skip.
+function withReportNotes(details, skippedBloat, listNotice) {
+  const [head, ...rest] = details.split('\n');
+  const notes = [RANKING_RULE, ...(skippedBloat > 0 ? [`context-bloat: ${skippedBloat} runs skipped, compactions not recorded`] : []), ...(listNotice ? [`**Project list:** ${listNotice}`] : [])];
+  return [head, ...notes, ...rest].join('\n');
+}
+
+export function reportArgs({ project, week, findings, runCount, dryRun, notice = '', skippedBloat = 0, listNotice = '' }) {
   return {
     key: reportKey(project, week),
     project,
@@ -120,7 +156,7 @@ export function reportArgs({ project, week, findings, runCount, dryRun, notice =
     title: reportTitle(week),
     outcome: reportOutcome(findings.length, dryRun),
     why: 'Weekly look for wasted tokens and time in the recorded runs',
-    details_md: reportDetails({ week, findings, runCount, dryRun, notice }),
+    details_md: withReportNotes(reportDetails({ week, findings, runCount, dryRun, notice }), skippedBloat, listNotice),
   };
 }
 
@@ -176,10 +212,33 @@ async function closeGone(env, boardConfig, options, project, findings, partial) 
   }
 }
 
-async function reportProject(env, boardConfig, options, optimiserConfig, project, rows, week, notice) {
-  const findings = detectAll(rows, optimiserConfig, project);
+// Close one project the discovery list did not name, decided only by that project's own read (Decision 8): a failed or
+// partial read closes nothing, and the closing uses the findings its rows give, never an assumed empty list.
+async function closeUnlistedProject(env, boardConfig, options, optimiserConfig, project) {
+  const read = await readRuns(options, boardConfig, project);
+  if (!read || read.notice) return LOG(`${project}: own read failed or partial, no finding card closed`);
+  const findings = detectAll(read.rows, optimiserConfig, project, options.days);
+  LOG(`${project}: not in the project list, closing its gone finding cards after a full read`);
+  await closeGone(env, boardConfig, options, project, findings, false);
+}
+
+// A project found only by discovery has no runs once its week is quiet, so it is never in the list. The list never decides
+// a close (it may be empty or cut): each project with open finding cards that it lacks is read on its own (Decision 8).
+async function closeIdleProjects(env, boardConfig, options, optimiserConfig, discovery) {
+  if (discovery.listed.size === 0) return LOG('project list is empty, no finding card of an unlisted project closed');
+  if (discovery.notice) return LOG('project list is partial, no finding card of an unlisted project closed');
+  const listed = await callTool(boardConfig, 'list_open', { type: 'finding' });
+  if (!listed.ok || !Array.isArray(listed.data) || listed.notice) return LOG('open finding cards not read, none of an unlisted project closed');
+  const marker = `/${FINDING_KEY_PART}-`;
+  const idle = new Set(listed.data.filter((card) => card.status !== 'done' && String(card.key).includes(marker)).map((card) => String(card.key).split(marker)[0]).filter((project) => !discovery.listed.has(project)));
+  for (const project of [...idle].sort()) await closeUnlistedProject(env, boardConfig, options, optimiserConfig, project);
+}
+
+async function reportProject(env, boardConfig, options, optimiserConfig, project, rows, week, notice, listNotice) {
+  const findings = detectAll(rows, optimiserConfig, project, options.days);
   const dryRun = !options.fileFindings;
-  const report = await send(env, boardConfig, options.session, reportArgs({ project, week, findings, runCount: rows.length, dryRun, notice }));
+  const skippedBloat = countUnknownCompactions(rows, optimiserConfig);
+  const report = await send(env, boardConfig, options.session, reportArgs({ project, week, findings, runCount: rows.length, dryRun, notice, skippedBloat, listNotice }));
   if (!report.ok) return LOG(`report for ${project} skipped (${report.error})`);
   if (dryRun) return LOG(`${project}: dry run, report written with ${findings.length} finding(s), none filed or closed`);
   for (const item of findings) await fileFinding(env, boardConfig, options, project, item);
@@ -187,27 +246,39 @@ async function reportProject(env, boardConfig, options, optimiserConfig, project
   LOG(`${project}: report written and ${findings.length} finding card(s) handled`);
 }
 
+// Returns the exit code: 2 for an unusable --now (refused before any read), else 0 (reporters fail open).
 export async function main(argv, env = process.env) {
   const options = readOptions(argv, env);
+  if (Number.isNaN(options.now.getTime())) {
+    LOG(`invalid --now: ${options.nowInput}`);
+    return EXIT_INVALID_ARGUMENT;
+  }
   const boardConfig = resolveConfig(env);
-  if (!boardConfig) return;
+  if (!boardConfig) return 0;
   const optimiserConfig = readJson(options.configFile, 'config');
-  if (!optimiserConfig) return;
-  const loaded = await loadRuns(options, boardConfig, optimiserConfig);
-  if (!loaded) return;
+  if (!optimiserConfig) return 0;
+  const read = await loadRuns(options, boardConfig, optimiserConfig);
+  if (!read) return 0;
+  const { loaded, discovery } = read;
   const week = isoWeek(options.now);
   for (const [project, { rows, notice }] of loaded) {
-    await reportProject(env, boardConfig, options, optimiserConfig, project, rows, week, notice);
+    await reportProject(env, boardConfig, options, optimiserConfig, project, rows, week, notice, discovery ? discovery.notice : '');
   }
+  if (options.fileFindings && discovery && !options.runsFile) await closeIdleProjects(env, boardConfig, options, optimiserConfig, discovery);
   if (loaded.size === 0) LOG('no runs in the window, nothing written');
+  return 0;
 }
 
 const invokedDirectly = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (invokedDirectly) {
+  let exitCode = 0;
   main(process.argv.slice(2))
+    .then((code) => {
+      exitCode = code;
+    })
     .catch((error) => LOG(`skipped (${error && error.name})`))
     .finally(() => {
       // Exit on the next turn, not inside the last request's callbacks: on Windows an exit while the fetch's handles are closing aborts the process (exit code 0xC0000409).
-      setTimeout(() => process.exit(0), EXIT_DELAY_MS);
+      setTimeout(() => process.exit(exitCode), EXIT_DELAY_MS);
     });
 }

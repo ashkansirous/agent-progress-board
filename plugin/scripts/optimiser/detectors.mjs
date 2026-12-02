@@ -25,6 +25,8 @@ const DEFAULT_FINDINGS_COUNT = 'findings'; // the counts names the reviewing ste
 const DEFAULT_FIXES_COUNT = 'fixed';
 const DEFAULT_MIN_PASS = 2;
 const DEFAULT_MIN_REPEATS = 2;
+const DEFAULT_MAX_GAP_MINUTES = 30;
+const DAYS_PER_WEEK = 7;
 
 // ---- reading a row -------------------------------------------------------------------------------------------
 
@@ -142,14 +144,14 @@ export function detectBeforeApproval(rows, config, project = '') {
 // ---- 3. independent steps run in series ----------------------------------------------------------------------
 
 // The runs of two or more steps of one item, each of a different process from the one before it, that followed each other
-// within maxGap. A step of the same process as the one before it (a re-run) ends the chain; a chain counts once however long (Review 2).
+// within maxGap. A step of a process already in the chain (a re-run) ends the chain; a chain counts once however long (Review 2).
 function serialChains(itemRows, maxGap) {
   const ordered = [...itemRows].sort((a, b) => boundsOf(a).start - boundsOf(b).start);
   const chains = [];
   let chain = [];
   for (const row of ordered) {
     const last = chain[chain.length - 1];
-    const follows = last && row.process !== last.process && boundsOf(row).start >= boundsOf(last).end && boundsOf(row).start - boundsOf(last).end <= maxGap;
+    const follows = last && !chain.some((member) => member.process === row.process) && boundsOf(row).start >= boundsOf(last).end && boundsOf(row).start - boundsOf(last).end <= maxGap;
     if (follows) {
       chain.push(row);
       continue;
@@ -161,11 +163,19 @@ function serialChains(itemRows, maxGap) {
   return chains;
 }
 
-/** Rows of one group of independent process keys that ran one after the other. Config: { serial: { independent: [[key, key], ...], maxGapSeconds? } }. */
+// The longest pause that still keeps two runs in one chain: maxGapMinutes, else maxGapSeconds, else the default; never unbounded (Slice 61).
+function maxGapMs(settings) {
+  const usable = (value) => Number.isFinite(value) && value > 0;
+  if (usable(settings.maxGapMinutes)) return settings.maxGapMinutes * SECONDS_PER_MINUTE * MS_PER_SECOND;
+  if (usable(settings.maxGapSeconds)) return settings.maxGapSeconds * MS_PER_SECOND;
+  return DEFAULT_MAX_GAP_MINUTES * SECONDS_PER_MINUTE * MS_PER_SECOND;
+}
+
+/** Rows of one group of independent process keys that ran one after the other. Config: { serial: { independent: [[key, key], ...], maxGapMinutes? (default 30), maxGapSeconds? } }. */
 export function detectSerial(rows, config, project = '') {
   const settings = config.serial;
   if (!isObject(settings) || !Array.isArray(settings.independent)) return [];
-  const maxGap = Number.isFinite(settings.maxGapSeconds) ? settings.maxGapSeconds * MS_PER_SECOND : Infinity;
+  const maxGap = maxGapMs(settings);
   const found = [];
   for (const keys of settings.independent.filter((group) => Array.isArray(group) && group.length >= 2)) {
     const inGroup = rows.filter((row) => timed(row) && keys.includes(row.process));
@@ -214,21 +224,38 @@ export function detectOverBudget(rows, config, project = '') {
 
 // ---- 5. duplicate work inside a run ----------------------------------------------------------------------------
 
+// The runs of one step (same item, process and label) that repeat the run before them with no other process finishing a step
+// of the item in between: a repeat after a fix ran is not flagged (Slice 61 Decision 2).
+function backToBackRepeats(group, itemRows, process) {
+  const ordered = [...group].sort((a, b) => String(a.done_at).localeCompare(String(b.done_at)));
+  const fixDoneAt = itemRows.filter((row) => row.process !== process).map((row) => Date.parse(row.done_at ?? '')).filter(Number.isFinite);
+  return ordered.slice(1).filter((row, index) => {
+    const from = Date.parse(ordered[index].done_at ?? '');
+    const to = Date.parse(row.done_at ?? '');
+    if (!Number.isFinite(from) || !Number.isFinite(to)) return true; // no times: nothing shows a fix ran between
+    return !fixDoneAt.some((at) => at > from && at < to);
+  });
+}
+
 /** The same step (process and label) done more than once in one item. Config: { duplicate: { minRepeats? } }. */
 export function detectDuplicates(rows, config, project = '') {
   const settings = config.duplicate;
   if (!isObject(settings)) return [];
   const minRepeats = settings.minRepeats >= 2 ? settings.minRepeats : DEFAULT_MIN_REPEATS;
   const found = [];
+  const byItem = groupBy(rows, (row) => row.item_key);
   for (const [process, processRows] of groupBy(rows, (row) => row.process)) {
     const groups = [...groupBy(processRows, (row) => `${row.item_key}\u0000${normalLabel(row.label)}`).values()].filter((group) => group.length >= minRepeats);
-    if (groups.length === 0) continue;
-    const repeats = groups.flatMap((group) => [...group].sort((a, b) => String(a.done_at).localeCompare(String(b.done_at))).slice(1));
+    // minRepeats counts runs: a group counts only when its back-to-back repeats plus the first run reach it.
+    const backToBack = groups.map((group) => backToBackRepeats(group, byItem.get(group[0].item_key), process)).map((repeated) => (repeated.length + 1 >= minRepeats ? repeated : []));
+    const repeats = backToBack.flat();
+    if (repeats.length === 0) continue;
+    const flagged = groups.filter((group, index) => backToBack[index].length > 0);
     const seconds = sumOrNull(known(repeats.map(secondsOf)));
     const tokens = sumOrNull(known(repeats.map(tokensOf)));
     found.push(
-      finding(DETECTORS.duplicate, project, process, `${process}: the same step done again ${repeats.length} time${repeats.length === 1 ? '' : 's'}`, groups.flat(), {
-        steps_repeated: groups.length, extra_runs: repeats.length, extra_seconds: roundOrNull(seconds), extra_tokens: tokens,
+      finding(DETECTORS.duplicate, project, process, `${process}: the same step done again ${repeats.length} time${repeats.length === 1 ? '' : 's'}`, flagged.flat(), {
+        steps_repeated: flagged.length, extra_runs: repeats.length, extra_seconds: roundOrNull(seconds), extra_tokens: tokens,
       }, saving(roundOrNull(seconds), tokens),
       `Do ${process} once per run and reuse its result; a repeat should need a changed input.`),
     );
@@ -280,14 +307,24 @@ function yieldOf(row, findingsName, fixesName) {
 
 // ---- 7. context bloat with no compact --------------------------------------------------------------------------
 
-/** A finished step whose largest request passed the limit with no compaction. Config: { contextBloat: { peakContext } }, per process from budgets.processes[..].peakContext. */
+const bloatLimit = (process, settings, own) => (own[process] && own[process].peakContext > 0 ? own[process].peakContext : settings.peakContext);
+
+/** How many runs passed the context limit with `compactions` not recorded: unknown, so detectContextBloat skips them (Slice 61 Decision 3). */
+export function countUnknownCompactions(rows, config) {
+  const settings = isObject(config) ? config.contextBloat : null;
+  if (!isObject(settings) || !(settings.peakContext > 0)) return 0;
+  const own = isObject(config.budgets) && isObject(config.budgets.processes) ? config.budgets.processes : {};
+  return rows.filter((row) => row.cost && row.cost.peak_context > bloatLimit(row.process, settings, own) && !Number.isFinite(row.cost.compactions)).length;
+}
+
+/** A finished step whose largest request passed the limit with no compaction (`compactions` 0; a row that does not record it is unknown and skipped). Config: { contextBloat: { peakContext } }, per process from budgets.processes[..].peakContext. */
 export function detectContextBloat(rows, config, project = '') {
   const settings = config.contextBloat;
   if (!isObject(settings) || !(settings.peakContext > 0)) return [];
   const own = isObject(config.budgets) && isObject(config.budgets.processes) ? config.budgets.processes : {};
   const found = [];
   for (const [process, processRows] of groupBy(rows, (row) => row.process)) {
-    const limit = own[process] && own[process].peakContext > 0 ? own[process].peakContext : settings.peakContext;
+    const limit = bloatLimit(process, settings, own);
     const bloated = processRows.filter((row) => row.cost && row.cost.peak_context > limit && row.cost.compactions === 0).sort((a, b) => b.cost.peak_context - a.cost.peak_context);
     if (bloated.length === 0) continue;
     found.push(
@@ -329,9 +366,14 @@ export function detectBigModel(rows, config, project = '') {
 
 const ALL = [detectFanOut, detectBeforeApproval, detectSerial, detectOverBudget, detectDuplicates, detectLowYield, detectContextBloat, detectBigModel];
 
-/** Every detector over the rows of one project; the largest saving in seconds first, then tokens. */
-export function detectAll(rows, config, project = '') {
+export const RANKING_RULE = 'Ranked by estimated tokens wasted per week, most first; ties by seconds wasted per week; findings that save only seconds rank below any that save tokens. Every saving shown is the window scaled to one week.';
+
+/** Every detector over the rows of one project, ranked by estimated tokens wasted per week (the window's days scale it), ties by seconds, then title. No sum of the two units. The saving's shown figures are the per-week ones the sort uses. */
+export function detectAll(rows, config, project = '', days = DAYS_PER_WEEK) {
   const settings = isObject(config) ? config : {};
-  const worth = (item) => (item.saving.seconds ?? 0) + (item.saving.tokens ?? 0) / TOKENS_PER_UNIT;
-  return ALL.flatMap((detect) => detect(rows, settings, project)).sort((a, b) => worth(b) - worth(a) || a.title.localeCompare(b.title));
+  const perWeek = days > 0 ? DAYS_PER_WEEK / days : 1;
+  const scaled = (value) => (value === null || value === undefined ? value : Math.round(value * perWeek));
+  const withWeekly = (item) => ({ ...item, saving: { seconds: scaled(item.saving.seconds), tokens: scaled(item.saving.tokens), tokens_per_week: scaled(item.saving.tokens ?? 0) } });
+  return ALL.flatMap((detect) => detect(rows, settings, project)).map(withWeekly)
+    .sort((a, b) => b.saving.tokens_per_week - a.saving.tokens_per_week || (b.saving.seconds ?? 0) - (a.saving.seconds ?? 0) || a.title.localeCompare(b.title));
 }

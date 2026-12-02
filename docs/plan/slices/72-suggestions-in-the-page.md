@@ -1,5 +1,7 @@
 ### Slice 72 — The optimiser's suggestions on the Consumption page, with their effect on the week
 
+*In progress (wave 2026-12-02), draft PR.*
+
 *Planned 2026-11-29 (Consumption request, goal 2). Needs Slices 70 and 71; uses Slice 69's applied marker.*
 
 **Product:** agent-progress-board.
@@ -7,7 +9,12 @@
 **Touches:** new `web/src/SuggestionsColumn.tsx`, `web/src/SuggestionDrawer.tsx`, `web/src/ForecastCard.tsx` (ticked
 line and band), `web/src/ConsumptionPage.tsx`, `web/src/strings.ts`, `src/domain/forecast.ts` (`withSuggestions`),
 `src/domain/suggestions.ts` (applied: predicted against measured, via `impactOf`), `src/api/consumptionDto.ts`,
-`test/forecast.test.ts`, `test/suggestions.test.ts`, `e2e/consumption.spec.ts`.
+`test/forecast.test.ts`, `test/suggestions.test.ts`, `e2e/consumption.spec.ts`, `src/application/consumption.ts`
+(the applied join), `src/application/suggestions.ts`, `src/application/fixes.ts`, `e2e/consumptionFixture.ts`,
+`web/src/consumptionApi.ts`, `web/src/useConsumption.ts`, `config/board.example.json` and `src/config.ts` (only if a
+colour key is missing), `test/consumption*.test.ts`.
+
+**Migrations:** none.
 
 ## Why
 

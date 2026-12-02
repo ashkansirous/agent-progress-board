@@ -1,7 +1,10 @@
 import {
+  type ArchiveOutlook,
+  archivedAtAfterWrite,
   assertSameProject,
   BatchOp,
   closeTargets,
+  isRevived,
   keepsDoneForChecks,
   MAX_BATCH_ITEMS,
   MAX_EXPANDED_ITEMS,
@@ -274,9 +277,10 @@ export async function syncSnapshot(
   for (const candidate of candidates) assertSameProject(byKey.get(candidate.key), input.project);
   const { items, skipped, held } = screenSnapshot(input.project, groups, byKey);
   const withChecks = slicesWithOpenChecks(input.items, new Set(items.map((item) => item.key)), byKey, now);
+  const outlook = archiveOutlook(items, byKey, input.project, now, withChecks, false, new Set());
   const merges = items.map((snap) => ({
     existed: byKey.has(snap.key),
-    write: planItem(byKey.get(snap.key), snap, input.project, now, withChecks.has(snap.key)),
+    write: planItem(byKey.get(snap.key), snap, input.project, now, withChecks.has(snap.key), false, archivedAtAfterWrite(parentKeyOf(snap, byKey), outlook)),
   }));
   const skippedKeys = new Set(skipped.map((entry) => entry.key));
   const listed = new Set([...items.map((item) => item.key), ...skippedKeys, ...held]);
@@ -284,7 +288,7 @@ export async function syncSnapshot(
   const keepsChecks = (item: SnapshotItem) => item.checks === undefined || skippedKeys.has(item.key);
   const partless = new Set(input.items.filter(keepsParts).map((item) => item.key));
   const checkless = new Set(input.items.filter(keepsChecks).map((item) => item.key));
-  const closes = closeTargets(stored, input.project, listed, partless, checkless);
+  const closes = closeTargets(stored, input.project, listed, partless, checkless, revivedKeys(merges, outlook));
   const changed = merges.flatMap((m) => (m.write ? [m.write] : []));
   const applied =
     changed.length > 0 || closes.length > 0 ? await repo.applySync(changed, closes, now) : { written: new Set<string>(), closed: 0 };
@@ -417,29 +421,80 @@ function planBatch(
   const first = skipped[0];
   if (first) throw new DomainError("operations", `field operations: ${first.key} is refused: ${first.reason}`);
   const withChecks = slicesWithOpenChecks(groups.map((group) => group.item), new Set(items.map((item) => item.key)), byKey, now);
+  const archives = archiveOperations(project, operations, byKey, canSync);
+  const outlook = archiveOutlook(items, byKey, project, now, withChecks, true, new Set(archives.archiveKeys));
   const merges = items.map((snap) => ({
     key: snap.key,
     existed: byKey.has(snap.key),
-    write: planItem(byKey.get(snap.key), snap, project, now, withChecks.has(snap.key), true),
+    write: planItem(byKey.get(snap.key), snap, project, now, withChecks.has(snap.key), true, archivedAtAfterWrite(parentKeyOf(snap, byKey), outlook)),
   }));
   const listed = new Set(items.map((item) => item.key));
   const tops = groups.map((group) => group.item);
   const keepParts = new Set(tops.filter((i) => i.parts === undefined).map((i) => i.key));
   const keepChecks = new Set(tops.filter((i) => i.checks === undefined).map((i) => i.key));
-  const leftOut = closeTargets(childrenOf(tops, byKey), project, listed, keepParts, keepChecks);
+  const leftOut = closeTargets(childrenOf(tops, byKey), project, listed, keepParts, keepChecks, revivedKeys(merges, outlook), byKey);
   const writes = merges.flatMap((merge) => (merge.write ? [merge.write] : []));
   const closing = closeOperations(project, operations, byKey);
   const closes = [...new Map([...leftOut, ...closing.rows].map((row) => [row.key, row])).values()];
-  const archives = archiveOperations(project, operations, byKey, canSync);
   return { operations, merges, writes, closes, closeKeys: closing.keys, ...archives };
 }
 
-/** The stored doc-sync parts and checks of the slices an upsert names. */
+/** The parent key a snapshot item will have: its own when it sends one (null clears), else the stored one. */
+function parentKeyOf(snap: SnapshotItem, byKey: Map<string, SyncRow>): string | null {
+  return snap.parent_key === undefined ? (byKey.get(snap.key)?.parent_key ?? null) : snap.parent_key;
+}
+
+/**
+ * What the call writes and archives, for the one revive rule (`endsArchived`, Slice 58 Decision 4). A key counts as
+ * written when its content changes, or (explicit) when it is archived: an explicit upsert brings it back.
+ */
+function archiveOutlook(
+  items: SnapshotItem[],
+  byKey: Map<string, SyncRow>,
+  project: string,
+  now: string,
+  withChecks: ReadonlySet<string>,
+  explicit: boolean,
+  archiving: Set<string>,
+): ArchiveOutlook {
+  const writtenParents = new Map<string, string | null>();
+  for (const snap of items) {
+    const stored = byKey.get(snap.key);
+    const changes = !stored || planItem(stored, snap, project, now, withChecks.has(snap.key)) !== null || (explicit && Boolean(stored.archived_at));
+    if (changes) writtenParents.set(snap.key, parentKeyOf(snap, byKey));
+  }
+  return { byKey, writtenParents, archiving };
+}
+
+/** The keys whose write brings an archived row back: their archived children the documents dropped are closed with it. */
+function revivedKeys(merges: { write: SyncWrite | null }[], outlook: ArchiveOutlook): Set<string> {
+  const keys = merges.flatMap((merge) => {
+    const stored = merge.write ? outlook.byKey.get(merge.write.item.key) : undefined;
+    return stored && isRevived(stored, outlook) ? [stored.key] : [];
+  });
+  return new Set(keys);
+}
+
+/**
+ * The stored parts and checks a close may take: those directly under the slices an upsert names, and archived ones at
+ * any depth under them (a revive brings the whole subtree back, so a dropped grandchild is closed with it).
+ */
 function childrenOf(tops: SnapshotItem[], byKey: Map<string, SyncRow>): SyncRow[] {
   const parents = new Set(tops.map((item) => item.key));
   const isChild = (row: SyncRow): boolean => row.type === ItemType.Part || row.type === ItemType.Check;
-  return [...byKey.values()].filter((row) => isChild(row) && parents.has(row.parent_key ?? ""));
+  const underTop = (row: SyncRow): boolean => {
+    let parent = row.parent_key ?? null;
+    for (let hops = 0; parent !== null && hops < ARCHIVED_DEPTH; hops++) {
+      if (parents.has(parent)) return true;
+      parent = byKey.get(parent)?.parent_key ?? null;
+    }
+    return false;
+  };
+  return [...byKey.values()].filter((row) => isChild(row) && (parents.has(row.parent_key ?? "") || (Boolean(row.archived_at) && underTop(row))));
 }
+
+/** How far up `childrenOf` looks for a named slice: the chain is slice, part, check, and the loader reads 4 levels. */
+const ARCHIVED_DEPTH = 8;
 
 /** The row a close or archive names: it must exist in this project. */
 function namedRow(project: string, key: string, byKey: Map<string, SyncRow>): SyncRow {

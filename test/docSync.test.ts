@@ -124,8 +124,16 @@ describe("planItem", () => {
   it("carries the read it was computed from", () => {
     const stored = synced({ updated_at: T2, live_status_at: T2 });
     const write = planItem(stored, { ...snap, title: "New" }, PROJECT, T3)!;
-    expect(write.read).toEqual({ updated_at: T2, live_status_at: T2 });
+    expect(write.read).toEqual({ updated_at: T2, live_status_at: T2, archived: false });
+    expect(planItem(synced({ archived_at: T1 }), { ...snap, title: "New" }, PROJECT, T3)!.read?.archived).toBe(true);
     expect(planItem(undefined, snap, PROJECT, T1)!.read).toBeNull();
+  });
+
+  it("a sync write plans the archived_at storage leaves, the parent's time, and an unchanged archived row stays null (Slice 58 Decision 4)", () => {
+    const archived = synced({ archived_at: T1 });
+    expect(planItem(archived, { ...snap, title: "New" }, PROJECT, T3, false, false, T2)!.item.archived_at).toBe(T2);
+    expect(planItem(archived, { ...snap, title: "New" }, PROJECT, T3, false, false, null)!.item.archived_at).toBeNull();
+    expect(planItem(archived, snap, PROJECT, T3, false, false, null)).toBeNull();
   });
 
   it("ignores key order in links but sees a different list order", () => {

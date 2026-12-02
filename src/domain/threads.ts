@@ -3,7 +3,7 @@
  * board stores is per `agent_key`, `<project>/session-<id>` or `<project>/session-<id>/agent-<id>`, and the owner
  * thinks in sessions. Nothing here is stored; every figure is worked out on read from the deltas.
  */
-import { type Bucket, bucketIndexAt, LEGACY_MAIN_KIND, totalOf, type UsageDelta } from "./usage";
+import { type Bucket, bucketIndexAt, foldedKind, totalOf, type UsageDelta } from "./usage";
 
 /** Lines drawn in the chart; the threads after them are summed into "Everything else". */
 export const THREAD_CHART_LIMIT = 5;
@@ -123,7 +123,7 @@ function addToHelper(tally: FactTally, delta: UsageDelta): void {
   const { agentKey, recordAt, agentKind, label } = delta.sample;
   const helper = tally.helpers.get(agentKey) ?? { tokens: 0 };
   helper.tokens += totalOf(delta.used);
-  helper.role = newer(helper.role, recordAt, agentKind);
+  if (agentKind !== null) helper.role = newer(helper.role, recordAt, foldedKind(agentKind)); // a later null never erases a role
   if (label) helper.description = newer(helper.description, recordAt, label);
   tally.helpers.set(agentKey, helper);
 }
@@ -141,7 +141,7 @@ export function threadFactsOf(deltas: UsageDelta[]): Map<string, ThreadFacts> {
     if (taskKey !== null) tally.task = newer(tally.task, recordAt, taskKey);
     if (agentKey !== key) addToHelper(tally, delta);
     else {
-      tally.role = newer(tally.role, recordAt, agentKind);
+      if (agentKind !== null) tally.role = newer(tally.role, recordAt, foldedKind(agentKind)); // a legacy 'main' reads as chat, as in the usage breakdown; a later null never erases a role
       if (label) tally.label = newer(tally.label, recordAt, label);
     }
     tallies.set(key, tally);
@@ -154,7 +154,7 @@ function factsOf(tally: FactTally): ThreadFacts {
   const helpers = [...tally.helpers.entries()]
     .map(([key, helper]): HelperUse => ({ key, role: helper.role?.value ?? null, description: helper.description?.value ?? null, tokens: helper.tokens }))
     .sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
-  return { taskKey: tally.task?.value ?? null, label: tally.label?.value ?? null, role: role === LEGACY_MAIN_KIND ? null : role, helpers };
+  return { taskKey: tally.task?.value ?? null, label: tally.label?.value ?? null, role, helpers };
 }
 
 /** A value per bucket: null where some of the use has no known cost (a model with no fitted weight), never 0. */

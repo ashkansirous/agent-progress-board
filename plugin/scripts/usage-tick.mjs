@@ -49,6 +49,7 @@ const HOOK_CALL = isInvokedDirectly() && !process.argv.includes(RUN_FLAG);
 let sendCapReading;
 let readGoal;
 let readIdentity;
+let touchIdentity;
 let agentKindOf;
 let emptyFileState;
 let listRecordFiles;
@@ -59,7 +60,7 @@ let scanFile;
 if (!HOOK_CALL) {
   try {
     ({ sendCapReading } = await import('./cap-reading.mjs'));
-    ({ readGoal, readIdentity } = await import('./hooks/hook-input.mjs'));
+    ({ readGoal, readIdentity, touchIdentity } = await import('./hooks/hook-input.mjs'));
     ({ agentKindOf, emptyFileState, labelOfState, listRecordFiles, metaDescriptionOf, metaKindOf, scanFile } = await import('./usage-report.mjs'));
   } catch (error) {
     logSkipped(error); // fails open for a direct run: a module that cannot load ends it quietly
@@ -579,13 +580,15 @@ function scanRecords({ env, now, statePath, listFiles, touch }) {
   const files = listFiles(join(claudeDirOf(env), PROJECTS_FOLDER), { withKinds: false });
   const activeSessions = new Set();
   const states = scanChanged(files, state, cutoff, touch, activeSessions, Math.max(cutoff, now - ACTIVE_WINDOW_MS));
-  return { states, activeSessions };
+  const grownSessions = new Set(Object.entries(states).filter(([path, next]) => next.sessionId && state.files[path] && next.offset > (state.files[path].offset || 0)).map(([, next]) => next.sessionId));
+  return { states, activeSessions, grownSessions };
 }
 
 // The work, with the lock held: scan, save the state (no save, no send), send, save the sent marks.
 async function runLocked({ config, env, now, taskRoot, options, statePath, listFiles, touch }) {
-  const { states, activeSessions } = scanRecords({ env, now, statePath, listFiles, touch });
+  const { states, activeSessions, grownSessions } = scanRecords({ env, now, statePath, listFiles, touch });
   touch();
+  for (const sessionId of grownSessions) touchIdentity(sessionId, taskRoot); // new bytes: the session is live, so its identity file's age restarts
   if (!saveState(statePath, { lastRunAt: now, files: states })) return { skipped: 'state not saved' };
   const context = { projectOf: projectResolver(env), taskRoot, environment: resolveEnvironment(env), env };
   const reports = pendingReports(states, context);

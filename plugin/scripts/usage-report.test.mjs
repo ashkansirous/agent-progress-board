@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { URL, fileURLToPath } from 'node:url';
-import { MAIN_KIND, MAX_HINT_LINE_CHARS, MAX_HINT_PARSES, emptyFileState, labelOfState, listRecordFiles, maskSecrets, parseUsageLine, promptLabelOf, scanFile } from './usage-report.mjs';
+import { MAIN_KIND, MAX_HINT_LINE_CHARS, boundedWords, MAX_HINT_PARSES, emptyFileState, labelOfState, listRecordFiles, maskSecrets, parseUsageLine, promptLabelOf, scanFile } from './usage-report.mjs';
 
 const OPUS = 'claude-opus-test';
 const SONNET = 'claude-sonnet-test';
@@ -78,6 +78,20 @@ describe('what a session was (Slice 74)', () => {
     assert.equal(promptLabelOf('build-all-wave-7-fixes for slice 74 in src/domain/threads.ts'), 'build-all-wave-7-fixes for slice 74 in src/domain/threads.ts');
     assert.equal(labelOfState(emptyFileState(), `Night ${fake} run password=x`), 'Night … run …');
     assert.equal(maskSecrets('plain words'), 'plain words');
+  });
+
+  test('the mask is strict: a plain-word password and a dashed lowercase UUID are masked; a long prompt is bounded', () => {
+    assert.equal(maskSecrets('password: swordfish'), '…');
+    assert.equal(maskSecrets('deploy with 3f9a1c7e-5b2d-4e8a-9c01-7d6e2f4a8b13 now'), 'deploy with … now');
+    assert.ok(promptLabelOf(`${'a-'.repeat(30000)} x`).length <= 80);
+  });
+
+  test('a key straddling the 1024-character cut leaves no fragment in the label', () => {
+    const key = 'Zq7Xk2Lm9Pw4Rt8Vb3Nc6Hd1Jf5Sg0Ya2Ue7Io4';
+    const bounded = boundedWords(`${'word '.repeat(200).slice(0, 1000)}${key}`);
+    assert.ok(!bounded.includes(key.slice(0, 4)));
+    assert.equal(boundedWords(`${'word '.repeat(300)}`).length <= 1024, true);
+    assert.equal(boundedWords('short key'), 'short key');
   });
 
   test('a state saved before the hint fields existed gets them from the head of the file, once', () => {

@@ -27,7 +27,7 @@ import { ARCHIVED_NOTE } from "../domain/archive";
 import { COUNTED_CHECK_STATUSES } from "../domain/checks";
 import type { CapReading } from "../domain/cap";
 import type { Fix, FixTarget } from "../domain/impact";
-import type { UsageSample } from "../domain/usage";
+import { foldedKind, type UsageSample } from "../domain/usage";
 import { SYNC_LEFT_NOTE, type SyncRow, type SyncWrite } from "../domain/docSync";
 import {
   DOC_SYNC_SOURCE,
@@ -589,7 +589,14 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     const { results } = await this.db
       .prepare("SELECT kind, value FROM usage_series ORDER BY first_seen, value")
       .all<{ kind: string; value: string }>();
-    return results.map(({ kind, value }) => ({ kind: kind as SeriesKind, value }));
+    const folded = results.map(({ kind, value }) => ({ kind: kind as SeriesKind, value: kind === SeriesKind.AgentKind ? foldedKind(value) : value }));
+    const seen = new Set<string>();
+    return folded.filter((entry) => {
+      const id = `${entry.kind}\u0000${entry.value}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true; // a legacy 'main' and 'chat' take one slot
+    });
   }
 
   async taskInfo(keys: string[]): Promise<TaskInfo[]> {

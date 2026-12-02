@@ -91,12 +91,22 @@ Grounding (2026-12-02, origin/main 9580c3f):
 - Skipped #4 (`reviews/pr-263-high.md`): "Label, title and entrypoint come only from newly scanned bytes." - only sessions already scanned before the release lack a label, and Decision 1's Unnamed session fallback covers them until they end.
 - Skipped #6 (`reviews/pr-263-medium.md`): "Role, label and task come only from in-range deltas." - label and role travel with every sample the tick sends, and the view names a thread only from rows that hold use in the range.
 - Skipped #7 (`reviews/pr-263-medium.md`): "A label or role change does not change signatureOf(totals), so a rename after the last token use is never reported." - a rename with no new token use adds no cost to show, and the next report with use carries the new label.
+- Skipped #6 (`reviews/pr-263-check.md`): "Title comes only from input.session_title; nothing in repo or tests shows Claude Code sends it to SessionStart/UserPromptSubmit (test feeds a hand-made input)." - the slice's grounding read the Claude Code hooks docs on 2026-12-02: `session_title` is in the SessionStart and UserPromptSubmit input, and the hook treats it as optional.
+- Check passes (`reviews/pr-263-check.md`, `reviews/pr-263-check2.md`): in check, findings 1, 3, 4 and 5 were fixed and #2 was reverted by check2 #1, #2 and #4 (the masking stays strict; a label is cut to 1024 characters before the mask); in check2, all 7 were fixed (the identity file's age restarts only for a session whose transcript grew; one `foldedKind`).
+- Check 3 (`reviews/pr-263-check3.md`): findings 1, 2, 3 fixed (a word the 1024 cut lands inside is dropped before the mask; a helper's role needs `agentKind !== null` and `foldedKind`; a session counts as grown only when its file already had a stored offset).
+- Skipped #4 (`reviews/pr-263-check3.md`): "The series-name fold dedups again with an inline Set and NUL-joined key, while src/application/usage.ts:317 folds and dedups with `foldedKind`." - the repository calls `foldedKind` and only de-duplicates the folded names with a Set, so the fold itself still has one copy.
+- Skipped #5 (`reviews/pr-263-check3.md`): "`touchIdentity` sets atime and mtime from its `now` (default Date.now()); `runLocked` does not forward the tick's `now`." - a machine asleep for over 24 h loses the identity file, and Decision 1's Unnamed session fallback covers that thread until the next prompt rewrites the file.
+- Check 4 (`reviews/pr-263-check4.md`): no important finding; its four nits were left (below).
+- Skipped #1 (`reviews/pr-263-check4.md`): "A session whose transcript is scanned for the first time, or whose state entry was pruned, gets no identity touch." - counting first-seen files touched long-ended sessions after a state reset (check 3 #3); such a session falls back to Decision 1's Unnamed session until its next prompt rewrites the file.
+- Skipped #2 (`reviews/pr-263-check4.md`): "`touchIdentity` revives an identity file already older than 24 h (it only resets mtime)." - a resumed session keeps its session id, so the role and title it revives are still that session's own.
+- Skipped #3 (`reviews/pr-263-check4.md`): "A legacy 'main' kind now folds to 'chat' where role used to be null." - a legacy main session had no role hint, and Decision 3 names such a session's role "chat".
+- Skipped #4 (`reviews/pr-263-check4.md`): "a leading word over 1024 chars makes the label empty and it falls back to `state.prompt`; untested." - one 1024-character word is no readable label, so the fallback is the wanted result and the mask stays strict.
 
 #### For CLAUDE.md
 
 - A thread's shown name is only `threadNameOf` in `src/domain/threads.ts`; never show the raw key (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
 - `maskSecrets` is the one mask for labels, session titles and helper descriptions; never send one unmasked (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
-- A legacy `agent_kind` `main` is folded into `chat` only by `kindOfSample` (`src/domain/usage.ts`) (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
+- A legacy `agent_kind` `main` is folded into `chat` only by `foldedKind` (`src/domain/usage.ts`; `kindOfSample`, the series names, the colour order and a thread's role all use it) (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
 
 #### Not yet verified
 

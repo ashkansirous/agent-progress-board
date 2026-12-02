@@ -125,7 +125,7 @@ describe("foldTop", () => {
   });
 });
 
-function noted(agentKey: string, atHour: number, tokens: number, note: { taskKey?: string; agentKind?: string; label?: string }): UsageDelta {
+function noted(agentKey: string, atHour: number, tokens: number, note: { taskKey?: string; agentKind?: string | null; label?: string }): UsageDelta {
   const base = delta(agentKey, atHour, tokens);
   return { ...base, sample: { ...base.sample, taskKey: note.taskKey ?? null, agentKind: note.agentKind ?? null, label: note.label ?? null } };
 }
@@ -169,8 +169,18 @@ describe("threadFactsOf", () => {
     expect(facts?.taskKey).toBe("p/slice-3");
   });
 
-  it("reads the legacy main kind as no role, and a helper's label never becomes the thread's", () => {
+  it("keeps the newest non-null role: a later null sample does not replace it", () => {
+    const facts = threadFactsOf([noted("p/session-4", 1, 10, { agentKind: "night wave" }), noted("p/session-4", 2, 10, { agentKind: null })]).get("p/session-4");
+    expect(facts?.role).toBe("night wave");
+  });
+
+  it("keeps a helper's role when a later sample has none", () => {
+    const facts = threadFactsOf([noted("p/session-5/agent-a", 1, 10, { agentKind: "reviewer" }), noted("p/session-5/agent-a", 2, 10, { agentKind: null })]).get("p/session-5");
+    expect(facts?.helpers[0]?.role).toBe("reviewer");
+  });
+
+  it("shows the legacy main kind as chat, and a helper's label never becomes the thread's", () => {
     const facts = threadFactsOf([noted("p/session-2", 1, 10, { agentKind: "main" }), noted("p/session-2/agent-a", 1, 5, { label: "helper text" })]).get("p/session-2");
-    expect(facts).toMatchObject({ role: null, label: null });
+    expect(facts).toMatchObject({ role: "chat", label: null });
   });
 });

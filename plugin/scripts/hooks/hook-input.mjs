@@ -4,7 +4,7 @@
 // Files live in the state folder (report-progress.mjs stateRoot): `<id>` (waiting marker), `<id>.goal.json`
 // (the session's own card), `<id>.prompt.json` (the reminder's prompt counter) and `<id>.seen` (last activity).
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { SENDER_LOG_LINES, logSender, projectSlug, resolveConfig, safeId, sendCardReport, stateRoot } from '../report-progress.mjs';
 
@@ -543,6 +543,16 @@ export function readPrompt(id, root, now = Date.now()) {
 // env never names another session's thread.
 export function writeIdentity(id, identity, root) {
   writeJson(sessionFile(id, IDENTITY_SUFFIX, root), identity);
+}
+
+// The usage tick restarts the file's age for a session whose transcript grew in this scan (the session is live), so a
+// long run keeps its identity past 24 hours while an ended session's file still ages out.
+export function touchIdentity(id, root, now = Date.now()) {
+  const file = sessionFile(id, IDENTITY_SUFFIX, root);
+  if (!file) return;
+  try {
+    utimesSync(file, new Date(now), new Date(now));
+  } catch { /* fail open: no file, nothing to keep */ }
 }
 
 export function readIdentity(id, root, now = Date.now()) {

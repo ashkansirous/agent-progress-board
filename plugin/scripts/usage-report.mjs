@@ -75,8 +75,22 @@ export function maskSecrets(text) {
   return plain.split(/(\s+)/).map((part) => (looksLikeSecret(part) ? SECRET_MASK : part)).join('');
 }
 
+// The mask's regexes cost more on a long run, so the text is bounded first: cut to 1024 characters, masked, then cut
+// to the label length.
+const LABEL_MASK_INPUT_CHARS = 1024;
+function maskedLine(text, max) {
+  return oneLine(maskSecrets(boundedWords(String(text || '').trim()))).slice(0, max);
+}
+
+// The first 1024 characters; a word the cut lands inside is dropped whole, so no fragment of a token survives below the
+// mask's length thresholds.
+export function boundedWords(text) {
+  const cut = text.slice(0, LABEL_MASK_INPUT_CHARS);
+  return text.length > cut.length && !/\s/.test(text[cut.length]) ? cut.replace(/\S+$/, '') : cut;
+}
+
 function cleanLabel(text) {
-  return oneLine(maskSecrets(text)).slice(0, LABEL_PROMPT_CHARS);
+  return maskedLine(text, LABEL_PROMPT_CHARS);
 }
 
 // A user prompt as one readable line: a slash command keeps its name and arguments ("/build-all wave 6"), a
@@ -135,7 +149,7 @@ function safeParse(line) {
 // The label a main session reports: its custom title (the hook's `session_title`, passed in), else the start of its
 // first prompt ('' when it has neither).
 export function labelOfState(state, title = '') {
-  return oneLine(maskSecrets(title || '')).slice(0, MAX_LABEL_CHARS) || state.prompt || '';
+  return maskedLine(title, MAX_LABEL_CHARS) || state.prompt || '';
 }
 
 function count(value) {

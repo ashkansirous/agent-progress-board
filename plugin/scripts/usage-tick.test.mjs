@@ -127,6 +127,23 @@ describe('runTick', () => {
     assert.equal(reports[0].args.label, 'Night wave 6');
   });
 
+  test("a session whose transcript grew gets its identity file's age restarted; a session with no new bytes does not", async () => {
+    writeIdentity('s1', { role: '', title: 'Live run' }, taskRoot);
+    writeIdentity('s2', { role: '', title: 'Ended run' }, taskRoot);
+    const threeHoursAgo = Date.now() - 3 * 3600 * 1000;
+    stamp(join(taskRoot, 's1.identity.json'), threeHoursAgo);
+    stamp(join(taskRoot, 's2.identity.json'), threeHoursAgo);
+    writeSession('s1', recordLine(OPUS, { output_tokens: 6 }, AT));
+    writeSession('s2', recordLine(OPUS, { output_tokens: 6 }, AT));
+    await tick(); // both files are first seen: scanned from 0, but not grown, so no identity file is touched
+    assert.equal(Math.round(statSync(join(taskRoot, 's1.identity.json')).mtimeMs), Math.round(threeHoursAgo));
+    assert.equal(Math.round(statSync(join(taskRoot, 's2.identity.json')).mtimeMs), Math.round(threeHoursAgo));
+    writeSession('s1', recordLine(OPUS, { output_tokens: 6 }, AT), NOW + 1000);
+    await tick({ now: NOW + TICK_GAP_MS });
+    assert.ok(statSync(join(taskRoot, 's1.identity.json')).mtimeMs > threeHoursAgo + 3600 * 1000);
+    assert.equal(Math.round(statSync(join(taskRoot, 's2.identity.json')).mtimeMs), Math.round(threeHoursAgo));
+  });
+
   test("a session's own stored role names it, cut to 40 characters; another session and the tick's own env never do; no prompt and no description means no label", async () => {
     env.AGENT_BOARD_ROLE = 'chat from the tick process';
     writeIdentity('s1', { role: `night wave ${'x'.repeat(60)}`, title: '' }, taskRoot);

@@ -65,3 +65,5 @@ Rows moved out of `plan.md`'s status table once built.
 | 61 | Optimiser detector and discovery follow-ups | built (merged 2026-12-02; live check open) | #235 | | [61](../slices/61-optimiser-follow-ups.md) |
 | 63 | Budget hardening: four review follow-ups from Slice 56 | built (merged 2026-12-02) | #237 | | [63](../slices/63-budget-hardening.md) |
 | 58 | Archive follow-ups from Slice 50's reviews | built (merged 2026-12-02) | #238 | | [58](../slices/58-archive-follow-ups.md) |
+| 68 | Consumption page: what each thread used, by range | built (merged 2026-12-02; live checks open) | #242 | | [68](../slices/68-consumption-by-thread.md) |
+| 59 | Step and sync rule follow-ups from Slice 51's reviews | built (merged 2026-12-02; live checks open; check-pass findings in Slice 73) | #243 | | [59](../slices/59-step-and-sync-rule-follow-ups.md) |

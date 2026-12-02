@@ -1,6 +1,6 @@
 ### Slice 59 — Step and sync rule follow-ups from Slice 51's reviews (bug)
 
-*Built 2026-12-02 (items 1-9, Decisions 1-12), PR #243, not merged; not yet verified live (see *Not yet verified*). Built in the cloud (run cse_012UYzYT1JQxqaALw6YQ6QKy), fixed locally.*
+*Built 2026-12-02 (items 1-9, Decisions 1-12), merged as PR #243 (4125477); not yet verified live (see *Not yet verified*). Built in the cloud (run cse_012UYzYT1JQxqaALw6YQ6QKy), fixed locally.*
 
 *Planned 2026-11-26 by plan-cleanup, moved out of Slice 51.*
 
@@ -89,10 +89,10 @@ Dropped as already fixed: "`timeFields` sends echoed times with no source" (`goa
 - review read: `reviews/pr-243-high.md` findings 10/10: all 10 applied (outcome Fixed for each).
 - Medium pass, all seven findings read: six applied, one left unapplied (the line below).
 - review read: `reviews/pr-243-check.md` findings 5/5: all 5 applied.
-- review read: `reviews/pr-243-check2.md` findings 5/5: all 5 left open, moved to a follow-up slice the index pass writes (check passes converge after the second pass and none is a crash, data-loss, security, privacy or loading finding). Not skips. Refs: #1 `heldRow` keeps a slice done after a batch drops its check (`src/application/board.ts:259`); #2 id-less path of `sameStep` still matches by label (`src/domain/steps.ts:527`); #3 `hasLabelId` guesses from the id's shape (`src/domain/steps.ts:517`); #4 `checksAfterBatch` keeps checks of an ended slice counted (`src/domain/docSync.ts:276`); #5 `builtKeys` reads only `groups[].built` (`web/src/BoardPage.tsx:41`).
+- review read: `reviews/pr-243-check2.md` findings 5/5: all 5 left open, moved to a follow-up slice the index pass wrote as [Slice 73](73-slice-59-check-pass-follow-ups.md) (check passes converge after the second pass and none is a crash, data-loss, security, privacy or loading finding). Not skips. Refs: #1 `heldRow` keeps a slice done after a batch drops its check (`src/application/board.ts:259`); #2 id-less path of `sameStep` still matches by label (`src/domain/steps.ts:527`); #3 `hasLabelId` guesses from the id's shape (`src/domain/steps.ts:517`); #4 `checksAfterBatch` keeps checks of an ended slice counted (`src/domain/docSync.ts:276`); #5 `builtKeys` reads only `groups[].built` (`web/src/BoardPage.tsx:41`).
 - Skipped #5 (`reviews/pr-243-medium.md`): "A step blocked before this change has no `blocked_at`; `blockedSince` stays null so the old wrong `started_at` fallback shows until it leaves blocked." - Decision 5 says a step stored before this change falls back to `started_at`; existing blocked cards keep the old time until they leave blocked.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 - When a step entered blocked is only `blocked_at`, stamped by the server in `src/domain/steps.ts`; `ownerBlockedSince` reads it and never `started_at` for a new step (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
 - The page's Built word comes only from the server's `built` list (`groupBoard`); the page never derives Built (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
 - `hasStoredOpenCheck` (`src/domain/docSync.ts`) is the in-memory twin of `OPEN_CHECK_OF` in `src/infrastructure/d1Repository.ts`, built on `isCountedCheck`; `test/batch.test.ts` holds them equal. Change `OPEN_CHECK_OF`, `isCountedCheck` and it together (Slice 59 Decision 8, review 2 #3).

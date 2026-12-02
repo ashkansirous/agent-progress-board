@@ -1,6 +1,6 @@
 ### Slice 68 — Consumption page: what each thread used, by range
 
-*Built 2026-12-02 (wave 2026-12-02, PR #242, not merged); not yet checked on the live board.*
+*Built 2026-12-02 (wave 2026-12-02, merged as PR #242 (29f8261)); not yet checked on the live board.*
 
 **Migrations:** none.
 
@@ -130,7 +130,7 @@ Artboards (docs/design/): `Consumption.dc.html` (light, this week), `Consumption
 - Skipped #6 (`reviews/pr-242-high.md`): "the only rectangle is full plot width centred on the left edge" - coordinator's triage: the hover area with a single bucket is cosmetic and still opens the tooltip (the same class came back as check #2, now in Follow-ups).
 - Medium pass (`reviews/pr-242-medium.md`): applied #1, #2, #3, #5, #6, #7.
 - Skipped #4 (`reviews/pr-242-medium.md`): "End labels pushed down by END_LABEL_GAP with no lower bound." - end-label placement near the axis is cosmetic; no value is wrong.
-- Check pass (`reviews/pr-242-check.md`): #1 to #5 not fixed here; each is listed under Follow-ups.
+- Check pass (`reviews/pr-242-check.md`): #1 to #5 not fixed here; each is listed under Follow-ups. The chats-per-session follow-up is also carried by [Slice 73](73-slice-59-check-pass-follow-ups.md).
 
 ## Not yet verified
 
@@ -138,6 +138,6 @@ Artboards (docs/design/): `Consumption.dc.html` (light, this week), `Consumption
 - [session] After the batch release deploys, write the new palette keys into the live `BOARD_CONFIG` secret (not written: the deployed code drops the whole `palettes` block on unknown keys), then read the palette back from `/api/consumption`.
 - [chrome] Chat placement per session (a chat is one thread per environment today; see Follow-ups).
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - A thread is only `threadOf` in `src/domain/threads.ts` and threads rank only by `compareRank` there; the page never re-ranks (Slice 68: docs/plan/slices/68-consumption-by-thread.md).

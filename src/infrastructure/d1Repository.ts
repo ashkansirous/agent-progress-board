@@ -21,12 +21,6 @@ import {
 } from "../application/ports";
 import type { ArchiveRepository, ArchiveRequest, BatchApplied, PurgeCounts, SyncedPage } from "../application/archive";
 import { ARCHIVED_NOTE } from "../domain/archive";
-
-/** Levels below a named key that `loadForSync` loads (slice, part or check, and what hangs under them), archived and closed rows included. */
-const DESCENDANT_LEVELS = 4;
-
-/** The history note of a row an upsert brings back from the archive. */
-const RESTORED_NOTE = "restored";
 import { COUNTED_CHECK_STATUSES } from "../domain/checks";
 import type { CapReading } from "../domain/cap";
 import type { UsageSample } from "../domain/usage";
@@ -54,6 +48,12 @@ import { parseStoredSteps } from "../domain/steps";
 import type { StepRun } from "../domain/stepRuns";
 import type { ModelTokens, TimeSource } from "../domain/stepTypes";
 import type { ReportInput } from "../domain/upsert";
+
+/** Levels below a named key that `loadForSync` loads (slice, part or check, and what hangs under them), archived and closed rows included. */
+const DESCENDANT_LEVELS = 4;
+
+/** The history note of a row an upsert brings back from the archive. */
+const RESTORED_NOTE = "restored";
 
 interface ItemRow extends Omit<Item, "links" | "type" | "priority" | "status" | "steps"> {
   links: string;
@@ -329,6 +329,7 @@ const SYNC_REVIVE = `UPDATE items SET archived_at = NULL WHERE key IN (
   WITH RECURSIVE sub(key, at) AS (
     SELECT r.key, r.archived_at FROM items r
       WHERE r.key = ?1 AND r.archived_at IS NOT NULL AND r.updated_at IS ?2 AND r.live_status_at IS ?3
+        AND NOT EXISTS (SELECT 1 FROM items q WHERE q.key = r.parent_key AND q.archived_at IS NOT NULL)
     UNION SELECT c.key, c.archived_at FROM items c JOIN sub ON c.parent_key = sub.key AND c.archived_at = sub.at)
   SELECT key FROM sub)`;
 
@@ -342,6 +343,7 @@ const RESTORE_EVENTS = `INSERT INTO events (item_key, at, status, source, note)
   WITH RECURSIVE sub(key, at) AS (
     SELECT r.key, r.archived_at FROM items r
       WHERE r.key = ?1 AND r.archived_at IS NOT NULL AND r.updated_at IS ?2 AND r.live_status_at IS ?3
+        AND NOT EXISTS (SELECT 1 FROM items q WHERE q.key = r.parent_key AND q.archived_at IS NOT NULL)
     UNION SELECT c.key, c.archived_at FROM items c JOIN sub ON c.parent_key = sub.key AND c.archived_at = sub.at)
   SELECT key FROM sub)`;
 
@@ -373,14 +375,18 @@ const PURGE_EVENTS = `DELETE FROM events WHERE item_key IN (${PURGE_KEYS})`;
 const PURGE_ITEMS = `DELETE FROM items WHERE key IN (${PURGE_KEYS})`;
 
 /**
- * ?1 now: one `archived` history row for every row the archive update right before it archived, the named keys and the
- * parts and checks taken with them (an already archived row kept its first time, so it is not `?1`). Bound by
+ * ?1 now, ?2 the same JSON key list as ARCHIVE_ROWS: one `archived` history row for every row of that subtree (same walk) the
+ * archive update right before it archived, the named keys and the parts and checks taken with them (an already archived row kept its first time, so it is not `?1`). Bound by
  * `changes() > 0` like INSERT_EVENT and SYNC_EVENT, so an update that archived nothing adds no row; keep the two
  * statements adjacent.
  */
 const ARCHIVE_EVENTS = `INSERT INTO events (item_key, at, status, source, note)
+  WITH RECURSIVE sub(key) AS (
+    SELECT value FROM json_each(?2)
+    UNION SELECT c.key FROM items c JOIN sub ON c.parent_key = sub.key
+      AND (c.in_doc_sync = 1 OR c.type IN ('${ItemType.Part}', '${ItemType.Check}')))
   SELECT key, ?1, status, source, '${ARCHIVED_NOTE}' FROM items
-  WHERE archived_at = ?1 AND changes() > 0`;
+  WHERE archived_at = ?1 AND key IN (SELECT key FROM sub) AND changes() > 0`;
 
 /**
  * ?1 now, ?2 note (the caller's, else Heartbeat when `changesNothing` found the request changed only the
@@ -661,9 +667,12 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     const { results } = await this.db
       .prepare(`WITH RECURSIVE sub(key, depth) AS (
            SELECT value, 0 FROM json_each(?2)
-           UNION SELECT c.key, sub.depth + 1 FROM items c JOIN sub ON c.parent_key = sub.key WHERE sub.depth < ${DESCENDANT_LEVELS})
+           UNION SELECT c.key, sub.depth + 1 FROM items c JOIN sub ON c.parent_key = sub.key WHERE sub.depth < ${DESCENDANT_LEVELS}),
+         up(key, depth) AS (
+           SELECT value, 0 FROM json_each(?2)
+           UNION SELECT p.key, up.depth + 1 FROM items p JOIN items c ON c.parent_key = p.key JOIN up ON c.key = up.key WHERE up.depth < ${DESCENDANT_LEVELS})
          SELECT * FROM items
-         WHERE (project = ?1 AND in_doc_sync = 1) OR key IN (SELECT key FROM sub)`)
+         WHERE (project = ?1 AND in_doc_sync = 1) OR key IN (SELECT key FROM sub) OR key IN (SELECT key FROM up)`)
       .bind(project, JSON.stringify(keys))
       .all<SyncItemRow>();
     return results.map(toSyncRow);
@@ -689,8 +698,9 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     const restored = this.db.prepare(RESTORE_EVENTS);
     for (const { item, event: change, read } of writes) {
       // The revive runs for every write of an existing key, so an archive that landed after the read is still undone with the write.
+      // The restored events run only for a key that was archived in the read (a live row adds no statement).
       if (read) {
-        statements.push(restored.bind(item.key, read.updated_at, read.live_status_at, now, item.status));
+        if (read.archived) statements.push(restored.bind(item.key, read.updated_at, read.live_status_at, now, item.status));
         statements.push(revive.bind(item.key, read.updated_at, read.live_status_at));
       }
       upsertAt.set(statements.length, item.key);
@@ -706,7 +716,7 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     const archiveAt = archiveKeys.length > 0 ? statements.length : -1;
     if (archiveKeys.length > 0) {
       const keys = JSON.stringify(archiveKeys);
-      statements.push(this.db.prepare(ARCHIVE_ROWS).bind(now, keys, archive.canSync ? 1 : 0), this.db.prepare(ARCHIVE_EVENTS).bind(now));
+      statements.push(this.db.prepare(ARCHIVE_ROWS).bind(now, keys, archive.canSync ? 1 : 0), this.db.prepare(ARCHIVE_EVENTS).bind(now, keys));
     }
     const results = statements.length > 0 ? await this.db.batch(statements) : [];
     const written = new Set<string>();

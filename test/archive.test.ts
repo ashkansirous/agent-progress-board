@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { archiveItem, purgeArchive } from "../src/application/archive";
 import { applyBatch, listBoardRows, markStaleItems } from "../src/application/board";
-import { BatchOp } from "../src/domain/docSync";
+import { BatchOp, endsArchived } from "../src/domain/docSync";
 import { ARCHIVE_KEEP_DAYS, PURGE_CHUNK_ROWS, purgeCutoff } from "../src/domain/archive";
 import { D1ItemRepository } from "../src/infrastructure/d1Repository";
 import { callTool, countRows, READ_TOKEN, resetBoard } from "./helpers";
@@ -321,6 +321,44 @@ describe("archive follow-ups (Slice 58)", () => {
     expect(row).toEqual({ status: "done", in_doc_sync: 0, archived_at: null });
   });
 
+  it("an explicit upsert of an archived child under an archived parent writes no restored event and revives nothing under it", async () => {
+    await upsert(slice(1, { checks: [{ key: "demo-app/slice-1/check-1", title: "One" }] }));
+    await archive("demo-app/slice-1");
+    const check = { key: "demo-app/slice-1/check-1", project: PROJECT, type: "check", title: "Renamed", status: "open", parent_key: "demo-app/slice-1" };
+    await applyBatch(repo(), { project: PROJECT, operations: [{ op: BatchOp.Upsert, item: check as never }] }, clockAt(NOW), true);
+    expect(await eventsOf("restored")).toEqual([]);
+    expect(await archivedAt("demo-app/slice-1/check-1")).toBe(NOW.toISOString());
+  });
+
+  it("a batch that writes a child and then its archived parent restores each row once and reports the child as changed", async () => {
+    await upsert(slice(1, { checks: [{ key: "demo-app/slice-1/check-1", title: "One" }] }));
+    await archive("demo-app/slice-1");
+    const check = { key: "demo-app/slice-1/check-1", project: PROJECT, type: "check", title: "Renamed", status: "open", parent_key: "demo-app/slice-1" };
+    const operations = [check, slice(1, { title: "Back" })].map((item) => ({ op: BatchOp.Upsert as const, item: item as never }));
+    const reply = await applyBatch(repo(), { project: PROJECT, operations }, clockAt(NOW), true);
+    expect(reply.results.map((result) => result.outcome)).toEqual(["updated", "updated"]);
+    expect((await eventsOf("restored")).map((row) => row.item_key)).toEqual(["demo-app/slice-1", "demo-app/slice-1/check-1"]);
+    expect(await archivedAt("demo-app/slice-1/check-1")).toBeNull();
+  });
+
+  it("an archive writes one archived event per row of its own subtree only, not another row archived at the same time", async () => {
+    await upsert(slice(1));
+    await upsert(slice(2));
+    await archive("demo-app/slice-1");
+    await archive("demo-app/slice-2");
+    const rows = (await env.DB.prepare("SELECT item_key FROM events WHERE note = 'archived' ORDER BY item_key").all<{ item_key: string }>()).results;
+    expect(rows.map((row) => row.item_key)).toEqual(["demo-app/slice-1", "demo-app/slice-2"]);
+  });
+
+  it("a changed sync_snapshot of an archived slice closes an archived part the documents dropped", async () => {
+    const full = slice(1, { parts: [{ letter: "A", title: "Work", done: false }, { letter: "B", title: "More", done: false }] });
+    await upsert(full);
+    await archive("demo-app/slice-1");
+    await callTool("sync_snapshot", { project: PROJECT, items: [{ ...full, title: "Retitled", parts: [{ letter: "A", title: "Work", done: false }] }] });
+    const row = await env.DB.prepare("SELECT status, in_doc_sync, archived_at FROM items WHERE key = 'demo-app/slice-1/part-B'").first<{ status: string; in_doc_sync: number; archived_at: string | null }>();
+    expect(row).toEqual({ status: "done", in_doc_sync: 0, archived_at: null });
+  });
+
   it("a 200-item batch that revives synced rows stays well under the 1000 statements of one invocation", async () => {
     const items = Array.from({ length: 200 }, (_, i) => slice(i + 1));
     await applyBatch(repo(), { project: PROJECT, operations: items.map((item) => ({ op: BatchOp.Upsert, item: item as never })) }, clockAt(NOW), true);
@@ -335,6 +373,124 @@ describe("archive follow-ups (Slice 58)", () => {
     });
     await applyBatch(new D1ItemRepository(db as D1Database), { project: PROJECT, operations: items.map((item) => ({ op: BatchOp.Upsert, item: { ...item, title: "Back" } as never })) }, clockAt(NOW), true);
     expect(statements).toEqual([600]); // revive, restored event and upsert per write; no status change, so no sync event
+  });
+
+  it("the worst case, a 200-item batch whose writes change status and which also archives a slice, stays under 900", async () => {
+    const items = Array.from({ length: 200 }, (_, i) => slice(i + 1));
+    await applyBatch(repo(), { project: PROJECT, operations: items.map((item) => ({ op: BatchOp.Upsert, item: item as never })) }, clockAt(NOW), true);
+    await applyBatch(repo(), { project: PROJECT, operations: items.map((item) => ({ op: BatchOp.Archive, key: item.key })) }, clockAt(NOW), true);
+    const statements: number[] = [];
+    const db = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === "batch") return (list: unknown[]) => { statements.push(list.length); return target.batch(list as never); };
+        const value = Reflect.get(target, name) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const back = items.slice(0, 199).map((item) => ({ ...item, status: "in_progress" }));
+    const operations = [...back.map((item) => ({ op: BatchOp.Upsert as const, item: item as never })), { op: BatchOp.Archive as const, key: "demo-app/slice-200" }];
+    await applyBatch(new D1ItemRepository(db as D1Database), { project: PROJECT, operations }, clockAt(NOW), true);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toBeGreaterThanOrEqual(796);
+    expect(statements[0]).toBeLessThan(900);
+  });
+});
+
+describe("one revive rule: the plan and storage agree (Slice 58 Decision 4)", () => {
+  const SLICE_KEY = "demo-app/slice-1";
+  const CHECK_KEY = "demo-app/slice-1/check-1";
+  const check = (title: string) => ({ key: CHECK_KEY, project: PROJECT, type: "check", title, status: "open", parent_key: SLICE_KEY });
+
+  /** What `endsArchived` says for each key before the batch runs, against what storage holds after it. */
+  async function planAndStorage(upserts: Record<string, unknown>[]): Promise<{ plan: Record<string, boolean>; storage: Record<string, boolean> }> {
+    const keys = upserts.map((item) => item.key as string);
+    const byKey = new Map((await repo().loadForSync(PROJECT, keys)).map((row) => [row.key, row]));
+    const writtenParents = new Map(upserts.map((item) => [item.key as string, (item.parent_key as string | undefined) ?? byKey.get(item.key as string)?.parent_key ?? null]));
+    const outlook = { byKey, writtenParents, archiving: new Set<string>() };
+    const plan = Object.fromEntries(keys.map((key) => [key, endsArchived(key, outlook)]));
+    const operations = upserts.map((item) => ({ op: BatchOp.Upsert as const, item: item as never }));
+    await applyBatch(repo(), { project: PROJECT, operations }, clockAt(NOW), true);
+    const storage = Object.fromEntries(await Promise.all(keys.map(async (key) => [key, Boolean(await archivedAt(key))] as const)));
+    return { plan, storage };
+  }
+
+  it("a doc-synced archived parent that is not written keeps its written child archived", async () => {
+    await upsert(slice(1, { checks: [{ key: CHECK_KEY, title: "One" }] }));
+    await archive(SLICE_KEY);
+    const { plan, storage } = await planAndStorage([check("Renamed")]);
+    expect(storage).toEqual({ [CHECK_KEY]: true });
+    expect(plan).toEqual(storage);
+  });
+
+  it("a plain archived parent (not from the documents) keeps its written child archived", async () => {
+    await callTool("report_progress", { key: SLICE_KEY, project: PROJECT, type: "slice", title: "Plain" });
+    await addChild(CHECK_KEY, SLICE_KEY, "check");
+    await archive(SLICE_KEY);
+    const { plan, storage } = await planAndStorage([check("Renamed")]);
+    expect(storage).toEqual({ [CHECK_KEY]: true });
+    expect(plan).toEqual(storage);
+  });
+
+  it("a parent revived later in the batch brings the child back, whatever the order", async () => {
+    await upsert(slice(1, { checks: [{ key: CHECK_KEY, title: "One" }] }));
+    await archive(SLICE_KEY);
+    const { plan, storage } = await planAndStorage([check("Renamed"), slice(1, { title: "Back" })]);
+    expect(storage).toEqual({ [CHECK_KEY]: false, [SLICE_KEY]: false });
+    expect(plan).toEqual(storage);
+  });
+
+  it("a row with no parent comes back when it is written", async () => {
+    await upsert(slice(1));
+    await archive(SLICE_KEY);
+    const { plan, storage } = await planAndStorage([slice(1, { title: "Back" })]);
+    expect(storage).toEqual({ [SLICE_KEY]: false });
+    expect(plan).toEqual(storage);
+  });
+
+  const PART_B = "demo-app/slice-1/part-B";
+  const parts = (letters: string[]) => letters.map((letter) => ({ letter, title: `Part ${letter}`, done: false }));
+  const rowOf = (key: string) =>
+    env.DB.prepare("SELECT status, in_doc_sync, archived_at FROM items WHERE key = ?1").bind(key).first<{ status: string; in_doc_sync: number; archived_at: string | null }>();
+
+  it("a revive closes a dropped archived grandchild too, in sync_snapshot and in apply_batch", async () => {
+    for (const run of ["sync", "batch"]) {
+      await resetBoard();
+      const full = slice(1, { parts: parts(["A", "B"]), checks: [{ key: CHECK_KEY, title: "One" }] });
+      await upsert(full);
+      await env.DB.prepare("UPDATE items SET parent_key = ?2 WHERE key = ?1").bind(CHECK_KEY, PART_B).run();
+      await archive(SLICE_KEY);
+      const next = slice(1, { title: "Back", parts: parts(["A"]), checks: [] });
+      if (run === "sync") await callTool("sync_snapshot", { project: PROJECT, items: [next] });
+      else await applyBatch(repo(), { project: PROJECT, operations: [{ op: BatchOp.Upsert, item: next as never }] }, clockAt(NOW), true);
+      expect(await rowOf(PART_B), run).toEqual({ status: "done", in_doc_sync: 0, archived_at: null });
+      expect(await rowOf(CHECK_KEY), run).toEqual({ status: "done", in_doc_sync: 0, archived_at: null });
+    }
+  });
+
+  it("a dropped row archived at another time than its revived parent stays archived and is not planned as closed", async () => {
+    for (const run of ["sync", "batch"]) {
+      await resetBoard();
+      vi.setSystemTime(NOW);
+      await upsert(slice(1, { parts: parts(["A", "B"]) }));
+      await archive(PART_B);
+      vi.setSystemTime(new Date(NOW.getTime() + DAY_MS));
+      await archive(SLICE_KEY);
+      const before = await rowOf(PART_B);
+      const next = slice(1, { title: "Back", parts: parts(["A"]) });
+      if (run === "sync") await callTool("sync_snapshot", { project: PROJECT, items: [next] });
+      else await applyBatch(repo(), { project: PROJECT, operations: [{ op: BatchOp.Upsert, item: next as never }] }, clockAt(NOW), true);
+      expect(await rowOf(SLICE_KEY), run).toMatchObject({ archived_at: null });
+      expect(await rowOf(PART_B), run).toEqual(before);
+    }
+  });
+
+  it("a plain archived parent's dropped archived child is not closed when the parent write revives nothing", async () => {
+    await callTool("report_progress", { key: SLICE_KEY, project: PROJECT, type: "slice", title: "Plain" });
+    await addChild(CHECK_KEY, SLICE_KEY, "check");
+    await archive(SLICE_KEY);
+    const { plan, storage } = await planAndStorage([check("Renamed")]);
+    expect(plan[CHECK_KEY]).toBe(storage[CHECK_KEY]);
+    expect(await archivedAt(CHECK_KEY)).not.toBeNull();
   });
 });
 

@@ -117,6 +117,8 @@ export interface SyncRow extends Item {
 export interface SyncRead {
   updated_at: string;
   live_status_at: string | null;
+  /** True when the row was archived at the read: only then does the write add its `restored` history row. */
+  archived: boolean;
 }
 
 /** The full row to store, the event if any, and the read it was computed from (null = new key). */
@@ -263,8 +265,8 @@ export function planItem(
   listsChecks = false,
   /** True for `upsert_item` and an `apply_batch` upsert: the caller names the item's content, so an archived key comes back even when nothing else changed. */
   explicit = false,
-  /** True when the row's parent is archived and stays so: an explicit upsert of the child then keeps it archived (the write takes the parent's time), so the plan matches storage. */
-  parentStaysArchived = false,
+  /** What storage leaves in `archived_at` after an explicit write (`archivedAtAfterWrite`, Decision 4): the parent's time while the parent stays archived, else null. */
+  archivedAfterWrite?: string | null,
 ): SyncWrite | null {
   if (!stored) {
     const event = { at: now, status: snap.status, note: SYNC_ADDED_NOTE };
@@ -288,14 +290,68 @@ export function planItem(
     done_at: doneAt(status, stored, now),
     // Only an explicit upsert brings an archived key back (Slice 50); `archived_at` is not a document field, so a sync
     // of an unchanged item leaves it archived, and a sync write of a changed one clears it in storage with the subtree.
-    archived_at: explicit && stored.archived_at && !parentStaysArchived ? null : stored.archived_at,
+    archived_at: explicit ? (archivedAfterWrite ?? null) : stored.archived_at,
   };
   if (!docFieldsDiffer(stored, next)) return null;
+  // A sync write that goes ahead stores what `SYNC_UPSERT` leaves (the parent's time), so the plan says the same (Decision 4).
+  if (!explicit && archivedAfterWrite !== undefined) next.archived_at = archivedAfterWrite;
   const statusChanged = status !== stored.status;
   const source = statusChanged ? DOC_SYNC_SOURCE : stored.source;
   const event = statusChanged ? { at: now, status, note: changeNote(stored.status, status) } : null;
-  const read = { updated_at: stored.updated_at, live_status_at: stored.live_status_at };
+  const read = { updated_at: stored.updated_at, live_status_at: stored.live_status_at, archived: Boolean(stored.archived_at) };
   return { item: { ...next, source, updated_at: now }, event, read };
+}
+
+/** What one call writes, as the revive rule needs it (Slice 58 Decision 4). */
+export interface ArchiveOutlook {
+  /** Every stored row the call loaded (the keys it names, their descendants and their ancestors). */
+  byKey: Map<string, SyncRow>;
+  /** Each key the call writes (an upsert that changes it) with the parent key it will have. */
+  writtenParents: Map<string, string | null>;
+  /** The keys the call archives (the batch's archive operations run last). */
+  archiving: Set<string>;
+}
+
+const OUTLOOK_MAX_HOPS = 32;
+
+function archivingAbove(key: string | null, outlook: ArchiveOutlook): boolean {
+  for (let hops = 0; key && hops < OUTLOOK_MAX_HOPS; hops++) {
+    if (outlook.archiving.has(key)) return true;
+    key = outlook.byKey.get(key)?.parent_key ?? null;
+  }
+  return false;
+}
+
+/**
+ * The one revive rule (Slice 58 Decision 4): is this row archived once the whole call has run? A written row takes its
+ * parent's state (`SYNC_UPSERT` copies the parent's `archived_at`, after the parent's own revive earlier in the batch),
+ * so it comes back only when its parent is absent or ends live, whatever the parent's `in_doc_sync` and wherever the
+ * parent sits in the batch. An unwritten archived row comes back only with a parent that ends live and was archived at
+ * the same time (the subtree revive of `SYNC_REVIVE`). `SYNC_REVIVE` and `RESTORE_EVENTS` express the same condition.
+ */
+export function endsArchived(key: string, outlook: ArchiveOutlook, hops = 0): boolean {
+  if (hops > OUTLOOK_MAX_HOPS || outlook.archiving.has(key)) return true;
+  const row = outlook.byKey.get(key);
+  if (outlook.writtenParents.has(key)) {
+    const parent = outlook.writtenParents.get(key) ?? null;
+    return parent !== null && endsArchived(parent, outlook, hops + 1);
+  }
+  if (!row) return false;
+  if (archivingAbove(row.parent_key ?? null, outlook)) return true;
+  if (!row.archived_at) return false;
+  const parent = row.parent_key ? outlook.byKey.get(row.parent_key) : undefined;
+  return !(parent?.archived_at === row.archived_at && !endsArchived(parent.key, outlook, hops + 1));
+}
+
+/** True when the call brings this archived row back. */
+export function isRevived(row: SyncRow, outlook: ArchiveOutlook): boolean {
+  return Boolean(row.archived_at) && !endsArchived(row.key, outlook);
+}
+
+/** The `archived_at` storage leaves on a written row: its parent's time while the parent stays archived, else null. */
+export function archivedAtAfterWrite(parentKey: string | null, outlook: ArchiveOutlook): string | null {
+  if (parentKey === null || !endsArchived(parentKey, outlook)) return null;
+  return outlook.byKey.get(parentKey)?.archived_at ?? null;
 }
 
 /**
@@ -321,17 +377,31 @@ export function closeTargets(
   keepPartsOf: Set<string> = new Set(),
   /** Slices whose snapshot item sent no `checks`: their stored checks are left as they are (Slice 14). */
   keepChecksOf: Set<string> = new Set(),
-  /** Keys whose archived subtree is revived by this write: an archived child they hold that the documents dropped is closed with the revive. */
+  /** Keys whose archived subtree is revived by this write: an archived row under one (at any depth, through rows archived at its time) that the documents dropped is closed with the revive. */
   revivedParents: Set<string> = new Set(),
+  /** Every loaded row, for walking a candidate's parents; defaults to `stored`. */
+  lookup: ReadonlyMap<string, SyncRow> = new Map(stored.map((row) => [row.key, row])),
 ): SyncRow[] {
   return stored.filter(
     (item) =>
       item.project === project &&
       item.in_doc_sync &&
-      (!item.archived_at || revivedParents.has(item.parent_key ?? "")) &&
+      (!item.archived_at || revivesWith(item, revivedParents, lookup)) &&
       !listed.has(item.key) &&
       !isKeptChild(item, keepPartsOf, keepChecksOf),
   );
+}
+
+/** True when `SYNC_REVIVE` brings this archived row back with a revived key: every row up to that key shares its `archived_at`. */
+function revivesWith(item: SyncRow, revived: Set<string>, lookup: ReadonlyMap<string, SyncRow>): boolean {
+  let row = item;
+  for (let hops = 0; hops < OUTLOOK_MAX_HOPS; hops++) {
+    const parent = row.parent_key ? lookup.get(row.parent_key) : undefined;
+    if (!parent || parent.archived_at !== item.archived_at) return false;
+    if (revived.has(parent.key)) return true;
+    row = parent;
+  }
+  return false;
 }
 
 /**

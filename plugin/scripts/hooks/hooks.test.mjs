@@ -1672,7 +1672,7 @@ describe('Slice 47 follow-ups (agent rows, sender log)', () => {
     for (const id of ['new', 'old', 'missing-stopped']) unlinkSync(join(records, `agent-${id}.jsonl`));
     const stopped = { 'missing-stopped': NOW - MINUTE };
     assert.deepEqual(liveAgentIds({ transcript_path: transcript }, stopped, NOW).sort(), ['alive', 'new']);
-    assert.equal(agentTime(records, 'new'), NOW - MINUTE);
+    assert.equal(Math.round(agentTime(records, 'new')), NOW - MINUTE); // an mtime is a float: rounded, a whole millisecond off still fails
     assert.equal(modifiedAt(join(records, 'agent-missing.jsonl')), null);
     const busy = () => {
       throw Object.assign(new Error('busy'), { code: 'EBUSY' });
@@ -1712,7 +1712,7 @@ describe('Slice 47 follow-ups (agent rows, sender log)', () => {
     const rewritten = new Date(NOW - MINUTE + 5000);
     utimesSync(join(records, 'agent-a.meta.json'), rewritten, rewritten);
     const stopped = { a: NOW - MINUTE };
-    assert.equal(agentTime(records, 'a'), NOW - 10 * MINUTE);
+    assert.equal(Math.round(agentTime(records, 'a')), NOW - 10 * MINUTE);
     assert.deepEqual(liveAgentIds({ transcript_path: transcript }, stopped, NOW), []);
     assert.deepEqual(readBackgroundAgents({ transcript_path: transcript }, NOW, stopped).map((agent) => [agent.id, agent.state]), [['a', 'done']]);
   });

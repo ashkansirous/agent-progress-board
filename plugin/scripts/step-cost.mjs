@@ -150,8 +150,9 @@ function readFrom(path, offset, limit) {
     if (size < offset) return { buffer: Buffer.alloc(0), restart: true };
     const length = Math.min(size - offset, limit);
     const buffer = Buffer.alloc(length);
-    readSync(fd, buffer, 0, length, offset);
-    return { buffer, restart: false };
+    const got = readSync(fd, buffer, 0, length, offset);
+    // A short read (the file shrank between the stat and the read) keeps only what was read, so the offset never passes the text.
+    return { buffer: got < length ? buffer.subarray(0, got) : buffer, restart: false };
   } finally {
     closeSync(fd);
   }
@@ -379,7 +380,11 @@ const newToken = () => `${process.pid}-${randomUUID()}`;
 // only one rename succeeds, and the others get ENOENT. The moved file is never renamed back (that could overwrite a lock a third hook made).
 function stealIfStale(file) {
   try {
-    if (Date.now() - statSync(file).mtimeMs <= LOCK_STALE_MS) return;
+    const seen = statSync(file);
+    if (Date.now() - seen.mtimeMs <= LOCK_STALE_MS) return;
+    // Look again just before the rename: a lock another hook made in between is another file and is left alone.
+    const again = statSync(file);
+    if (again.ino !== seen.ino || again.mtimeMs !== seen.mtimeMs) return;
     const moved = `${file}.stale-${newToken()}`;
     renameSync(file, moved);
     rmSync(moved, { force: true });
@@ -501,11 +506,16 @@ export function withCosts(steps, id, root, now = Date.now()) {
   const tasks = readTasks(id, root);
   const rows = agentRows(agents, id, root, now);
   if ((!tasks.some((task) => costs[task.taskId]) && Object.keys(rows).length === 0) || !Array.isArray(steps)) return steps;
+  const taken = new Set(); // a task serves one label-matched step: a repeated subject goes to the next task (Slice 65)
   const taskFor = (step, top) => {
     const own = tasks.find((task) => step.id === taskRowId(task.taskId));
     if (own || !top || String(step.id || '').startsWith(TASK_ID_PREFIX)) return own && costs[own.taskId] ? own : undefined;
-    const at = matchTaskIndex(tasks, step.label); // the one matcher (Slice 60 Decision 5)
-    return at >= 0 && costs[tasks[at].taskId] ? tasks[at] : undefined;
+    // only a task this step can use is taken: an earlier pending step of the same label leaves it for a later done one
+    const free = tasks.filter((task) => !taken.has(task) && costs[task.taskId] && finishedRow(step, task));
+    const at = matchTaskIndex(free, step.label); // the one matcher (Slice 60 Decision 5)
+    if (at < 0) return undefined;
+    taken.add(free[at]);
+    return free[at];
   };
   const costFor = (step, top) => {
     const row = rows[step.id];

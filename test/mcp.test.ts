@@ -1,9 +1,10 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Item, ItemStatus } from "../src/domain/item";
+import type { Step } from "../src/domain/stepTypes";
 import { newItem, type ReportInput } from "../src/domain/upsert";
 import { D1ItemRepository } from "../src/infrastructure/d1Repository";
-import { fitItem, fitList, MAX_RESULT_CHARS } from "../src/mcp/tools";
+import { fitCostedItem, fitItem, fitList, MAX_RESULT_CHARS } from "../src/mcp/tools";
 import { callTool, countRows, fetchWithEnv, postMcp, READ_TOKEN, resetBoard, WRITE_TOKEN } from "./helpers";
 
 interface BoardItem {
@@ -431,6 +432,29 @@ describe("result size limit", () => {
     expect(replyLength(fit)).toBeLessThanOrEqual(MAX_RESULT_CHARS);
     expect(fit.data.events[0]!.n).toBe(0);
     expect(fit.data.events.length).toBeLessThan(300);
+  });
+
+  it("Slice 65 item 6: costs on steps go before events when they push a get_item reply over the limit", () => {
+    const cost = { models: Array.from({ length: 20 }, (_, n) => ({ model: `m${n}`, input: n })) };
+    const steps = Array.from({ length: 150 }, (_, n) => ({ id: `s${n}`, label: `step ${n}`, state: "done", cost, children: [] })) as unknown as Step[];
+    const events = Array.from({ length: 20 }, (_, n) => ({ n, note: "x".repeat(300) }));
+    const small = { key: "k", steps, events };
+    const fit = fitCostedItem(small) as { data: { events: unknown[]; steps: { cost?: unknown }[] }; note: string };
+    expect(replyLength(fit)).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(fit.data.events).toHaveLength(20);
+    expect(fit.data.steps.some((step) => step.cost !== undefined)).toBe(false);
+    expect(fit.note).toContain("step costs left off");
+    expect(fitCostedItem({ key: "k", steps: steps.slice(0, 2), events })).toEqual({ key: "k", steps: steps.slice(0, 2), events });
+  });
+
+  it("review finding 7: an item over the limit even without costs keeps its step costs and cuts events only", () => {
+    const steps = [{ id: "s0", label: "step", state: "done", cost: { models: [{ model: "m", input: 1 }] }, children: [] }] as unknown as Step[];
+    const events = Array.from({ length: 300 }, (_, n) => ({ n, note: "x".repeat(500) }));
+    const fit = fitCostedItem({ key: "k", steps, events }) as { data: { events: unknown[]; steps: { cost?: unknown }[] }; note: string };
+    expect(replyLength(fit)).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(fit.data.events.length).toBeLessThan(300);
+    expect(fit.data.steps[0]!.cost).toBeDefined();
+    expect(fit.note).not.toContain("step costs left off");
   });
 
   it("Slice 45 #1: a clipped oversize reply keeps every link url whole", () => {

@@ -23,7 +23,7 @@ const model = (name: string, input: number, read: number, write: number, output:
   output_tokens: output,
 });
 
-const COST: StepCostInput = { models: [model("model-mid", 10, 300, 50, 40)], peak_context: 350, compactions: 1 };
+const COST: StepCostInput = { models: [model("model-mid", 10, 300, 50, 40)], peak_context: 350, compactions: 1, seq: 1 };
 
 function doneStep(id: string, cost?: StepCostInput | null, extra: Partial<StepInput> = {}): StepInput {
   return { id, label: `Step ${id}`, state: StepState.Done, started_at: START, started_source: TimeSource.Observed, done_at: END, done_source: TimeSource.Observed, ...(cost === undefined ? {} : { cost }), ...extra };
@@ -93,7 +93,7 @@ describe("stepRunsOf", () => {
   });
 
   it("merges a model that is listed twice and cuts the list at the model limit", () => {
-    const twice: StepCostInput = { models: [model("m", 1, 1, 1, 1), model("m", 2, 2, 2, 2)], peak_context: 1, compactions: 0 };
+    const twice: StepCostInput = { models: [model("m", 1, 1, 1, 1), model("m", 2, 2, 2, 2)], peak_context: 1, compactions: 0, seq: 1 };
     const sent = [doneStep("a", twice)];
     expect(runsOf(sent)[0]?.models).toEqual([model("m", 3, 3, 3, 3)]);
   });
@@ -314,5 +314,34 @@ describe("thinning", () => {
     await callTool("report_progress", { ...BASE, steps: [doneStep("a", COST)] });
     await env.DB.batch([env.DB.prepare("DELETE FROM events WHERE item_key = ?1").bind(KEY), env.DB.prepare("DELETE FROM items WHERE key = ?1").bind(KEY)]);
     expect(await countRows("step_runs")).toBe(1);
+  });
+});
+
+describe("Slice 65 cost rules", () => {
+  it("drops a cost without seq and sets no cost_ref for it (item 4, item 5)", () => {
+    const noSeq: StepCostInput = { ...COST, seq: undefined };
+    expect(runsOf([doneStep("a", noSeq)])).toHaveLength(0);
+    const built = normalizeSteps([doneStep("a", noSeq)])!;
+    expect(built[0]!.cost_ref).toBeUndefined();
+  });
+
+  it("sets cost_ref only for a cost that is stored, keyed by its writer (item 5)", () => {
+    const stored = normalizeSteps([doneStep("a", { ...COST, writer: "w1" })])!;
+    expect(stored[0]!.cost_ref).toEqual({ writer: "w1", agent_id: "" });
+    const badWriter = normalizeSteps([doneStep("a", { ...COST, writer: 123 as unknown as string })])!;
+    expect(badWriter[0]!.cost_ref).toBeUndefined();
+    const noModels = normalizeSteps([doneStep("a", { ...COST, models: [] })])!;
+    expect(noModels[0]!.cost_ref).toBeUndefined();
+  });
+
+  it("sets no cost_ref for a done step built without times: no row is stored for it (review finding 4)", () => {
+    const timeless = normalizeSteps([{ id: "a", label: "Step a", state: StepState.Done, cost: COST }])!;
+    expect(timeless[0]!.cost_ref).toBeUndefined();
+    expect(normalizeSteps([doneStep("a", COST)])![0]!.cost_ref).toBeDefined();
+  });
+
+  it("drops a cost over the size bound", () => {
+    expect(runsOf([doneStep("a", { ...COST, writer: "w".repeat(100), models: Array.from({ length: 20 }, (_, n) => model("m".repeat(100) + n, 1, 1, 1, 1)) })]).length).toBe(1);
+    expect(runsOf([doneStep("a", { ...COST, extra: "x".repeat(20_000) } as StepCostInput)])).toHaveLength(0);
   });
 });

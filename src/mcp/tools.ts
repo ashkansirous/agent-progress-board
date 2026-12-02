@@ -8,6 +8,8 @@ import { processStats, queryRuns } from "../application/processRuns";
 import { reportCap, reportUsage } from "../application/usage";
 import { parseConfig } from "../config";
 import { badFieldSteps, MAX_PROCESS_KEY, MAX_STEP_COUNTS } from "../domain/steps";
+import { withoutStepCosts } from "../domain/stepRuns";
+import type { Step } from "../domain/stepTypes";
 import { DomainError } from "../domain/upsert";
 import { allows, Need, Scope } from "../domain/scope";
 import {
@@ -236,6 +238,20 @@ export function fitItem<T extends { key: string; events: unknown[] }>(item: T): 
   });
 }
 
+/**
+ * `fitItem` for an item whose steps carry derived costs (Slice 65): when the costs push the reply over the limit, the costs
+ * go only when that is what makes the whole item fit (no event is cut for them); an item that is over the limit even without
+ * costs keeps its costs and has its events cut as `fitItem` does, so costs never vanish for a gain of a few events.
+ */
+export function fitCostedItem<T extends { key: string; events: unknown[]; steps?: Step[] | null }>(item: T): unknown {
+  const fitted = fitItem(item);
+  if (!(fitted instanceof Truncated) || !item.steps) return fitted;
+  const bare = fitItem({ ...item, steps: withoutStepCosts(item.steps) });
+  return bare instanceof Truncated ? fitted : new Truncated(bare, COSTS_DROPPED_NOTE);
+}
+
+const COSTS_DROPPED_NOTE = "step costs left off: with them the reply was over the size limit";
+
 export interface ToolContext {
   scope: Scope;
   repo: ItemRepository & UsageRepository & ArchiveRepository & FixRepository;
@@ -432,7 +448,7 @@ function registerGetItem(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
     ToolName.GetItem,
     { description: "One item with its full event history. An archived item reads only with include_archived true.", inputSchema: getItemShape },
-    (args) => run(ctx, Need.Read, async () => fitItem(await itemWithCosts(ctx, args.key, args.include_archived === true))),
+    (args) => run(ctx, Need.Read, async () => fitCostedItem(await itemWithCosts(ctx, args.key, args.include_archived === true))),
   );
 }
 

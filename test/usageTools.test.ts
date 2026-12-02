@@ -366,7 +366,9 @@ describe("thinning old samples", () => {
     const ctx = createExecutionContext();
     await worker.scheduled(controller, { ...env, BOARD_CONFIG: config });
     await waitOnExecutionContext(ctx);
-    expect(await countRows("usage_samples")).toBeLessThan(300);
+    const kept = await countRows("usage_samples");
+    expect(kept).toBeLessThan(300); // some past the keep-time went
+    expect(kept).toBeGreaterThan(0); // and some inside it stayed, even if SAMPLE_MINUTES changes
   });
 });
 

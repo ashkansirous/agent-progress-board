@@ -60,7 +60,7 @@ const environment = z
 const stepCost = z
   .unknown()
   .optional()
-  .describe("The measured cost of a finished step, sent only by the plugin's hooks: {agent_id?, models: [{model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens}] (1 to 20), peak_context, compactions, writer?, seq}; seq (a whole number that grows with each report of the same row) is required, a cost without it is dropped; goes on a done step with times, the step's id or its label; stored as its own row, never in the steps list; one that does not fit (or is over 16000 characters as JSON) is dropped and the rest of the report is kept");
+  .describe("The measured cost of a finished step, sent only by the plugin's hooks: {agent_id?, models: [{model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens}] (1 to 20), peak_context, compactions, writer?, seq}; seq (a whole number that grows with each report of the same row) is required, a cost without it is dropped; goes on a done step with times, the step's id or its label; stored as its own row, never in the steps list; on an active step the same object is kept on the step as its running cost (tokens, peak context, compactions), replaced by each report and dropped when the step leaves active, and no row is stored; one that does not fit (or is over 16000 characters as JSON) is dropped and the rest of the report is kept");
 
 const MAX_LOOSE_FIELD_JSON = 2000;
 

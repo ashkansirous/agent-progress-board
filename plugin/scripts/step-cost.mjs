@@ -6,7 +6,8 @@
 // - A request goes to the innermost step open at its time for its agent id (the latest start); a subagent request with no
 //   open step of its own goes to the main thread's step open then. The request whose tool call opens a task (TaskUpdate
 //   in_progress) belongs to that task, whatever its clock says. What fits no step is the "outside any step" bucket.
-// - Only a finished task (a start and an end seen by the hooks) gets a cost. The result is written whole to `<id>.costs.json`
+// - Only a finished task (a start and an end seen by the hooks) gets a cost; a task started and not done gets a running cost
+//   (`running` in the file, Slice 62) from the same read, sent on its active step and never stored as a row. The result is written whole to `<id>.costs.json`
 //   (recomputed from the transcript state, so a lost write is repaired by the next one); `withCosts` puts it on the steps:
 //   on a mirrored task row, on a reported step the task matches by label (with the task's observed times, so the board shows
 //   it), and on a finished agent's row (the agent's whole transcript, timed by its observed start and stop).
@@ -27,6 +28,7 @@ export { COST_SUFFIX };
 const STATE_INFIX = COST_STATE_INFIX;
 const OBSERVED = 'observed';
 const DONE = 'done';
+const ACTIVE = 'active';
 const READ_MAX_BYTES = 16 * 1024 * 1024; // one call reads at most this much new transcript; the rest comes on the next call
 const REQUESTS_MAX = 20000; // requests kept unsettled per transcript; the oldest are settled beyond it, never dropped
 const HOLD_MS = 2 * 60 * 1000; // a request newer than the transcript's latest line by less than this may still be streamed to: it stays in the window
@@ -320,7 +322,18 @@ export function computeCosts(states, tasks, writer = '') {
   }
   const agents = {};
   for (const [agentId, bucket] of Object.entries(agentBuckets)) if (bucket.requests > 0) agents[agentId] = costOf(agentId, bucket, writer);
-  return { costs, agents, outside };
+  return { costs, agents, running: runningCostsOf(tasks, buckets, writer), outside };
+}
+
+// What each running task (started, not done) has used so far (Slice 62), from the same buckets and the same read as a finished cost: no extra
+// transcript read. It is sent on the task's active step and never stored as a row by the board.
+function runningCostsOf(tasks, buckets, writer) {
+  const running = {};
+  for (const task of tasks) {
+    const bucket = buckets[task.taskId];
+    if (bucket && bucket.requests > 0 && task.startedAt && !task.doneAt) running[task.taskId] = costOf(task.agentId, bucket, writer);
+  }
+  return running;
 }
 
 // The board's `cost` object, minus `seq` (`storeCosts` adds it). `writer` is the session id: it keys the stored row, so one session
@@ -335,10 +348,11 @@ function costsFile(id, root) {
   return safe ? join(root, `${safe}${COST_SUFFIX}`) : '';
 }
 
-// `{ costs, agents }` last computed for the session (`{ taskId: cost }` and `{ agentId: cost }`); empty maps when none.
+// `{ costs, agents, running }` last computed for the session (`{ taskId: cost }`, `{ agentId: cost }` and the running tasks' `{ taskId: cost }`); empty maps when none.
 function readStored(id, root) {
   const value = readJsonFile(costsFile(id, root));
-  return { costs: value && isObject(value.costs) ? value.costs : {}, agents: value && isObject(value.agents) ? value.agents : {} };
+  const map = (name) => (value && isObject(value[name]) ? value[name] : {});
+  return { costs: map('costs'), agents: map('agents'), running: map('running') };
 }
 
 // `{ taskId: cost }` last computed for the session; {} when none.
@@ -466,7 +480,7 @@ function storeCosts(input, id, root, tasks, now) {
   syncNamed(input, id, root, tasks);
   const stored = readStored(id, root);
   const fresh = computeCosts(readStates(id, root), tasks, writerOf(id));
-  const next = { costs: sequenced(fresh.costs, stored.costs, now), agents: sequenced(fresh.agents, stored.agents, now) };
+  const next = { costs: sequenced(fresh.costs, stored.costs, now), agents: sequenced(fresh.agents, stored.agents, now), running: sequenced(fresh.running, stored.running, now) };
   if (JSON.stringify(next) === JSON.stringify(stored)) return false;
   writeJson(costsFile(id, root), next);
   return true;
@@ -502,11 +516,22 @@ function agentRows(agents, id, root, now) {
 // (a label-only step has none, and the board shows no cost for guessed times); a finished agent's row (the agent's whole
 // transcript, with its observed start and stop). Never a row that is not done.
 export function withCosts(steps, id, root, now = Date.now()) {
-  const { costs, agents } = readStored(id, root);
+  const { costs, agents, running } = readStored(id, root);
   const tasks = readTasks(id, root);
   const rows = agentRows(agents, id, root, now);
-  if ((!tasks.some((task) => costs[task.taskId]) && Object.keys(rows).length === 0) || !Array.isArray(steps)) return steps;
-  const taken = new Set(); // a task serves one label-matched step: a repeated subject goes to the next task (Slice 65)
+  const hasRunning = tasks.some((task) => running[task.taskId] && !task.doneAt);
+  if ((!tasks.some((task) => costs[task.taskId]) && Object.keys(rows).length === 0 && !hasRunning) || !Array.isArray(steps)) return steps;
+  const taken = new Set(); // a task serves one label-matched step, running or finished: a repeated subject goes to the next task (Slice 65)
+  // An active step's cost so far (Slice 62): its mirrored row's task, else the open task its label matches; no times are added.
+  const runningFor = (step, top) => {
+    if (step.state !== ACTIVE) return null;
+    const own = tasks.find((task) => step.id === taskRowId(task.taskId));
+    const pool = tasks.filter((task) => !taken.has(task) && running[task.taskId] && task.startedAt && !task.doneAt);
+    const task = own || (top && !String(step.id || '').startsWith(TASK_ID_PREFIX) ? pool[matchTaskIndex(pool, step.label)] : undefined);
+    if (!task || !running[task.taskId] || task.doneAt) return null;
+    taken.add(task);
+    return { cost: running[task.taskId] };
+  };
   const taskFor = (step, top) => {
     const own = tasks.find((task) => step.id === taskRowId(task.taskId));
     if (own || !top || String(step.id || '').startsWith(TASK_ID_PREFIX)) return own && costs[own.taskId] ? own : undefined;
@@ -518,6 +543,8 @@ export function withCosts(steps, id, root, now = Date.now()) {
     return free[at];
   };
   const costFor = (step, top) => {
+    const live = runningFor(step, top);
+    if (live) return live;
     const row = rows[step.id];
     if (row && step.state === DONE) return { cost: agents[row.agentId], ...observedTimes(row.startedAt, row.doneAt) };
     const task = taskFor(step, top);

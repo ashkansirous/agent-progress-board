@@ -42,20 +42,35 @@ function shownCostOf(step: Step): StepCost | null {
   return step.cost && isShownCost(step.cost) ? step.cost : null;
 }
 
+/** A step's compaction count, one source for every breach: an active step with a running cost on a live card uses it, else the shown cost row, else the hook's count. */
+function compactionsOf(step: Step, live: boolean): number {
+  if (step.state === StepState.Active && live && step.running_cost) return step.running_cost.compactions;
+  return shownCostOf(step)?.compactions ?? step.compactions ?? 0;
+}
+
 /** A step's time breach: it has a minutes budget and ran longer than it (`used` is rounded up to whole minutes); a finished step keeps it. */
 function timeBreach(step: Step, minutes: number | undefined, now: Date, live: boolean): Breach | null {
   if (minutes === undefined) return null;
   const ranMs = ranMsOf(step, now, live);
   if (ranMs === null || !(ranMs > minutes * MS_PER_MINUTE)) return null;
-  const compacted = (shownCostOf(step)?.compactions ?? step.compactions ?? 0) > 0;
+  const compacted = compactionsOf(step, live) > 0;
   return { kind: BreachKind.Time, used: Math.ceil(ranMs / MS_PER_MINUTE), budget: minutes, compacted };
 }
 
-/** A step with a cost row: over its peak-context budget (the process's, else the default), else over its tokens budget. */
-function costBreach(step: Step, budget: ProcessBudget, budgets: BudgetsConfig): Breach | null {
-  const cost = shownCostOf(step);
+/**
+ * The figures a step's cost budgets read (Slice 62): a running step's own running cost, only on a live card (a crashed or stale card's
+ * active step is not still using context); any other step its shown cost row.
+ */
+function costFiguresOf(step: Step, live: boolean): Pick<StepCost, "total_tokens" | "peak_context" | "compactions"> | null {
+  if (step.state === StepState.Active) return live ? (step.running_cost ?? null) : null;
+  return shownCostOf(step);
+}
+
+/** A step with cost figures: over its peak-context budget (the process's, else the default), else over its tokens budget. */
+function costBreach(step: Step, budget: ProcessBudget, budgets: BudgetsConfig, live: boolean): Breach | null {
+  const cost = costFiguresOf(step, live);
   if (!cost) return null;
-  const compacted = cost.compactions > 0;
+  const compacted = compactionsOf(step, live) > 0;
   const contextBudget = budget.peakContext ?? budgets.defaultPeakContext;
   if (cost.peak_context > contextBudget) return { kind: BreachKind.Context, used: cost.peak_context, budget: contextBudget, compacted };
   if (budget.tokens !== undefined && cost.total_tokens > budget.tokens) {
@@ -66,15 +81,15 @@ function costBreach(step: Step, budget: ProcessBudget, budgets: BudgetsConfig): 
 
 /**
  * Whether one step is over its budget now (Slice 56), worked out at read from the step and the read time; never stored.
- * A running step is checked for time only on a live card (its cost is recorded when it finishes); a finished step keeps its
+ * A running step is checked on a live card for time and, from its running cost (Slice 62), peak context and tokens; a finished step keeps its
  * time breach (shown cost row's duration, else done_at minus started_at when neither time is stamped); a board-stamped
  * start is never timed, running or finished; a step with a shown
- * cost row is checked for peak context and tokens. One line per step: peak context, then tokens, then time (a running step
- * has only time). null when it is within its budgets.
+ * cost row is checked for peak context and tokens. One line per step: peak context, then tokens, then time. null when it is
+ * within its budgets.
  */
 export function breachOf(step: Step, budgets: BudgetsConfig, now: Date, live = true): Breach | null {
   const budget = budgetOf(step, budgets);
-  return costBreach(step, budget, budgets) ?? timeBreach(step, budget.minutes, now, live);
+  return costBreach(step, budget, budgets, live) ?? timeBreach(step, budget.minutes, now, live);
 }
 
 /** The steps with each one's breach set (a copy; the stored tree is not touched); a step within its budgets keeps no `breach` key. */

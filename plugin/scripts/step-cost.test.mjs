@@ -475,3 +475,64 @@ describe('one writer, and files that do not pile up', () => {
     board.server.close();
   });
 });
+
+describe('a running step\'s cost (Slice 62)', () => {
+  const OPEN = [{ ...TASKS[1], doneAt: 0 }]; // t2 started, not done
+
+  test('a started, unfinished task gets a running cost from the same buckets; a finished one stays in costs', () => {
+    const { costs, running } = computeCosts([stateOf(MAIN), stateOf(SUB, 'ag1')], [TASKS[0], ...OPEN]);
+    assert.deepEqual(Object.keys(costs), ['t1']);
+    assert.deepEqual(Object.keys(running), ['t2']);
+    assert.equal(running.t2.peak_context, 5003);
+    assert.equal(running.t2.compactions, 1);
+  });
+
+  test('a task not started, or with no request, has none', () => {
+    assert.deepEqual(computeCosts([stateOf(MAIN)], [{ ...TASKS[1], startedAt: 0, doneAt: 0 }]).running, {});
+    assert.deepEqual(computeCosts([stateOf('')], OPEN).running, {});
+  });
+
+  test('withCosts puts it on the active step its label matches or its active mirrored row, with no times, and never on a done or pending step', async () => {
+    const { board, root, env, transcript, input } = await session();
+    writeFileSync(transcript, MAIN);
+    writeTask('sess-1', OPEN[0], root);
+    refreshCosts(input(), env, NOW);
+    const stored = JSON.parse(readFileSync(join(root, 'sess-1.costs.json'), 'utf8'));
+    assert.deepEqual(Object.keys(stored.running), ['t2']);
+    assert.equal(Number.isInteger(stored.running.t2.seq), true);
+    const [byLabel, pending, done] = withCosts([
+      { label: 'Check links', state: 'active' },
+      { label: 'Check links', state: 'pending' },
+      { label: 'Check links', state: 'done' },
+    ], 'sess-1', root);
+    assert.equal(byLabel.cost.peak_context, 5003);
+    assert.equal('started_at' in byLabel, false, 'no observed times are added to a running step');
+    assert.equal(pending.cost, undefined);
+    assert.equal(done.cost, undefined);
+    const [row] = withCosts([{ id: taskRowId('t2'), label: 'Check links', state: 'active', children: [] }], 'sess-1', root);
+    assert.equal(row.cost.compactions, 1);
+    board.server.close();
+  });
+
+  test('two same-label active steps with one open task: only the first gets the running cost (finding 6)', async () => {
+    const { board, root, env, transcript, input } = await session();
+    writeFileSync(transcript, MAIN);
+    writeTask('sess-1', OPEN[0], root);
+    refreshCosts(input(), env, NOW);
+    const [first, second] = withCosts([{ label: 'Check links', state: 'active' }, { label: 'Check links', state: 'active' }], 'sess-1', root);
+    assert.equal(first.cost.peak_context, 5003);
+    assert.equal(second.cost, undefined);
+    board.server.close();
+  });
+
+  test('the hook list sent after a Stop carries the running cost on the active step', async () => {
+    const { board, root, env, transcript, input } = await session();
+    writeFileSync(transcript, MAIN);
+    writeTask('sess-1', OPEN[0], root);
+    await run(input({ hook_event_name: 'Stop' }), env, {}, at(25));
+    board.server.close();
+    const calls = callsOf(board).filter((call) => call.tool === 'report_progress');
+    const row = calls[calls.length - 1].args.steps.find((step) => step.id === taskRowId('t2'));
+    assert.equal(row.cost.peak_context, 5003);
+  });
+});

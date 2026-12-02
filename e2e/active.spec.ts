@@ -277,6 +277,21 @@ test.describe("active work page", () => {
     await expect(card(page, "Part C · Notification channel").locator(".step-breach")).toHaveCount(0);
   });
 
+  test("a running step over its context budget shows the breach on the step and the card, in the needs-you orange (Slice 62)", async ({ page }) => {
+    const bloated: Step = {
+      id: "r", label: "Read the whole repo", state: StepState.Active, note: null, started_at: new Date(Date.parse(SERVER_TIME) - 2 * 60_000).toISOString(), done_at: null,
+      started_source: TimeSource.Reported, done_source: null, waits_on: null, link: null, children: [],
+      running_cost: { total_tokens: 900_000, peak_context: 210_000, compactions: 0 },
+      breach: { kind: BreachKind.Context, used: 210_000, budget: 150_000, compacted: false },
+    };
+    const tasks = activeTasks().map((task) => (task.key === PART_B ? { ...task, steps: [bloated] } : task));
+    await openActive(page, activeBoard(tasks));
+    const part = card(page, "Part B · Search box");
+    await expect(part.locator(".step-breach")).toHaveText("over budget: 210 k context of 150 k · no compaction");
+    await expect(part.locator(".card-breach")).toHaveText("over budget: 210 k context of 150 k · no compaction");
+    expect(await css(part.locator(".step-breach"), "color")).toBe(rgbOf(palette().needFg));
+  });
+
   test("a task with no active step reads Starting", async ({ page }) => {
     const starting = activeTasks().map((task) =>
       task.key === PART_B ? { ...task, progress: { done: 0, total: 5, percent: 0, running: 0, blocked: 0, open_checks: 0, current: null } } : task,

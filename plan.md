@@ -23,6 +23,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
 | 73 | Slice 59 check-pass follow-ups | planned | | | [73](docs/plan/slices/73-slice-59-check-pass-follow-ups.md) |
+| 74 | Consumption threads say what they were: task, role and helpers | planned | | | [74](docs/plan/slices/74-threads-say-what-they-were.md) |
 
 Notes:
 

@@ -1,5 +1,9 @@
 ### Slice 68 — Consumption page: what each thread used, by range
 
+*In progress (wave 2026-12-02), draft PR.*
+
+**Migrations:** none.
+
 *Planned 2026-11-29 from the owner's Consumption request and the new canvas (docs/design/README.md, "The owner's
 request for the Consumption page"). First of Slices 68 to 72; answers to the open questions approved 2026-11-29.*
 
@@ -11,7 +15,13 @@ request for the Consumption page"). First of Slices 68 to 72; answers to the ope
 `src/domain/usage.ts` (`BucketUnit`, `bucketsBetween`: a 6-hour unit), `src/application/consumption.ts`,
 `src/api/router.ts` (`GET /api/consumption` behind the Access check), `src/api/consumptionDto.ts`, `src/config.ts`
 (`readSeries`, palette keys), `config/board.example.json`, `test/threads.test.ts`, `test/consumption.test.ts`,
-`e2e/consumption.spec.ts`, `e2e/consumptionFixture.ts`.
+`e2e/consumption.spec.ts`, `e2e/consumptionFixture.ts`, `web/src/App.tsx` (render the new route).
+
+**Secret order (coordinator, wave 2026-12-02):** the merge reaches the Worker only through the night's batched release, so
+the live `BOARD_CONFIG` must work with both the old and the new code. Before writing the secret, the builder confirms from
+`src/config.ts` that the deployed code ignores palette keys it does not know and that the new code tolerates the old
+secret (a missing new key must not break config parsing for the rest of the page); if either is not so, make the new
+keys optional at read and write that here. The secret is written from the secrets store only after both hold.
 
 ## Why
 

@@ -1,6 +1,6 @@
 ### Slice 60 — Process-key review follow-ups (from Slice 55)
 
-*Built 2026-12-02 in the cloud (run cse_012UYzYSew4Sqw3CeYJxWW22), fixed locally, PR #247, not merged. Not yet verified in a real session.*
+*Built 2026-12-02 in the cloud (run cse_012UYzYSew4Sqw3CeYJxWW22), fixed locally, merged as PR #247 (43da843). Not yet verified in a real session.*
 
 *Planned 2026-11-26 by plan-cleanup, moved out of Slice 55.*
 
@@ -63,7 +63,7 @@ Four review findings of PR #209 were left out of Slice 55 as not its own work.
   - #4 (repeat of check-medium #4): a case-only or space-only rename is dropped, so the mirrored row keeps the old spelling; store the new text without a former name, or document and test.
   - #5 (repeat of high #6, check-medium #6): a partial index `WHERE archived_at IS NULL AND steps IS NOT NULL`, with the same predicate in the query; check the `BOARD_WHERE` and cron plans.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - Every step-label-to-task tie in the plugin hooks goes through `matchTaskIndex` (`plugin/scripts/hooks/background-agents.mjs`) and every task subject change through `withName` (`task-steps.mjs`); never a second compare (Slice 60: docs/plan/slices/60-process-key-follow-ups.md).
 

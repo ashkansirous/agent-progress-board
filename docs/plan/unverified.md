@@ -3,6 +3,21 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 69: A shipped fix shows on the chart with its measured impact ([slice](slices/69-fix-marker-and-impact.md))
+
+- [session] After the first real `Fix for:` merge, the board's `fixes` row holds GitHub's `mergedAt` (read back).
+- [chrome] The Consumption page shows the fix marker and the impact tile on the live board after the release.
+- [owner] The owner's shipping step calls `report-fix.mjs` after a merge (planned in the owner's config repo).
+
+### Slice 70: The optimiser estimates tokens saved per week and sends structured suggestions ([slice](slices/70-optimiser-savings-in-tokens.md))
+
+- [owner] The owner's optimiser config gets `bigModel.cheaperModel` set to the smaller model's exact name; until then big-model points show a dash.
+- [session] The next weekly dry-run report card holds a `suggestions-json` block (read back with `get_item`) after the plugin update.
+
+### Slice 60: Process-key review follow-ups (from Slice 55) ([slice](slices/60-process-key-follow-ups.md))
+
+- [session] A real TaskUpdate rename in a Claude Code session renames the card's step with no duplicate row, after the plugin update.
+
 ### Slice 68: Consumption page: what each thread used, by range ([slice](slices/68-consumption-by-thread.md))
 
 - [chrome] The Consumption page on the live board after the batched release: tab order, the three ranges, both measures, the tooltip, and `/api/consumption?range=window` listing the real threads by name.

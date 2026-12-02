@@ -1,6 +1,6 @@
 ### Slice 70 — The optimiser estimates tokens saved per week and sends structured suggestions
 
-*Built 2026-12-02 as PR #248, not merged; not yet verified live (see Not yet verified).*
+*Built 2026-12-02, merged as PR #248 (210f503); not yet verified live (see Not yet verified).*
 
 *Planned 2026-11-29 (Consumption request, goal 2 and its two gaps). Independent of Slice 68; Slice 72 needs it.*
 
@@ -89,7 +89,7 @@ Detectors give tokens and seconds per week, a spread and how sure; the suggestio
 - From `reviews/pr-248-check-2-medium.md` finding 1 (rule break, documentation only, low): `SUGGESTION_CARDS` in `src/infrastructure/d1Repository.ts` is a named exception to the archive filter; the rule is lifted to `CLAUDE.md` in the index pass (block below), and `test/suggestions.test.ts` should keep a test pinning an archived finding dropping its report suggestion.
 - From `reviews/pr-248-check-2-medium.md` finding 2 (low): fan-out's headline saving is redone runs x the median seconds of all rows, but its spread units are the actual seconds of the later runs, so the seconds spread mean can differ from `seconds_per_week` and the range may not surround the headline (`plugin/scripts/optimiser/detectors.mjs`, near lines 128 and 131). Fix: build the units from the same typical value, or note that the spread is of the actual later runs. Not fixed in this slice.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - Suggestions are chosen only by `suggestionsOf` in `src/domain/suggestions.ts` (per project: open finding cards with a block, else the newest report under `REPORT_MAX_AGE_DAYS`); points only by `pointsOfSuggestion`. The open finding statuses are one constant, `OPEN_FINDING_STATUSES`, shared with `SUGGESTION_CARDS`. `SUGGESTION_CARDS` reads archived finding cards on purpose (key and status only, never text) so their suggestions are dropped: the one named exception to the archive filter. The plugin's report key part and fence name are twins of the board's, held equal by `test/suggestions.test.ts` (Slice 70: docs/plan/slices/70-optimiser-savings-in-tokens.md).
 

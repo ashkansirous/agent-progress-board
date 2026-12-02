@@ -76,3 +76,4 @@ Rows moved out of `plan.md`'s status table once built.
 | 62 | A running step reports its cost, so tokens and context breaches show live | built (merged 2026-12-02; live check open) | #256 | | [62](../slices/62-running-step-cost.md) |
 | 72 | The optimiser's suggestions on the Consumption page, with their effect on the week | built (merged 2026-12-02; live checks open) | #255 | | [72](../slices/72-suggestions-in-the-page.md) |
 | 73 | Slice 59 check-pass follow-ups | built (merged 2026-12-02; live check open) | #259 | | [73](../slices/73-slice-59-check-pass-follow-ups.md) |
+| 74 | Consumption threads say what they were: task, role and helpers | built (merged 2026-12-02, release pending batch; live checks open) | #263 | | [74](../slices/74-threads-say-what-they-were.md) |

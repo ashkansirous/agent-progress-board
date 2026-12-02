@@ -1,6 +1,6 @@
 ### Slice 74 — Consumption threads say what they were: task, role and helpers
 
-*Built 2026-12-02, not merged, not yet verified on the live board (see Not yet verified).*
+*Built and merged 2026-12-02 (PR #263, 12c0d17); release pending batch; not yet verified on the live board (see Not yet verified).*
 
 **Migrations:** `0015` (one nullable column, see Decision 2).
 
@@ -102,7 +102,7 @@ Grounding (2026-12-02, origin/main 9580c3f):
 - Skipped #3 (`reviews/pr-263-check4.md`): "A legacy 'main' kind now folds to 'chat' where role used to be null." - a legacy main session had no role hint, and Decision 3 names such a session's role "chat".
 - Skipped #4 (`reviews/pr-263-check4.md`): "a leading word over 1024 chars makes the label empty and it falls back to `state.prompt`; untested." - one 1024-character word is no readable label, so the fallback is the wanted result and the mask stays strict.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - A thread's shown name is only `threadNameOf` in `src/domain/threads.ts`; never show the raw key (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
 - `maskSecrets` is the one mask for labels, session titles and helper descriptions; never send one unmasked (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).

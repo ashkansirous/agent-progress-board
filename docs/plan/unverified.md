@@ -3,6 +3,11 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 74: Consumption threads say what they were: task, role and helpers ([slice](slices/74-threads-say-what-they-were.md))
+
+- [chrome] After the release, `/api/consumption?range=window` lists no thread named `<project>/session-...`, and each thread has a role (check run by the live-checks run).
+- [session] A session started with `AGENT_BOARD_ROLE` shows that role on the page.
+
 ### Slice 73: Slice 59 check-pass follow-ups ([slice](slices/73-slice-59-check-pass-follow-ups.md))
 
 - [owner] **You:** Check chat threads on the Consumption page | Open `<board address>` after the batched release; on the Consumption tab confirm thread names are the session cards' titles, the remainder thread's points spread over the windows, and the newest bucket shows no spike.

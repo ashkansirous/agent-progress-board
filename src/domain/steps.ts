@@ -1,8 +1,8 @@
 import { ItemStatus } from "./item";
 import { DomainError } from "./errors";
 import { type ExpiryRow, isHeartbeatExpired } from "./stale";
-import { costRefOf, isStorableCost, validCostRef } from "./stepRuns";
-import { type CostRef, leavesOf, ownerBlockedSteps, type Step, type StepInput, type StepProgress, StepState, TimeSource, WaitsOn } from "./stepTypes";
+import { costRefOf, isStorableCost, runningCostOf, validCostRef, validRunningCost } from "./stepRuns";
+import { type CostRef, leavesOf, ownerBlockedSteps, type RunningCost, type Step, type StepInput, type StepProgress, StepState, TimeSource, WaitsOn } from "./stepTypes";
 
 /** Steps in the whole tree, parents and leaves together (Slice 39). */
 export const MAX_STEPS = 200;
@@ -254,7 +254,20 @@ function buildStep(input: StepInput, ctx: BuildContext): Step {
   const costRef = costRefOfStep(input, ctx.kept(id), stamp);
   const process = keptProcess(input.process, ctx.kept(id)?.process);
   const counts = keptCounts(input.counts, ctx.kept(id)?.counts);
-  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...stamp, waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), children };
+  const runningCost = keptRunningCost(input, ctx.kept(id));
+  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...stamp, waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), ...(runningCost ? { running_cost: runningCost } : {}), children };
+}
+
+/**
+ * The running cost after a report (Slice 62 Decision 3): only an active step has one. A valid `cost` sent with it replaces the stored one (each
+ * heartbeat is the newest); with none sent (or an invalid one) the stored one stays (also when the stored text is read back, where it arrives as `input.running_cost`); a step that is not active drops it (the finished run owns the cost).
+ */
+function keptRunningCost(input: StepInput, stored: Step | undefined): RunningCost | null {
+  if (input.state !== StepState.Active) return null;
+  const own = runningCostOf(input.cost) ?? validRunningCost(input.running_cost);
+  const before = stored?.state === StepState.Active ? validRunningCost(stored.running_cost) : null;
+  // an older report (a retry) never overwrites a newer cost: a lower `seq` loses
+  return own && !(before && own.seq !== undefined && before.seq !== undefined && own.seq < before.seq) ? own : before;
 }
 
 /**

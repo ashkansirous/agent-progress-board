@@ -1,4 +1,4 @@
-import { type CostRef, type ModelTokens, type Step, type StepCost, type StepCostInput, StepState, TimeSource } from "./stepTypes";
+import { type CostRef, type ModelTokens, type RunningCost, type Step, type StepCost, type StepCostInput, StepState, TimeSource } from "./stepTypes";
 
 /** How long a finished step's measured row is kept before the cron deletes it (owner, 2026-11-21; Slice 54). */
 export const STEP_RUN_KEEP_DAYS = 180;
@@ -140,6 +140,22 @@ function validCost(sent: unknown): (StepCostInput & { models: ModelTokens[]; seq
 /** Whether the report's cost will be stored as a row, so a step's `cost_ref` is set only for a row that exists (Slice 65). */
 export function isStorableCost(sent: unknown): boolean {
   return validCost(sent) !== null;
+}
+
+/** A running step's cost from a sent `cost` (the same object a finished step sends, with the same checks), summed to what the budgets read; null when it is not valid. */
+export function runningCostOf(sent: unknown): RunningCost | null {
+  const cost = validCost(sent);
+  if (!cost) return null;
+  const total = cost.models.reduce((sum, model) => sum + model.input_tokens + model.cache_read_tokens + model.cache_write_tokens + model.output_tokens, 0);
+  return Number.isSafeInteger(total) ? { total_tokens: total, peak_context: cost.peak_context, compactions: cost.compactions, seq: cost.seq } : null;
+}
+
+/** A stored running cost when it has the right shape, else null (a hand-edited row reads as none). */
+export function validRunningCost(value: unknown): RunningCost | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { total_tokens, peak_context, compactions, seq } = value as Record<string, unknown>;
+  if (!isCount(total_tokens) || !isCount(peak_context) || !isCount(compactions)) return null;
+  return isCount(seq) ? { total_tokens, peak_context, compactions, seq } : { total_tokens, peak_context, compactions };
 }
 
 function runOf(itemKey: string, sent: unknown, step: Step | undefined, now: string): StepRun | null {

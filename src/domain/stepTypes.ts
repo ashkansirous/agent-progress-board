@@ -96,6 +96,14 @@ export interface Breach {
   compacted: boolean;
 }
 
+/** What a running step has used so far (Slice 62 Decision 3): kept on the step itself, never a `step_runs` row; dropped when the step leaves active. `seq` is the sent cost's counter, so an older report never overwrites a newer one. */
+export interface RunningCost {
+  total_tokens: number;
+  peak_context: number;
+  compactions: number;
+  seq?: number;
+}
+
 /**
  * One step of a task as stored: free text, shown as sent. Steps form a tree (Slice 39): a step with
  * children is a parent, one with none is a leaf. `started_at` and `done_at` are the reporter's when it sent
@@ -129,6 +137,8 @@ export interface Step {
   process?: string;
   /** Named whole numbers the step reports (for example findings, fixed; Slice 55); absent when none. Stored in the steps text. */
   counts?: Record<string, number>;
+  /** The running step's measured cost so far (Slice 62); present only while the step is active. Stored in the steps text. */
+  running_cost?: RunningCost;
   /** The step's measured cost, attached at read from `step_runs` (Slice 54); never part of the stored steps text. */
   cost?: StepCost | null;
   /** Set at read when the step is over its budget (Slice 56); never part of the stored steps text. */
@@ -164,6 +174,8 @@ export interface StepInput {
   counts?: unknown;
   /** Carried from a stored step by the server's own merges; a client's value is dropped by the schema. */
   cost_ref?: CostRef;
+  /** Carried from a stored step when the stored text is read back; a client's value is dropped by the schema. */
+  running_cost?: unknown;
   children?: StepInput[];
 }
 

@@ -7,8 +7,17 @@ the skipped review findings of Slices 53 and 54 were listed only in those built 
 
 *Plan cleanup check 2026-11-26: keep open. Items 1-6 and 8 are not built on origin/main (no Slice 65 commit; `keepMirroredRows` is still skipped for non-hook creation at `src/domain/upsert.ts:69-74`; the cost bound still reuses the `MAX_STEPS` text at `src/domain/steps.ts:139`). Item 7's stat-failure part is already built: `agentTime` in `plugin/scripts/hooks/background-agents.mjs` returns null (agent kept) on a failed stat, test 'Slice 49 2' covers it; the rest of item 7 is the Slice 49 nit lists, checked at build time. No outside waits.*
 
+*In progress (wave 2026-12-02), draft PR.*
+
 **Touches:** `src/domain/steps.ts`, `src/domain/upsert.ts`, `src/domain/stepRuns.ts`, `src/application/board.ts`,
-`src/infrastructure/d1Repository.ts`, `src/mcp/schemas.ts`, `plugin/scripts/step-cost.mjs`, their tests
+`src/infrastructure/d1Repository.ts`, `src/mcp/schemas.ts`, `src/mcp/tools.ts`, `src/application/processRuns.ts`,
+`plugin/scripts/step-cost.mjs`, `plugin/scripts/hooks/background-agents.mjs`, `plugin/scripts/hooks/task-steps.mjs`,
+`plugin/scripts/report-progress.mjs`, `e2e/` (item 7's `waitForQuietScrolls`, item 8's `active.spec`), their tests (`test/`,
+`plugin/scripts/**/*.test.mjs`)
+
+**Decision (wave coordinator, 2026-12-02):** item 4 refuses a cost without `seq` (no stamping: a stamped seq could
+overtake a later real one). Item 8 fixes only a cause it can name in the code (shared state or a wall-clock wait); a
+test it cannot make fail is left with a line in this file, not guessed at.
 
 Needs Slices 53 and 54 (merged). Each item names its findings file under `<repo>-worktrees/reviews/`; the full text of
 each skip is in the Slice 53 and 54 files (*From review*).

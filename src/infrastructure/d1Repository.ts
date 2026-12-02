@@ -816,8 +816,9 @@ interface StepListDbRow {
   steps: string | null;
 }
 
-/** ?1 the earliest update, ?2 one project or NULL, ?3 the most items. A new read of items keeps `archived_at IS NULL` (Slice 50). */
-const STEP_LISTS_SINCE = `SELECT key, project, agent, updated_at, steps FROM items
+/** ?1 the earliest update, ?2 one project or NULL, ?3 the most items. A new read of items keeps `archived_at IS NULL` (Slice 50).
+ * Served by idx_items_updated_at (migrations/0013_items_updated_at.sql); `test/stepLists.test.ts` asserts the plan. */
+export const STEP_LISTS_SINCE = `SELECT key, project, agent, updated_at, steps FROM items
   WHERE archived_at IS NULL AND steps IS NOT NULL AND updated_at >= ?1 AND (?2 IS NULL OR project = ?2)
   ORDER BY updated_at DESC LIMIT ?3`;
 

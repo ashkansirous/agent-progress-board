@@ -253,6 +253,7 @@ function taskOf(value) {
     agentId: typeof value.agentId === 'string' ? value.agentId : '',
     cardKey: typeof value.cardKey === 'string' ? value.cardKey : '', // the card open when the task was made ('' = none)
     process: typeof value.process === 'string' ? value.process : '', // the `[key]` prefix of the subject (Slice 55), '' = none
+    formerSubjects: Array.isArray(value.formerSubjects) ? value.formerSubjects.filter((old) => typeof old === 'string').slice(-5) : [], // names before a rename (Slice 60): a reported step with an old label still matches
     createdAt: time(value.createdAt),
     startedAt: time(value.startedAt),
     doneAt: time(value.doneAt),

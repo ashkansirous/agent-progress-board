@@ -109,6 +109,8 @@ export function demoConsumption(range: UsageRange = UsageRange.Window): Consumpt
     totals: { tokens: totalTokens, points: sum(threads.map((thread) => thread.points ?? 0)) },
     threads,
     measures: { [Measure.Points]: toDto(pointSeries), [Measure.Tokens]: toDto(tokenSeries) },
+    fixes: [],
+    impact: null,
     time_zone: "UTC",
     utc_offset_minutes: 0,
     palette: threadSeries(configFromRecord(exampleConfig).usage.series),

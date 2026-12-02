@@ -2,7 +2,7 @@ import { type ConsumptionPageResponse, type ConsumptionSeriesDto, Measure } from
 import { BucketUnit, type Bucket, xOfMoment } from "../../src/domain/usage";
 import type { StringKey, Translate } from "./strings";
 import { UNKNOWN_TIME } from "./time";
-import { clockAt, dayText, shifted } from "./usageFormat";
+import { clockAt, dayText, shifted, weekdayClock } from "./usageFormat";
 import { seriesColor, useUsageView, type UsageView } from "./usageView";
 
 const MILLION = 1_000_000;
@@ -43,6 +43,19 @@ interface Frame {
   right: number;
   top: number;
   bottom: number;
+}
+
+const FIX_LABEL_ROWS = 3;
+const FIX_LABEL_FIRST_ROW = 12;
+const FIX_LABEL_ROW_HEIGHT = 14;
+const FIX_LABEL_GAP = 6;
+/** About one 12 px character; the label's width is only estimated to decide on which side of the line it fits. */
+const FIX_LABEL_CHAR_WIDTH = 6.5;
+const FIX_NAME_MAX = 28;
+
+/** A long process key or title is cut for the chart label; the tooltip lists every name in full. */
+function fixLabelName(name: string): string {
+  return name.length > FIX_NAME_MAX ? `${name.slice(0, FIX_NAME_MAX - 1)}…` : name;
 }
 
 const DESKTOP_FRAME: Frame = { width: 1000, height: 300, left: 56, right: 170, top: 16, bottom: 34 };
@@ -205,6 +218,22 @@ export function ConsumptionChart({ data, measure, rangeName }: ChartProps) {
               <line x1={at} x2={at} y1={frame.top} y2={frame.top + plotHeight} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="4 4" />
               <text x={at + 4} y={frame.top + 12} fontSize={12} fontWeight={600} fill="var(--muted)">
                 {t("consReset")}
+              </text>
+            </g>
+          );
+        })}
+        {data.fixes.map((fix, index) => {
+          const at = x(xOfMoment(Date.parse(fix.merged_at), buckets));
+          const label = phone ? t("consFixMarkerPhone") : t("consFixMarker", { name: fixLabelName(fix.name), when: weekdayClock(view.locale, fix.merged_at, view.offsetAt) });
+          // Labels sit on staggered rows, and a marker too near the left edge writes its label to the right of the line.
+          const labelY = frame.top + FIX_LABEL_FIRST_ROW + (index % FIX_LABEL_ROWS) * FIX_LABEL_ROW_HEIGHT;
+          const flip = at - frame.left < label.length * FIX_LABEL_CHAR_WIDTH + FIX_LABEL_GAP;
+          return (
+            <g key={fix.key} data-testid="consumption-fix">
+              <title>{t("consFixTooltip", { title: fix.title, names: fix.names.join(", ") })}</title>
+              <line x1={at} x2={at} y1={frame.top} y2={frame.top + plotHeight} stroke="var(--doneFg)" strokeWidth={1.5} strokeDasharray="4 4" />
+              <text x={flip ? at + FIX_LABEL_GAP : at - FIX_LABEL_GAP} y={labelY} textAnchor={flip ? "start" : "end"} fontSize={12} fontWeight={600} fill="var(--doneFg)">
+                {label}
               </text>
             </g>
           );

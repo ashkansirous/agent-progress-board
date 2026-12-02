@@ -1,6 +1,6 @@
 import type { Clock } from "../application/board";
 import { readConsumption } from "../application/consumption";
-import type { ItemRepository, UsageRepository } from "../application/ports";
+import type { FixRepository, ItemRepository, UsageRepository } from "../application/ports";
 import { parseUsageQuery, readUsage } from "../application/usage";
 import { type BoardConfig, parseConfig } from "../config";
 import { DomainError } from "../domain/upsert";
@@ -27,7 +27,7 @@ export interface RouterEnv extends TokenSecrets, AccessEnv {
 }
 
 export interface RouterDeps {
-  repo: ItemRepository & UsageRepository;
+  repo: ItemRepository & UsageRepository & FixRepository;
   clock: Clock;
   /** Defaults to the team's remote key set; tests pass a local one. */
   accessKeys?: AccessKeys;

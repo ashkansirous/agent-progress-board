@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_CHECKS, MAX_KEY_LENGTH, PART_SUFFIX_LENGTH } from "../domain/checks";
 import { BatchOp, MAX_BATCH_ITEMS, MAX_EXPANDED_ITEMS, MAX_SNAPSHOT_ITEMS } from "../domain/docSync";
+import { MAX_FIX_TARGETS } from "../domain/impact";
 import { ItemStatus, ItemType, Priority } from "../domain/item";
 import { MAX_PARTS } from "../domain/parts";
 import { DEFAULT_RUN_LIMIT, DEFAULT_WINDOW_DAYS, MAX_PROCESS_FILTER, MAX_RUN_LIMIT, MAX_WINDOW_DAYS } from "../domain/processStats";
@@ -181,6 +182,19 @@ export const reportCapShape = {
   plan: z.string().min(1).max(MAX_MODEL).describe("The subscription plan's name, as the client reads it"),
   windows: z.array(capWindow).min(1).max(MAX_CAP_WINDOWS),
   source: label.optional().describe("What took the reading, for example status-line"),
+};
+
+const fixTarget = z.union([
+  z.strictObject({ finding_key: key.describe("The key of a finding card named in a `Fix for:` line") }),
+  z.strictObject({ process: z.string().min(1).max(MAX_PROCESS_KEY).describe("A process key named in a `Fix for:` line, for example slice/review") }),
+]);
+
+export const reportFixShape = {
+  key: key.describe("Stable key of the fix, made from the merged PR's address (for example <owner>/<repo>/pull-<number>); the same key twice stores one fix"),
+  merged_at: isoTime.describe("When the change was merged: GitHub's mergedAt for the PR, never the time of this report"),
+  link: url.describe("The merged PR's address"),
+  title: label.describe("The PR's title"),
+  targets: z.array(fixTarget).min(1).max(MAX_FIX_TARGETS).describe("What the change fixes, one entry per `Fix for:` value, in order: the first names the fix on the board"),
 };
 
 export const markDoneShape = {

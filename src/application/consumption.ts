@@ -16,7 +16,8 @@ import {
   withBaseEnvironment,
 } from "../domain/usage";
 import type { Clock } from "./board";
-import type { ItemRepository, SessionWindow, UsageRepository } from "./ports";
+import { readFixes } from "./fixes";
+import type { FixRepository, ItemRepository, SessionWindow, UsageRepository } from "./ports";
 import { readSuggestions } from "./suggestions";
 import {
   type CapState,
@@ -153,7 +154,7 @@ function totalPoints(threads: ConsumptionThreadDto[], ready: boolean): number | 
 }
 
 /** The whole Consumption answer for one request (Slice 68): per thread, in the chosen range, in tokens and in points of the cap. */
-export async function readConsumption(repo: UsageRepository & ItemRepository,query: UsageQuery, config: UsageConfig, clock: Clock): Promise<ConsumptionResponse> {
+export async function readConsumption(repo: UsageRepository & ItemRepository & FixRepository, query: UsageQuery, config: UsageConfig, clock: Clock): Promise<ConsumptionResponse> {
   const now = clock.now();
   const cap = await loadCap(repo, query, config, now);
   const from = clampedStart(rangeStart(query.range, now, cap), now);
@@ -181,6 +182,7 @@ export async function readConsumption(repo: UsageRepository & ItemRepository,que
     totalTokens: uses.reduce((sum, use) => sum + use.tokens, 0),
   };
   const threads = [...uses.map((use) => agentThread(use, context)), ...chats.map((chat) => chatThread(chat, context))];
+  const { fixes, impact } = await readFixes(repo, { from, now }, costing, query.range !== UsageRange.Month);
   return {
     server_time: now.toISOString(),
     range: query.range,
@@ -196,6 +198,8 @@ export async function readConsumption(repo: UsageRepository & ItemRepository,que
     threads,
     suggestions: await readSuggestions(repo, ready ? costing.fit : null, costing.base, clock),
     measures: { [Measure.Points]: seriesDtos(charts[Measure.Points]), [Measure.Tokens]: seriesDtos(charts[Measure.Tokens]) },
+    fixes,
+    impact,
     time_zone: query.timeZone,
     utc_offset_minutes: offsetOf(offset, now.getTime()),
     palette: threadSeries(config.series),

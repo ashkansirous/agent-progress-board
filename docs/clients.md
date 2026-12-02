@@ -629,6 +629,31 @@ the stored one, or, with no `reset_at`, when it falls to the low mark (config `u
 default 2) from above it. So 98% to 1% is a reset and 60% to 55% is a stale reading. Send a
 reading whenever one is read; the plan name matters because 1% of one plan is not 1% of another.
 
+### `report_fix` (write token; Slice 69)
+
+A shipped fix: a merged change whose description has one or more lines `Fix for: <finding key | process key>`
+(values may be comma separated). The Consumption page marks the merge on the chart and shows the effect on the
+cost per hour of the targeted kind of step. The shipping step does not call the tool by hand: after the merge it
+runs `node plugin/scripts/report-fix.mjs <pull request url>`, which reads the PR with `gh pr view` (needs `gh`
+signed in; `AGENT_BOARD_GH` names another `gh`), takes GitHub's own `mergedAt`, and fails open like
+`report-progress.mjs` (same address and token). It sends nothing for a PR that is not merged or has no `Fix for:` line.
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `key` | yes | made from the PR address, `<owner>/<repo>/pull-<number>`; the same key twice stores one fix |
+| `merged_at` | yes | ISO time GitHub says it merged; never the time of the report; not in the future |
+| `link` | yes | the PR's address (http or https) |
+| `title` | yes | the PR's title |
+| `targets` | yes | 1 to 10 of `{finding_key}` or `{process}` (a process key such as `slice/review`), one per `Fix for:` value; the first names the fix on the page |
+
+Returns `{key, stored, merged_at, applied, not_marked}`. `stored` is false for a key already stored (nothing
+changes, the first report wins). Each named finding card that exists is set to done with `why` "Applied by <link>"
+(never the optimiser's close marker, so the optimiser leaves it alone); `not_marked` lists the findings with no live
+card. The impact compares the process's cost per hour in the 7 days before the merge (less when the board has less
+step data) with the merge to now, across all threads; a finding's process is the `**Process:**` value the optimiser
+wrote in the card's details. The page shows it once there is an hour of data, with "an early read" under 24 hours,
+and not on the 30 day range. The rate prices each run with the cap-cost weights and no environment multiplier.
+
 ### Reading usage (the page's route)
 
 `GET /api/usage` (behind the same Access check as `/api/board`; not an MCP tool) takes `range`

@@ -19,6 +19,8 @@ or finding-to-PR link exists (grounding 2026-11-28).
 
 ## Decisions
 
+- **Owner review done (owner, 2026-12-02):** the owner answered "yes" to building Slices 68-72 as planned (the open points listed to them: the Consumption tab and its mock, the "Fix for:" line and 7-day impact, the confidence labels, the 12-hour forecast wait and band, page-only ticks, and the `BOARD_CONFIG` colour change). The waves may build them.
+
 1. **What records the fix time (decided 2026-11-29, owner did not object):** a merged change whose description has a
    line `Fix for: <finding key | process key>` (one or more) is a fix. After the merge, the shipping step runs
    `plugin/scripts/report-fix.mjs <pr url>`, which reads the PR's `mergedAt`, title and those lines from GitHub and

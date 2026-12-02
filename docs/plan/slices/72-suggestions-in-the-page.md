@@ -16,6 +16,8 @@ once applied, what it really saved.
 
 ## Decisions
 
+- **Owner review done (owner, 2026-12-02):** the owner answered "yes" to building Slices 68-72 as planned (the open points listed to them: the Consumption tab and its mock, the "Fix for:" line and 7-day impact, the confidence labels, the 12-hour forecast wait and band, page-only ticks, and the `BOARD_CONFIG` colour change). The waves may build them.
+
 1. **Rows:** detector name as kicker, how sure, title, "Saves about {N} tokens a week, {P} points of the cap (±{s})",
    basis "{runs} runs · {process} · mostly {thread name}", a "Show in the forecast" tick box and "Details".
 2. **Time-only** ("Saves time only: about N min a week; no token saving to forecast") and null-points suggestions

@@ -15,6 +15,8 @@ pace or forecast today (grounding 2026-11-28).
 
 ## Decisions
 
+- **Owner review done (owner, 2026-12-02):** the owner answered "yes" to building Slices 68-72 as planned (the open points listed to them: the Consumption tab and its mock, the "Fix for:" line and 7-day impact, the confidence labels, the 12-hour forecast wait and band, page-only ticks, and the `BOARD_CONFIG` colour change). The waves may build them.
+
 1. **Lines:** "Used so far" (cap readings of the current window), "Pace before the fix" (points per hour from the
    window start to the latest fix in it), "Pace since the fix" (since that fix), each projected from now to the reset.
    With no fix in the window there is one pace line, "At this pace". One rule, `forecastOf` in

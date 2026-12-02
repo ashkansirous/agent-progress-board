@@ -4,7 +4,7 @@
 // Files live in the state folder (report-progress.mjs stateRoot): `<id>` (waiting marker), `<id>.goal.json`
 // (the session's own card), `<id>.prompt.json` (the reminder's prompt counter) and `<id>.seen` (last activity).
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { SENDER_LOG_LINES, logSender, projectSlug, resolveConfig, safeId, sendCardReport, stateRoot } from '../report-progress.mjs';
 
@@ -19,6 +19,9 @@ export const CARD_KIND = { task: 'task', slice: 'slice' };
 const GOAL_SUFFIX = '.goal.json';
 const PROMPT_SUFFIX = '.prompt.json';
 const SEEN_SUFFIX = '.seen';
+const IDENTITY_SUFFIX = '.identity.json';
+export const ROLE_MAX_CHARS = 40; // a session's role, cut once here for the hook that stores it and the tick that reads it (Slice 74)
+export const TITLE_MAX_CHARS = 120;
 const STOPPED_SUFFIX = '.stopped';
 const TASKS_SUFFIX = '.tasks';
 const COMPACTIONS_SUFFIX = '.compactions';
@@ -533,6 +536,29 @@ export function readPrompt(id, root, now = Date.now()) {
   const value = readFreshJson(sessionFile(id, PROMPT_SUFFIX, root), now);
   if (!value || !Number.isFinite(value.at)) return null;
   return { at: value.at, tools: Number(value.tools) || 0, reminded: Boolean(value.reminded) };
+}
+
+// Slice 74: what the session's own process knows about itself, `{ role, title }`: the role from its own AGENT_BOARD_ROLE
+// and the custom title from the hook input's `session_title`. The usage tick reads it per session, so one session's
+// env never names another session's thread.
+export function writeIdentity(id, identity, root) {
+  writeJson(sessionFile(id, IDENTITY_SUFFIX, root), identity);
+}
+
+// The usage tick restarts the file's age for a session whose transcript grew in this scan (the session is live), so a
+// long run keeps its identity past 24 hours while an ended session's file still ages out.
+export function touchIdentity(id, root, now = Date.now()) {
+  const file = sessionFile(id, IDENTITY_SUFFIX, root);
+  if (!file) return;
+  try {
+    utimesSync(file, new Date(now), new Date(now));
+  } catch { /* fail open: no file, nothing to keep */ }
+}
+
+export function readIdentity(id, root, now = Date.now()) {
+  const value = readFreshJson(sessionFile(id, IDENTITY_SUFFIX, root), now);
+  if (!value) return null;
+  return { role: typeof value.role === 'string' ? value.role.replace(/\s+/g, ' ').trim().slice(0, ROLE_MAX_CHARS) : '', title: typeof value.title === 'string' ? value.title : '' };
 }
 
 export function clip(text, limit) {

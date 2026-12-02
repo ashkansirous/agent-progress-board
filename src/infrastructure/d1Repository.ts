@@ -27,7 +27,7 @@ import { ARCHIVED_NOTE } from "../domain/archive";
 import { COUNTED_CHECK_STATUSES } from "../domain/checks";
 import type { CapReading } from "../domain/cap";
 import type { Fix, FixTarget } from "../domain/impact";
-import type { UsageSample } from "../domain/usage";
+import { foldedKind, type UsageSample } from "../domain/usage";
 import { SYNC_LEFT_NOTE, type SyncRow, type SyncWrite } from "../domain/docSync";
 import {
   DOC_SYNC_SOURCE,
@@ -447,8 +447,8 @@ const SESSION_WINDOWS = `SELECT key, environment, start_at, end_at FROM (
 ) WHERE rn <= ?3 ORDER BY end_at DESC, environment`;
 
 const INSERT_SAMPLE = `INSERT OR IGNORE INTO usage_samples (agent_key, model, environment, record_at,
-  reported_at, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, task_key, agent_kind, step)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
+  reported_at, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, task_key, agent_kind, step, label)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`;
 
 const INSERT_SERIES = "INSERT OR IGNORE INTO usage_series (kind, value, first_seen) VALUES (?1, ?2, ?3)";
 
@@ -518,6 +518,7 @@ interface UsageSampleRow {
   task_key: string | null;
   agent_kind: string | null;
   step: string | null;
+  label: string | null;
 }
 
 /** ?1 a JSON list of keys. A part's slice (its `parent_key`) is read with it, so the part's title can name both. */
@@ -588,7 +589,14 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     const { results } = await this.db
       .prepare("SELECT kind, value FROM usage_series ORDER BY first_seen, value")
       .all<{ kind: string; value: string }>();
-    return results.map(({ kind, value }) => ({ kind: kind as SeriesKind, value }));
+    const folded = results.map(({ kind, value }) => ({ kind: kind as SeriesKind, value: kind === SeriesKind.AgentKind ? foldedKind(value) : value }));
+    const seen = new Set<string>();
+    return folded.filter((entry) => {
+      const id = `${entry.kind}\u0000${entry.value}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true; // a legacy 'main' and 'chat' take one slot
+    });
   }
 
   async taskInfo(keys: string[]): Promise<TaskInfo[]> {
@@ -1047,7 +1055,7 @@ function upsertParams({ insert, input, now, ifStepsText }: ItemWrite): (string |
 function sampleParams(s: UsageSample, now: string): (string | number | null)[] {
   return [
     s.agentKey, s.model, s.environment, s.recordAt, now, s.totals.input, s.totals.cache_write,
-    s.totals.cache_read, s.totals.output, s.taskKey, s.agentKind, s.step,
+    s.totals.cache_read, s.totals.output, s.taskKey, s.agentKind, s.step, s.label ?? null,
   ];
 }
 
@@ -1094,6 +1102,7 @@ function toUsageSample(row: UsageSampleRow): UsageSample {
     taskKey: row.task_key,
     agentKind: row.agent_kind,
     step: row.step,
+    label: row.label,
   };
 }
 

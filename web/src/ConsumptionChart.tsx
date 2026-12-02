@@ -1,4 +1,4 @@
-import { type ConsumptionPageResponse, type ConsumptionSeriesDto, Measure } from "../../src/api/consumptionDto";
+import { type ConsumptionPageResponse, type ConsumptionSeriesDto, type ConsumptionThreadDto, Measure, ThreadKind } from "../../src/api/consumptionDto";
 import { BucketUnit, type Bucket, xOfMoment } from "../../src/domain/usage";
 import type { StringKey, Translate } from "./strings";
 import { UNKNOWN_TIME } from "./time";
@@ -89,15 +89,25 @@ function tickText(label: string, phone: boolean, unit: BucketUnit): string {
 interface ChartLine {
   key: string | null;
   name: string;
+  /** The role word the legend shows after the name (Slice 74); null for "Everything else". */
+  role: string | null;
   color: string;
   values: (number | null)[];
 }
 
+/** The role word of a thread: as sent; a chat is "chat"; nothing for an agent that sent none (no default word) or a thread the data does not list. */
+export function roleText(thread: ConsumptionThreadDto | undefined, t: Translate): string | null {
+  if (thread === undefined) return null;
+  if (thread.role !== null) return thread.role;
+  return thread.kind === ThreadKind.Chat ? t("consRoleChat") : null;
+}
+
 function linesOf(data: ConsumptionPageResponse, measure: Measure, view: UsageView): ChartLine[] {
-  const names = new Map(data.threads.map((thread) => [thread.key, thread.name]));
+  const threads = new Map(data.threads.map((thread) => [thread.key, thread]));
   return data.measures[measure].map((series: ConsumptionSeriesDto) => ({
     key: series.thread_key,
-    name: series.thread_key === null ? view.t("consEverythingElse") : (names.get(series.thread_key) ?? series.thread_key),
+    name: series.thread_key === null ? view.t("consEverythingElse") : (threads.get(series.thread_key)?.name ?? series.thread_key),
+    role: series.thread_key === null ? null : roleText(threads.get(series.thread_key), view.t),
     color: series.color_index === null ? OTHER_COLOR : seriesColor(data.palette, series.color_index, view.scheme),
     values: series.values,
   }));
@@ -185,6 +195,7 @@ export function ConsumptionChart({ data, measure, rangeName }: ChartProps) {
           <span key={line.key ?? "other"} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <span aria-hidden="true" style={{ width: 14, height: 3, borderRadius: 2, background: line.color }} />
             {line.name}
+            {line.role !== null && <span style={{ color: "var(--muted)", marginLeft: 2 }}>{line.role}</span>}
           </span>
         ))}
       </div>

@@ -18,12 +18,28 @@ export enum ThreadKind {
   Chat = "chat",
 }
 
+/** One helper under its thread (Slice 74): the thread's tokens are the sum of its own and its helpers'. */
+export interface ConsumptionHelperDto {
+  key: string;
+  /** The agent type it reported; null when none was sent. */
+  role: string | null;
+  /** What its parent asked it to do, when the client sent it. */
+  description: string | null;
+  tokens: number;
+  /** Share of the thread's tokens, 0 to 1. */
+  share: number;
+}
+
 export interface ConsumptionThreadDto {
-  /** The thread key (`<project>/session-<id>`), or for a chat the environment it ran in. */
+  /** The thread key (`<project>/session-<id>`), or for a chat the environment it ran in. Never shown as the name (it is the tooltip). */
   key: string;
   kind: ThreadKind;
-  /** The card title of the item with this key, else the key itself; for a chat, the environment's label. */
+  /** Slice 74 `threadNameOf`: the card it worked on, else its own card, else the label the client sent, else "Unnamed session" and a short id; for a chat, the session's title or environment label. */
   name: string;
+  /** What it was, as the client sent it (a night driver's role, "headless session", "chat"); null for a chat thread and for older reports that sent none. */
+  role: string | null;
+  /** Its helpers, the biggest first; empty for a chat. */
+  helpers: ConsumptionHelperDto[];
   /** The labels of the environments it ran in; the page says "several" for more than one. */
   environments: string[];
   /** null for a chat: it reports none, never 0. */

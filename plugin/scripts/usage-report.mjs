@@ -26,7 +26,130 @@ export function emptyTotals() {
 }
 
 export function emptyFileState() {
-  return { offset: 0, tail: '', cwd: '', models: {}, recent: [] };
+  return { offset: 0, tail: '', cwd: '', entrypoint: '', prompt: '', hintParses: 0, hinted: false, models: {}, recent: [] };
+}
+
+// Slice 74: what a main session was, read from its own records. `entrypoint` is the first record's (an undocumented
+// hint: "sdk-cli" is a headless run), `prompt` the start of the first real user prompt. The custom title is not read from
+// the transcript: the session's own hook stores the documented `session_title` (hooks/session-identity.mjs).
+export const LABEL_PROMPT_CHARS = 80;
+export const MAX_LABEL_CHARS = 120;
+const COMMAND_NAME = /<command-name>\s*([^<]*?)\s*<\/command-name>/;
+const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
+
+function oneLine(text) {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function promptText(content) {
+  if (typeof content === 'string') return content;
+  const block = Array.isArray(content) ? content.find((part) => part && part.type === 'text' && typeof part.text === 'string') : null;
+  return block ? block.text : '';
+}
+
+// Records Claude Code injects as "user" text: they are never what the person asked. A prompt that merely starts with
+// "<" (a person's own text) is kept. `/clear` carries no task, so it is no label either.
+const INJECTED_PREFIXES = ['<system-reminder>', '<local-command-', '<command-message>', '<command-name>', '<command-args>'];
+const NO_TASK_COMMANDS = new Set(['/clear']);
+const SECRET_MASK = '…';
+const URL_WITH_CREDENTIALS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@\S*/gi;
+const KEY_VALUE_SECRET = /\b[\w-]*(?:key|token|secret|passw(?:or)?d|pwd|auth|credential|bearer)[\w-]*\s*[=:]\s*(?:bearer\s+)?\S+/gi;
+const BEARER_SECRET = /\bbearer\s+\S+/gi;
+const LONG_TOKEN_CHARS = 32;
+const MIXED_TOKEN_CHARS = 16;
+const SYMBOLS = /[+/=!@#$%^&*~]/;
+
+// A word that looks like a credential: 32 or more token characters, or 16 or more mixing letters and digits with both
+// letter cases or a symbol ("a1B2..." / "ab12+cd..."). A kebab-case word with digits ("build-all-wave-7-fixes") is not.
+function looksLikeSecret(word) {
+  const core = word.replace(/^[^\w+/=]+|[^\w+/=]+$/g, '');
+  if (core.length >= LONG_TOKEN_CHARS && /^[\w+/=.-]+$/.test(core)) return true;
+  if (core.length < MIXED_TOKEN_CHARS || !/\d/.test(core) || !/[A-Za-z]/.test(core)) return false;
+  return (/[a-z]/.test(core) && /[A-Z]/.test(core)) || SYMBOLS.test(core);
+}
+
+// The one mask for text that leaves this machine as a label (a prompt, a session title, a helper's description):
+// credentials in a URL, "key=value" secrets, bearer tokens and credential-looking words become "…".
+export function maskSecrets(text) {
+  const plain = String(text || '').replace(URL_WITH_CREDENTIALS, SECRET_MASK).replace(KEY_VALUE_SECRET, SECRET_MASK).replace(BEARER_SECRET, SECRET_MASK);
+  return plain.split(/(\s+)/).map((part) => (looksLikeSecret(part) ? SECRET_MASK : part)).join('');
+}
+
+// The mask's regexes cost more on a long run, so the text is bounded first: cut to 1024 characters, masked, then cut
+// to the label length.
+const LABEL_MASK_INPUT_CHARS = 1024;
+function maskedLine(text, max) {
+  return oneLine(maskSecrets(boundedWords(String(text || '').trim()))).slice(0, max);
+}
+
+// The first 1024 characters; a word the cut lands inside is dropped whole, so no fragment of a token survives below the
+// mask's length thresholds.
+export function boundedWords(text) {
+  const cut = text.slice(0, LABEL_MASK_INPUT_CHARS);
+  return text.length > cut.length && !/\s/.test(text[cut.length]) ? cut.replace(/\S+$/, '') : cut;
+}
+
+function cleanLabel(text) {
+  return maskedLine(text, LABEL_PROMPT_CHARS);
+}
+
+// A user prompt as one readable line: a slash command keeps its name and arguments ("/build-all wave 6"), a
+// system-injected record is no prompt at all.
+export function promptLabelOf(content) {
+  const text = promptText(content);
+  const name = COMMAND_NAME.exec(text);
+  if (name) {
+    if (NO_TASK_COMMANDS.has(name[1])) return '';
+    const args = COMMAND_ARGS.exec(text);
+    return cleanLabel(`${name[1]} ${args ? args[1] : ''}`);
+  }
+  const start = text.trimStart();
+  if (INJECTED_PREFIXES.some((prefix) => start.startsWith(prefix))) return '';
+  return cleanLabel(text);
+}
+
+// The hints are looked for in a bounded part of the file: at most MAX_HINT_PARSES lines parsed (`state.hintParses`), none
+// longer than MAX_HINT_LINE_CHARS (a tool result is a "user" line and can be huge), so a session with no real prompt never
+// re-parses its records on every tick.
+export const MAX_HINT_PARSES = 200;
+export const MAX_HINT_LINE_CHARS = 64 * 1024;
+export const HEAD_BYTES = 256 * 1024;
+
+function wantsHints(state, line) {
+  if ((state.hintParses || 0) >= MAX_HINT_PARSES || line.length > MAX_HINT_LINE_CHARS) return false;
+  return (!state.entrypoint && line.includes('"entrypoint"')) || (!state.prompt && line.includes('"type":"user"'));
+}
+
+function takeHints(state, line) {
+  if (!wantsHints(state, line)) return;
+  state.hintParses = (state.hintParses || 0) + 1;
+  const record = safeParse(line);
+  if (!record) return;
+  if (!state.entrypoint && typeof record.entrypoint === 'string') state.entrypoint = record.entrypoint;
+  if (!state.prompt && record.type === 'user' && !record.isMeta && !record.isSidechain) state.prompt = promptLabelOf(record.message?.content);
+}
+
+// A state saved before the hint fields existed has an offset but no hints: read the head of the file once (bounded) for them.
+function takeHeadHints(path, state, size) {
+  const length = Math.min(size, state.offset, HEAD_BYTES);
+  const text = readFrom(path, 0, length).toString('utf8');
+  const lines = text.split('\n');
+  if (length < state.offset) lines.pop(); // the cut-off last line is partial
+  for (const line of lines) if (line) takeHints(state, line);
+}
+
+function safeParse(line) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
+// The label a main session reports: its custom title (the hook's `session_title`, passed in), else the start of its
+// first prompt ('' when it has neither).
+export function labelOfState(state, title = '') {
+  return maskedLine(title, MAX_LABEL_CHARS) || state.prompt || '';
 }
 
 function count(value) {
@@ -128,6 +251,10 @@ export function scanFile(path, previous = emptyFileState(), options = {}) {
   const size = statSync(path).size;
   const state = continuesPrevious(path, previous, size) ? structuredClone(previous) : emptyFileState();
   state.recent = state.recent || [];
+  if (!state.hinted) {
+    if (state.offset > 0) takeHeadHints(path, state, size);
+    state.hinted = true;
+  }
   if (size === state.offset) return state;
   const sinceMs = state.offset === 0 ? options.sinceMs : 0;
   const touch = options.touch || (() => {});
@@ -144,6 +271,7 @@ export function scanFile(path, previous = emptyFileState(), options = {}) {
     for (const line of buffer.subarray(0, end).toString('utf8').split('\n')) {
       const parsed = line ? parseUsageLine(line) : null;
       if (parsed && isCounted(parsed, sinceMs)) addRecord(state, parsed);
+      if (line) takeHints(state, line);
     }
     state.offset += end;
     touch();
@@ -164,6 +292,17 @@ function readMetaType(helperPath) {
 
 function readAgentType(helperPath) {
   return readMetaType(helperPath) || DEFAULT_HELPER_KIND;
+}
+
+// The helper's description from its meta file (what the parent asked it to do), cut to a label; '' when there is none.
+export function metaDescriptionOf(file) {
+  if (!file.helperId) return '';
+  try {
+    const meta = JSON.parse(readFileSync(file.path.slice(0, -SESSION_EXT.length) + META_EXT, 'utf8'));
+    return typeof meta.description === 'string' ? oneLine(maskSecrets(meta.description)).slice(0, MAX_LABEL_CHARS) : '';
+  } catch {
+    return '';
+  }
 }
 
 // The kind as read from the file's meta file ('' when there is none yet); a main file is always MAIN_KIND.

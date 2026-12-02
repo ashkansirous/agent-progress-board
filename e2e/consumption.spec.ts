@@ -123,6 +123,27 @@ test.describe("consumption page", () => {
     await expect(page.locator("caption")).toHaveText("Each thread in this week");
   });
 
+  test("a thread says its role under its name, never its key, and its row opens to the helpers (Slice 74)", async ({ page }) => {
+    await openConsumption(page);
+    const night = rows(page).filter({ hasText: "Night builds · demo-app" });
+    await expect(night).toContainText("night wave · Cloud VM");
+    await expect(night.locator("th")).toHaveAttribute("title", "demo-app/session-night");
+    await expect(legend(page).filter({ hasText: "Night builds · demo-app" })).toContainText("night wave");
+    await expect(page.locator("tr[data-helper]")).toHaveCount(0);
+    const toggle = night.getByRole("button", { name: "2 helpers" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const helpers = page.locator("tr[data-helper]");
+    await expect(helpers).toHaveCount(2);
+    await expect(helpers.first()).toContainText("implement-slice");
+    await expect(helpers.first()).toContainText("Build slice 12");
+    await expect(helpers.first()).toContainText("60% of thread");
+    await expect(helpers.last()).toContainText("code-review-pass");
+    await toggle.click();
+    await expect(helpers).toHaveCount(0);
+  });
+
   test("a chat has points and dashes under Tokens and Share, with the note; several environments read \"several\"", async ({ page }) => {
     await openConsumption(page);
     const chat = rows(page).filter({ hasText: "Claude chat" });

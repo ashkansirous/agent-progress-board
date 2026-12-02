@@ -48,16 +48,20 @@ export const LOG_FILE = 'usage-tick.log'; // before the module loads below: a fa
 const HOOK_CALL = isInvokedDirectly() && !process.argv.includes(RUN_FLAG);
 let sendCapReading;
 let readGoal;
+let readIdentity;
+let touchIdentity;
 let agentKindOf;
 let emptyFileState;
 let listRecordFiles;
+let labelOfState;
+let metaDescriptionOf;
 let metaKindOf;
 let scanFile;
 if (!HOOK_CALL) {
   try {
     ({ sendCapReading } = await import('./cap-reading.mjs'));
-    ({ readGoal } = await import('./hooks/hook-input.mjs'));
-    ({ agentKindOf, emptyFileState, listRecordFiles, metaKindOf, scanFile } = await import('./usage-report.mjs'));
+    ({ readGoal, readIdentity, touchIdentity } = await import('./hooks/hook-input.mjs'));
+    ({ agentKindOf, emptyFileState, labelOfState, listRecordFiles, metaDescriptionOf, metaKindOf, scanFile } = await import('./usage-report.mjs'));
   } catch (error) {
     logSkipped(error); // fails open for a direct run: a module that cannot load ends it quietly
     if (isInvokedDirectly()) process.exit(0);
@@ -328,7 +332,7 @@ function scanOne(file, known, cutoff, touch) {
   const since = known && known.sinceMs ? known.sinceMs : cutoff;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { sinceMs, retry, ...scanned } = scanFile(file.path, known || emptyFileState(), { sinceMs: since, touch });
-  return { ...scanned, sessionId: file.sessionId, helperId: file.helperId, folder: file.folder, ...kindOf(file, known) };
+  return { ...scanned, sessionId: file.sessionId, helperId: file.helperId, folder: file.folder, description: metaDescriptionOf(file), ...kindOf(file, known) };
 }
 
 // Every file whose scan failed carries `retry: true` and is scanned again every run, whatever its
@@ -360,6 +364,27 @@ function scanChanged(files, state, cutoff, touch = () => {}, activeSessions = ne
   return next;
 }
 
+// Slice 74: the role a main session reports as its agent kind. AGENT_BOARD_ROLE when set (a night driver names its
+// session, cut to 40 characters), else "headless session" when the transcript's first record says "sdk-cli" (an
+// undocumented hint, never required), else "chat". A helper keeps its agent type.
+export const ROLE_HEADLESS = 'headless session';
+export const ROLE_CHAT = 'chat';
+const ENTRYPOINT_HEADLESS = 'sdk-cli';
+
+// The role is the reporting session's own: `identity` is what that session's hook stored (session-identity.mjs), never
+// this process's env (the tick scans every session on the machine).
+export function roleOf(state, identity = null) {
+  if (state.helperId) return state.kind;
+  const named = ((identity && identity.role) || '').replace(/\s+/g, ' ').trim(); // already cut by readIdentity (hook-input.mjs ROLE_MAX_CHARS)
+  if (named) return named;
+  return state.entrypoint === ENTRYPOINT_HEADLESS ? ROLE_HEADLESS : ROLE_CHAT;
+}
+
+// What the thread was: a helper's description, a main session's custom title (from its hook) or first prompt; '' sends nothing.
+function labelOf(state, identity = null) {
+  return state.helperId ? state.description || '' : labelOfState(state, identity && identity.title);
+}
+
 function agentKeyOf(project, state) {
   const session = `${project}/session-${state.sessionId}`;
   return state.helperId ? `${session}/agent-${state.helperId}` : session;
@@ -386,6 +411,7 @@ function reportsOfEntry(path, state, context) {
   const goal = state.sessionId ? readGoal(state.sessionId, context.taskRoot) : null;
   const sessionKey = (goal && goal.key) || `${project}/session-${state.sessionId}`; // the plugin's card key when the session reported one
   const task = readTask(state.sessionId, context.taskRoot);
+  const identity = state.sessionId ? readIdentity(state.sessionId, context.taskRoot) : null;
   for (const [model, totals] of Object.entries(state.models)) {
     if (!totals.recordAt || signatureOf(totals) === totals.sentSignature) continue;
     const recordAt = recordAtToSend(totals);
@@ -398,8 +424,10 @@ function reportsOfEntry(path, state, context) {
       cache_read_tokens: totals.cacheRead,
       output_tokens: totals.output,
       task_key: task.taskKey || sessionKey,
-      agent_kind: state.kind,
+      agent_kind: roleOf(state, identity),
     };
+    const label = labelOf(state, identity);
+    if (label) args.label = label;
     if (task.step) args.step = task.step;
     if (context.environment) args.environment = context.environment;
     reports.push({ path, model, recordAt, signature: signatureOf(totals), args });
@@ -552,15 +580,17 @@ function scanRecords({ env, now, statePath, listFiles, touch }) {
   const files = listFiles(join(claudeDirOf(env), PROJECTS_FOLDER), { withKinds: false });
   const activeSessions = new Set();
   const states = scanChanged(files, state, cutoff, touch, activeSessions, Math.max(cutoff, now - ACTIVE_WINDOW_MS));
-  return { states, activeSessions };
+  const grownSessions = new Set(Object.entries(states).filter(([path, next]) => next.sessionId && state.files[path] && next.offset > (state.files[path].offset || 0)).map(([, next]) => next.sessionId));
+  return { states, activeSessions, grownSessions };
 }
 
 // The work, with the lock held: scan, save the state (no save, no send), send, save the sent marks.
 async function runLocked({ config, env, now, taskRoot, options, statePath, listFiles, touch }) {
-  const { states, activeSessions } = scanRecords({ env, now, statePath, listFiles, touch });
+  const { states, activeSessions, grownSessions } = scanRecords({ env, now, statePath, listFiles, touch });
   touch();
+  for (const sessionId of grownSessions) touchIdentity(sessionId, taskRoot); // new bytes: the session is live, so its identity file's age restarts
   if (!saveState(statePath, { lastRunAt: now, files: states })) return { skipped: 'state not saved' };
-  const context = { projectOf: projectResolver(env), taskRoot, environment: resolveEnvironment(env) };
+  const context = { projectOf: projectResolver(env), taskRoot, environment: resolveEnvironment(env), env };
   const reports = pendingReports(states, context);
   const tally = await sendInBatches({ config, reports, states, statePath, lastRunAt: now, options, touch });
   touch();

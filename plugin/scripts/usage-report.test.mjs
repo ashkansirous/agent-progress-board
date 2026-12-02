@@ -1,11 +1,12 @@
 // Tests for usage-report.mjs on fixture session records written to a temp folder.
 // Run: node --test skills/report-progress/usage-report.test.mjs
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { listRecordFiles, parseUsageLine, scanFile } from './usage-report.mjs';
+import { URL, fileURLToPath } from 'node:url';
+import { MAIN_KIND, MAX_HINT_LINE_CHARS, boundedWords, MAX_HINT_PARSES, emptyFileState, labelOfState, listRecordFiles, maskSecrets, parseUsageLine, promptLabelOf, scanFile } from './usage-report.mjs';
 
 const OPUS = 'claude-opus-test';
 const SONNET = 'claude-sonnet-test';
@@ -31,6 +32,89 @@ describe('parseUsageLine', () => {
     assert.equal(parseUsageLine('{"type":"user","message":{"content":"hi"}}'), null);
     assert.equal(parseUsageLine('{"type":"assistant","mess'), null);
     assert.equal(parseUsageLine(recordLine('<synthetic>', {}, '2026-11-16T10:00:00Z')), null);
+  });
+});
+
+describe('what a session was (Slice 74)', () => {
+  test("MAIN_KIND equals the board's LEGACY_MAIN_KIND (src/domain/usage.ts)", () => {
+    const source = readFileSync(fileURLToPath(new URL('../../src/domain/usage.ts', import.meta.url)), 'utf8');
+    assert.equal(/LEGACY_MAIN_KIND = "([^"]+)"/.exec(source)?.[1], MAIN_KIND);
+  });
+
+  const userLine = (content, extra = {}) => `${JSON.stringify({ type: 'user', message: { role: 'user', content }, ...extra })}\n`;
+
+  test('a prompt is one line of at most 80 characters; a slash command keeps its name and arguments; injected records are no prompt', () => {
+    assert.equal(promptLabelOf('  fix the\n  login   bug '), 'fix the login bug');
+    assert.equal(promptLabelOf('word '.repeat(60)).length, 80);
+    assert.equal(promptLabelOf('<command-message>a</command-message><command-name>/build-all</command-name><command-args>wave 6</command-args>'), '/build-all wave 6');
+    assert.equal(promptLabelOf('<local-command-caveat>Caveat</local-command-caveat>'), '');
+    assert.equal(promptLabelOf('<system-reminder>x</system-reminder>'), '');
+    assert.equal(promptLabelOf('<command-name>/clear</command-name><command-args></command-args>'), '');
+    assert.equal(promptLabelOf('<Foo> crashes on start'), '<Foo> crashes on start');
+    assert.equal(promptLabelOf(`use key ${'a'.repeat(40)} now`), 'use key … now');
+    assert.equal(promptLabelOf([{ type: 'text', text: 'from a block' }]), 'from a block');
+  });
+
+  test('scanFile keeps the entrypoint and the first real prompt; the hook title wins in the label', () => {
+    const file = join(tempRoot(), 's1.jsonl');
+    writeFileSync(
+      file,
+      `${JSON.stringify({ type: 'system', entrypoint: 'sdk-cli' })}\n${userLine('meta', { isMeta: true })}${userLine('<system-reminder>x</system-reminder>')}${userLine('first real prompt')}${userLine('second prompt')}`,
+    );
+    const state = scanFile(file);
+    assert.deepEqual([state.entrypoint, state.prompt], ['sdk-cli', 'first real prompt']);
+    assert.equal(labelOfState(state, ' Night  wave 6 '), 'Night wave 6');
+    assert.equal(labelOfState(state), 'first real prompt');
+    assert.equal(labelOfState(emptyFileState()), '');
+  });
+
+  test('credential-looking words never reach a label: short mixed tokens, key=value, bearer, URLs with credentials; the title too', () => {
+    const fake = 'Ab12Cd34Ef56Gh78';
+    assert.equal(promptLabelOf(`use ${fake} now`), 'use … now');
+    assert.equal(promptLabelOf('try ab12+cd34/ef56=gh78 now'), 'try … now');
+    assert.equal(promptLabelOf('set api_key=hunter2 and go'), 'set … and go');
+    assert.equal(promptLabelOf('send Authorization: Bearer abc.def and go'), 'send … and go');
+    assert.equal(promptLabelOf('clone https://user:pw@example.com/repo.git today'), 'clone … today');
+    assert.equal(promptLabelOf('build-all-wave-7-fixes for slice 74 in src/domain/threads.ts'), 'build-all-wave-7-fixes for slice 74 in src/domain/threads.ts');
+    assert.equal(labelOfState(emptyFileState(), `Night ${fake} run password=x`), 'Night … run …');
+    assert.equal(maskSecrets('plain words'), 'plain words');
+  });
+
+  test('the mask is strict: a plain-word password and a dashed lowercase UUID are masked; a long prompt is bounded', () => {
+    assert.equal(maskSecrets('password: swordfish'), '…');
+    assert.equal(maskSecrets('deploy with 3f9a1c7e-5b2d-4e8a-9c01-7d6e2f4a8b13 now'), 'deploy with … now');
+    assert.ok(promptLabelOf(`${'a-'.repeat(30000)} x`).length <= 80);
+  });
+
+  test('a key straddling the 1024-character cut leaves no fragment in the label', () => {
+    const key = 'Zq7Xk2Lm9Pw4Rt8Vb3Nc6Hd1Jf5Sg0Ya2Ue7Io4';
+    const bounded = boundedWords(`${'word '.repeat(200).slice(0, 1000)}${key}`);
+    assert.ok(!bounded.includes(key.slice(0, 4)));
+    assert.equal(boundedWords(`${'word '.repeat(300)}`).length <= 1024, true);
+    assert.equal(boundedWords('short key'), 'short key');
+  });
+
+  test('a state saved before the hint fields existed gets them from the head of the file, once', () => {
+    const file = join(tempRoot(), 's2.jsonl');
+    writeFileSync(file, `${JSON.stringify({ type: 'system', entrypoint: 'sdk-cli' })}\n${userLine('old session prompt')}${recordLine(OPUS, { output_tokens: 4 }, '2026-11-16T10:00:00Z')}`);
+    const first = scanFile(file);
+    const old = { ...first };
+    for (const field of ['entrypoint', 'prompt', 'hinted', 'hintParses']) delete old[field];
+    appendFileSync(file, recordLine(OPUS, { output_tokens: 1 }, '2026-11-16T10:01:00Z'));
+    const next = scanFile(file, old);
+    assert.deepEqual([next.entrypoint, next.prompt, next.models[OPUS].output], ['sdk-cli', 'old session prompt', 5]);
+    assert.equal(next.hinted, true);
+  });
+
+  test('hint parsing is bounded: a huge user line is skipped and a session with no prompt stops being parsed', () => {
+    const file = join(tempRoot(), 's3.jsonl');
+    const huge = userLine('x'.repeat(MAX_HINT_LINE_CHARS + 10));
+    writeFileSync(file, huge + userLine('<system-reminder>y</system-reminder>').repeat(MAX_HINT_PARSES + 50) + userLine('late prompt'));
+    const state = scanFile(file);
+    assert.equal(state.prompt, '', 'the prompt past the cap is not looked for');
+    assert.equal(state.hintParses, MAX_HINT_PARSES);
+    const again = scanFile(file, state);
+    assert.equal(again.hintParses, MAX_HINT_PARSES);
   });
 });
 

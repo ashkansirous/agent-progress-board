@@ -125,12 +125,28 @@ interface DemoThread {
   tokensPerPoint: number | null;
   /** Points per bucket on a typical bucket of the range (the shape is made by `shape`). */
   weight: number;
+  /** Slice 74: what it was (as the client sent it); null: none sent (a chat). */
+  role?: string | null;
+  /** Slice 74: helpers as (role, description, share of the thread's tokens); the tokens are worked out from the thread's. */
+  helpers?: { role: string | null; description: string | null; share: number }[];
 }
 
 /** Seven threads, so the chart draws five and sums two as "Everything else"; the chat has points and no tokens. */
 export const DEMO_THREADS: DemoThread[] = [
-  { key: "demo-app/session-main", name: "main session · demo-app", kind: ThreadKind.Agent, environments: ["Laptop"], tokensPerPoint: 600_000, weight: 1.6 },
-  { key: "demo-app/session-night", name: "Night builds · demo-app", kind: ThreadKind.Agent, environments: ["Cloud VM"], tokensPerPoint: 700_000, weight: 1.1 },
+  { key: "demo-app/session-main", name: "main session · demo-app", kind: ThreadKind.Agent, environments: ["Laptop"], tokensPerPoint: 600_000, weight: 1.6, role: "chat" },
+  {
+    key: "demo-app/session-night",
+    name: "Night builds · demo-app",
+    kind: ThreadKind.Agent,
+    environments: ["Cloud VM"],
+    tokensPerPoint: 700_000,
+    weight: 1.1,
+    role: "night wave",
+    helpers: [
+      { role: "implement-slice", description: "Build slice 12", share: 0.6 },
+      { role: "code-review-pass", description: null, share: 0.3 },
+    ],
+  },
   { key: "chat:Claude chat", name: "Claude chat", kind: ThreadKind.Chat, environments: [], tokensPerPoint: null, weight: 0.7 },
   { key: "notes-site/session-refine", name: "Refine ideas · notes-site", kind: ThreadKind.Agent, environments: ["Laptop"], tokensPerPoint: 800_000, weight: 0.5 },
   { key: "tools/session-clean", name: "Cleanup · tools", kind: ThreadKind.Agent, environments: ["Laptop", "Cloud VM"], tokensPerPoint: 1_500_000, weight: 0.4 },
@@ -189,6 +205,14 @@ export function demoConsumption(range: UsageRange = UsageRange.Window): Consumpt
       key: thread.key,
       kind: thread.kind,
       name: thread.name,
+      role: thread.role ?? null,
+      helpers: (thread.helpers ?? []).map((helper, at) => ({
+        key: `${thread.key}/agent-${at}`,
+        role: helper.role,
+        description: helper.description,
+        tokens: Math.round((tokenSum ?? 0) * helper.share),
+        share: helper.share,
+      })),
       environments: thread.environments,
       tokens: tokenSum,
       share: tokenSum === null ? null : tokenSum / totalTokens,

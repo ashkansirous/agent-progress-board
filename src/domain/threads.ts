@@ -3,7 +3,7 @@
  * board stores is per `agent_key`, `<project>/session-<id>` or `<project>/session-<id>/agent-<id>`, and the owner
  * thinks in sessions. Nothing here is stored; every figure is worked out on read from the deltas.
  */
-import { type Bucket, bucketIndexAt, totalOf, type UsageDelta } from "./usage";
+import { type Bucket, bucketIndexAt, foldedKind, totalOf, type UsageDelta } from "./usage";
 
 /** Lines drawn in the chart; the threads after them are summed into "Everything else". */
 export const THREAD_CHART_LIMIT = 5;
@@ -40,6 +40,121 @@ export function useByThread(deltas: UsageDelta[]): ThreadUse[] {
   return [...uses.entries()]
     .map(([key, use]) => ({ key, tokens: use.tokens, environments: [...use.environments].sort() }))
     .sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
+}
+
+/** What a thread without any name reads as; the short id follows (Slice 74 Decision 1). */
+export const UNNAMED_SESSION = "Unnamed session";
+const SHORT_ID_LENGTH = 8;
+const SESSION_ID_PREFIX = /^session-/;
+
+/** Where a key's short id comes from: the last path part, without the `session-` prefix, cut to 8 characters. */
+function shortIdOf(key: string): string {
+  const last = key.split("/").at(-1) ?? key;
+  return last.replace(SESSION_ID_PREFIX, "").slice(0, SHORT_ID_LENGTH);
+}
+
+/** "Unnamed session" and the short id: the name of a thread nothing could name. Never the raw key. */
+export function unnamedSession(key: string): string {
+  return `${UNNAMED_SESSION} ${shortIdOf(key)}`.trim();
+}
+
+export interface ThreadNameInput {
+  key: string;
+  /** The newest non-null `task_key` of the thread's samples. */
+  taskKey: string | null;
+  /** The label the client sent (newest non-null of the main session). */
+  label: string | null;
+  /** Card titles by item key. */
+  titles: ReadonlyMap<string, string>;
+}
+
+/**
+ * The one rule that names a thread (Slice 74 Decision 1): the title of the card its newest sample's task_key points to (when that
+ * key is not the session key itself), else the title of the item whose key is the thread's, else the label the client sent, else
+ * "Unnamed session" and a short id. The raw key is never the name.
+ */
+export function threadNameOf({ key, taskKey, label, titles }: ThreadNameInput): string {
+  const task = taskKey !== null && taskKey !== key ? titles.get(taskKey) : undefined;
+  return task ?? titles.get(key) ?? label ?? unnamedSession(key);
+}
+
+/** One helper under its thread: what it was, what it was asked and what it used. */
+export interface HelperUse {
+  key: string;
+  /** The agent type it reported (for example a reviewer); null when none was sent. */
+  role: string | null;
+  /** What its parent asked it to do, when the client sent it. */
+  description: string | null;
+  tokens: number;
+}
+
+/** What the samples say a thread was, newest first: the card it worked on, its label and role, and each helper. */
+export interface ThreadFacts {
+  taskKey: string | null;
+  label: string | null;
+  role: string | null;
+  helpers: HelperUse[];
+}
+
+interface Newest<T> {
+  at: string;
+  value: T;
+}
+
+/** Keeps the newer of two readings (ties: the later one given). */
+function newer<T>(current: Newest<T> | undefined, at: string, value: T): Newest<T> {
+  return current === undefined || at >= current.at ? { at, value } : current;
+}
+
+interface HelperTally {
+  tokens: number;
+  role?: Newest<string | null>;
+  description?: Newest<string>;
+}
+
+interface FactTally {
+  task?: Newest<string | null>;
+  label?: Newest<string>;
+  role?: Newest<string | null>;
+  helpers: Map<string, HelperTally>;
+}
+
+function addToHelper(tally: FactTally, delta: UsageDelta): void {
+  const { agentKey, recordAt, agentKind, label } = delta.sample;
+  const helper = tally.helpers.get(agentKey) ?? { tokens: 0 };
+  helper.tokens += totalOf(delta.used);
+  if (agentKind !== null) helper.role = newer(helper.role, recordAt, foldedKind(agentKind)); // a later null never erases a role
+  if (label) helper.description = newer(helper.description, recordAt, label);
+  tally.helpers.set(agentKey, helper);
+}
+
+/**
+ * Per thread (`useByThread`'s keys), from the same deltas: the newest task key, the newest non-null label and role of the main
+ * session itself (a helper's agent type and description belong to the helper), and each helper's use, the biggest first.
+ */
+export function threadFactsOf(deltas: UsageDelta[]): Map<string, ThreadFacts> {
+  const tallies = new Map<string, FactTally>();
+  for (const delta of deltas) {
+    const { agentKey, recordAt, taskKey, agentKind, label } = delta.sample;
+    const key = threadOf(agentKey);
+    const tally = tallies.get(key) ?? { helpers: new Map<string, HelperTally>() };
+    if (taskKey !== null) tally.task = newer(tally.task, recordAt, taskKey);
+    if (agentKey !== key) addToHelper(tally, delta);
+    else {
+      if (agentKind !== null) tally.role = newer(tally.role, recordAt, foldedKind(agentKind)); // a legacy 'main' reads as chat, as in the usage breakdown; a later null never erases a role
+      if (label) tally.label = newer(tally.label, recordAt, label);
+    }
+    tallies.set(key, tally);
+  }
+  return new Map([...tallies].map(([key, tally]) => [key, factsOf(tally)]));
+}
+
+function factsOf(tally: FactTally): ThreadFacts {
+  const role = tally.role?.value ?? null;
+  const helpers = [...tally.helpers.entries()]
+    .map(([key, helper]): HelperUse => ({ key, role: helper.role?.value ?? null, description: helper.description?.value ?? null, tokens: helper.tokens }))
+    .sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
+  return { taskKey: tally.task?.value ?? null, label: tally.label?.value ?? null, role, helpers };
 }
 
 /** A value per bucket: null where some of the use has no known cost (a model with no fitted weight), never 0. */

@@ -473,6 +473,11 @@ const en = {
   consColCap: "Of the cap",
   consAllThreads: "All threads",
   consSeveral: "several",
+  consRoleChat: "chat",
+  consRoleHelper: "helper",
+  consHelpers: "{n} helpers",
+  consHelpersOne: "1 helper",
+  consHelperShare: "{percent}% of thread",
   consPts: "{n} pts",
   consChatNote: "Chats report no tokens: their points are estimated from when they were active.",
   // Fix marker and impact tile (Slice 69): the words of docs/design/Consumption*.dc.html.

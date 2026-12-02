@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { writeGoal } from './hooks/hook-input.mjs';
+import { writeGoal, writeIdentity } from './hooks/hook-input.mjs';
 import { envFor, runNode } from './test-helpers.mjs';
 import { readPlanCapEnabled, reportUsageEnabled, resolveEnvironment } from './report-progress.mjs';
 import { listRecordFiles } from './usage-report.mjs';
@@ -63,12 +63,12 @@ function writeSession(id, lines, atMs = NOW - 1000) {
   stamp(join(dir, `${id}.jsonl`), atMs);
 }
 
-function writeHelper(sessionId, helperId, agentType, lines) {
+function writeHelper(sessionId, helperId, agentType, lines, description = undefined) {
   const dir = join(claudeDir, 'projects', 'proj', sessionId, 'subagents');
   mkdirSync(dir, { recursive: true });
   appendFileSync(join(dir, `agent-${helperId}.jsonl`), lines);
   stamp(join(dir, `agent-${helperId}.jsonl`), NOW - 1000);
-  writeFileSync(join(dir, `agent-${helperId}.meta.json`), JSON.stringify({ agentType }));
+  writeFileSync(join(dir, `agent-${helperId}.meta.json`), JSON.stringify({ agentType, description }));
 }
 
 function tick(options = {}) {
@@ -106,8 +106,57 @@ describe('runTick', () => {
     );
     const helper = byKey[`demo-app/session-s1/agent-h1|${SONNET}`];
     assert.deepEqual([helper.cache_read_tokens, helper.agent_kind, helper.task_key], [90, 'code-review-pass', 'demo-app/session-s1']);
-    assert.equal(byKey[`demo-app/session-s1|${OPUS}`].agent_kind, 'main');
+    assert.equal(byKey[`demo-app/session-s1|${OPUS}`].agent_kind, 'chat');
     assert.equal(helper.record_at, AT);
+  });
+
+  test('a main session sends its first prompt as the label and its role; a helper sends its description (Slice 74)', async () => {
+    const prompt = JSON.stringify({ type: 'user', message: { role: 'user', content: '<command-message>x</command-message>\n<command-name>/build-all</command-name>\n<command-args>wave 6</command-args>' } });
+    writeSession('s1', `${JSON.stringify({ type: 'system', entrypoint: 'sdk-cli' })}\n${prompt}\n${recordLine(OPUS, { output_tokens: 6 }, AT)}`);
+    writeHelper('s1', 'h1', 'implement-slice', recordLine(SONNET, { output_tokens: 3 }, AT), 'Build slice 12');
+    await tick();
+    const byKey = Object.fromEntries(reports.map((r) => [r.args.agent_key, r.args]));
+    assert.deepEqual([byKey['demo-app/session-s1'].label, byKey['demo-app/session-s1'].agent_kind], ['/build-all wave 6', 'headless session']);
+    assert.deepEqual([byKey['demo-app/session-s1/agent-h1'].label, byKey['demo-app/session-s1/agent-h1'].agent_kind], ['Build slice 12', 'implement-slice']);
+  });
+
+  test("a session's stored custom title is its label, ahead of its first prompt", async () => {
+    writeIdentity('s1', { role: '', title: 'Night wave 6' }, taskRoot);
+    writeSession('s1', `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'first prompt' } })}\n${recordLine(OPUS, { output_tokens: 6 }, AT)}`);
+    await tick();
+    assert.equal(reports[0].args.label, 'Night wave 6');
+  });
+
+  test("a session whose transcript grew gets its identity file's age restarted; a session with no new bytes does not", async () => {
+    writeIdentity('s1', { role: '', title: 'Live run' }, taskRoot);
+    writeIdentity('s2', { role: '', title: 'Ended run' }, taskRoot);
+    const threeHoursAgo = Date.now() - 3 * 3600 * 1000;
+    stamp(join(taskRoot, 's1.identity.json'), threeHoursAgo);
+    stamp(join(taskRoot, 's2.identity.json'), threeHoursAgo);
+    writeSession('s1', recordLine(OPUS, { output_tokens: 6 }, AT));
+    writeSession('s2', recordLine(OPUS, { output_tokens: 6 }, AT));
+    await tick(); // both files are first seen: scanned from 0, but not grown, so no identity file is touched
+    assert.equal(Math.round(statSync(join(taskRoot, 's1.identity.json')).mtimeMs), Math.round(threeHoursAgo));
+    assert.equal(Math.round(statSync(join(taskRoot, 's2.identity.json')).mtimeMs), Math.round(threeHoursAgo));
+    writeSession('s1', recordLine(OPUS, { output_tokens: 6 }, AT), NOW + 1000);
+    await tick({ now: NOW + TICK_GAP_MS });
+    assert.ok(statSync(join(taskRoot, 's1.identity.json')).mtimeMs > threeHoursAgo + 3600 * 1000);
+    assert.equal(Math.round(statSync(join(taskRoot, 's2.identity.json')).mtimeMs), Math.round(threeHoursAgo));
+  });
+
+  test("a session's own stored role names it, cut to 40 characters; another session and the tick's own env never do; no prompt and no description means no label", async () => {
+    env.AGENT_BOARD_ROLE = 'chat from the tick process';
+    writeIdentity('s1', { role: `night wave ${'x'.repeat(60)}`, title: '' }, taskRoot);
+    writeSession('s1', recordLine(OPUS, { output_tokens: 6 }, AT));
+    writeSession('s2', recordLine(OPUS, { output_tokens: 6 }, AT));
+    writeHelper('s1', 'h1', 'implement-slice', recordLine(SONNET, { output_tokens: 3 }, AT));
+    await tick();
+    const byKey = Object.fromEntries(reports.map((r) => [r.args.agent_key, r.args]));
+    assert.equal(byKey['demo-app/session-s1'].agent_kind, `night wave ${'x'.repeat(60)}`.slice(0, 40));
+    assert.equal(byKey['demo-app/session-s2'].agent_kind, 'chat');
+    assert.equal(byKey['demo-app/session-s1/agent-h1'].agent_kind, 'implement-slice');
+    assert.equal('label' in byKey['demo-app/session-s1'], false);
+    assert.equal('label' in byKey['demo-app/session-s1/agent-h1'], false);
   });
 
   test('uses the task and step the session reported', async () => {

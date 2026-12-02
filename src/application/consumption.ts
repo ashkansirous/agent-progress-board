@@ -3,7 +3,7 @@ import { threadSeries, type UsageConfig } from "../config";
 import { type CapEvaluation, WEEKLY_WINDOW } from "../domain/cap";
 import { environmentIdentity, MAX_PLACE_WINDOWS } from "../domain/capCost";
 import { type Forecast, forecastOf, windowResetMs } from "../domain/forecast";
-import { type ChartSeries, colorIndexOf, foldTop, spreadOverBuckets, threadOfDelta, useByThread, valuesByBucket } from "../domain/threads";
+import { type ChartSeries, colorIndexOf, foldTop, spreadOverBuckets, type ThreadFacts, threadFactsOf, threadNameOf, threadOfDelta, useByThread, valuesByBucket } from "../domain/threads";
 import {
   type Bucket,
   BucketUnit,
@@ -182,26 +182,36 @@ function seriesDtos(chart: ChartSeries[]): ConsumptionSeriesDto[] {
   return chart.map(({ key, colorIndex, values }) => ({ thread_key: key, color_index: colorIndex, values }));
 }
 
-/** The card title of the item whose key is the thread's, else the key itself. */
-async function namesOf(repo: UsageRepository, keys: string[]): Promise<Map<string, string>> {
+/** The card titles of the keys given (a thread's own key, the card its newest sample worked on, a chat's session card), by key. */
+async function titlesOf(repo: UsageRepository, keys: string[]): Promise<Map<string, string>> {
   if (keys.length === 0) return new Map();
   return new Map((await repo.taskInfo(keys)).map((info) => [info.key, info.title]));
 }
 
+/** Every key a thread's name may come from (Slice 74 Decision 1), so one read serves `threadNameOf`. */
+function nameKeysOf(uses: ReturnType<typeof useByThread>, facts: Map<string, ThreadFacts>, windows: SessionWindow[]): string[] {
+  const taskKeys = uses.flatMap((use) => facts.get(use.key)?.taskKey ?? []);
+  return [...new Set([...uses.map((use) => use.key), ...taskKeys, ...windows.map((w) => w.key)])];
+}
+
 interface ThreadContext {
   config: UsageConfig;
-  names: Map<string, string>;
+  titles: Map<string, string>;
+  facts: Map<string, ThreadFacts>;
   points: Map<string, number | null>;
   charts: Record<Measure, ChartSeries[]>;
   totalTokens: number;
 }
 
 function agentThread(use: ReturnType<typeof useByThread>[number], context: ThreadContext): ConsumptionThreadDto {
-  const { config, names, points, charts, totalTokens } = context;
+  const { config, titles, facts, points, charts, totalTokens } = context;
+  const known = facts.get(use.key);
   return {
     key: use.key,
     kind: ThreadKind.Agent,
-    name: names.get(use.key) ?? use.key,
+    name: threadNameOf({ key: use.key, taskKey: known?.taskKey ?? null, label: known?.label ?? null, titles }),
+    role: known?.role ?? null,
+    helpers: (known?.helpers ?? []).map((helper) => ({ ...helper, share: use.tokens === 0 ? 0 : helper.tokens / use.tokens })),
     environments: use.environments.map((value) => config.environmentLabels[value] ?? value),
     tokens: use.tokens,
     share: totalTokens === 0 ? 0 : use.tokens / totalTokens,
@@ -215,6 +225,8 @@ function chatThread(chat: ChatThread, context: ThreadContext): ConsumptionThread
     key: chat.key,
     kind: ThreadKind.Chat,
     name: chat.name,
+    role: null,
+    helpers: [],
     environments: [],
     tokens: null,
     share: null,
@@ -277,12 +289,14 @@ export async function readConsumption(repo: UsageRepository & ItemRepository & F
   const offset = offsetForZone(query.timeZone, query.utcOffsetMinutes);
   const buckets = bucketsBetween(Date.parse(from), now.getTime(), offset, BUCKET_UNITS[query.range]);
   const uses = useByThread(deltas);
-  const names = await namesOf(repo, [...uses.map((use) => use.key), ...windows.map((w) => w.key)]);
-  const chats = chatThreads(costing, windows, config, names, { from, now });
+  const facts = threadFactsOf(deltas);
+  const titles = await titlesOf(repo, nameKeysOf(uses, facts, windows));
+  const chats = chatThreads(costing, windows, config, titles, { from, now });
   const charts = chartsOf(deltas, buckets, costing, chats);
   const context: ThreadContext = {
     config,
-    names,
+    titles,
+    facts,
     points: pointsOf(costing, deltas),
     charts,
     totalTokens: uses.reduce((sum, use) => sum + use.tokens, 0),

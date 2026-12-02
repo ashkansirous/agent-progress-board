@@ -83,6 +83,8 @@ Notes:
 - Slice 29 low follow-ups still present (reread 2026-11-26): the 3 s resume window `RESUME_SLACK_MS` (`background-agents.mjs`), `currentAgents` delete side effect (`session-done.mjs:105`), writeJson temp file left on kill, held goal with no SubagentStop. Fixed since: leaked `.stopped/` folders (`removeStoppedFolder` on goal expiry), `takeActiveSlot` gone. All low, none built.
 - Slice 44 low follow-up left: board-address links are built twice (`addressLinks`, `stepUrls`) and hidden only by `dedupeLinks` (`web/src/SessionCards.tsx:59-87`). The `Slice N:` double prefix and the `actionBar` bold/link split are built (`plugin/scripts/sync-docs.mjs` `ownerTitleFields`, `spanEnd`).
 - **Ideas to check (owner, 2026-11-18), from the survey of similar tools:** (1) Claude Code's OpenTelemetry metrics as a usage source, (2) a board answer that goes back to the waiting agent (needs the owner's yes: read-mostly rule), (3) Backlog.md folders as a second plan format for `sync_snapshot`. None is a slice yet ([note](docs/plan/notes/2026-11-18-similar-tools.md)).
+- **Flaky hook test (night 2026-12-02-0136, wave 1):** `plugin/scripts/hooks/hooks.test.mjs` failed at :539 twice and :525 once under parallel load; each passed 140/140 alone. Likely cause (not proven): the hook's short fail-open timeout ends the call before the fake board's handler writes. No slice yet.
+- **sync-docs read misses (same night):** `sync-docs` sometimes printed "could not read docs/plan/slices/<n>-*.md, nothing sent", a different file each time, and sent on a rerun (fails open). Likely a git read timeout under load; not proven. No slice yet.
 
 **Watch (checked by plan-cleanup):**
 

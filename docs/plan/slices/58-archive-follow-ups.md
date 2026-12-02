@@ -2,6 +2,18 @@
 
 *Planned 2026-11-26 by plan-cleanup, moved out of Slice 50.*
 
+*In progress (wave 2026-12-02), draft PR.*
+
+**Migrations:** none (premise check 2026-12-02: events reuse existing statuses; next free stays 0013).
+
+**Placement:** cloud
+
+#### Decisions (coordinator, 2026-12-02, from the premise check)
+
+1. Item 1: a test counts the D1 statements of a 200-item `apply_batch` that revives synced rows. D1 batches are atomic, so never split one write into several batches. If the count is over 900 (the Workers paid limit is 1000 queries per invocation; the builder confirms the number with context7 or the Cloudflare D1 limits page and writes the source here), fold `SYNC_REVIVE` into the upsert statement it follows; otherwise record the measured count in this file and change no SQL.
+2. Item 2: the archive writes one `archived` event per row the statement archived (the named keys and every part and check archived with them), and a revive writes one event per revived row with the row's new status and the note `restored`. Same event shape and the same `changes() > 0` binding as the other events (repo CLAUDE.md, `SYNC_EVENT`).
+3. Item 3: walk the chain. `docSyncChildren` loads every descendant of the target (a recursive query, at most 4 levels, archived and closed rows included), so the early check sees the doc-synced grandchild and the reply names it. No advisory-only check.
+
 **Product:** agent-progress-board. Moved out of Slice 50 (docs/plan/slices/50-batch-and-archive.md), whose own work is built.
 
 *Check 2026-11-26 (plan-cleanup-check):* verdict keep open, not started. Read on `origin/main` (7318d16): `SYNC_UPSERT` still sets `archived_at = excluded.archived_at` (item 5), `ARCHIVE_EVENTS` still writes only for named keys (item 2), `SYNC_REVIVE` and `docSyncChildren` unchanged, `SYNCED_ROWS` comment still says "live" (item 7); no commit touches this slice's files after Slice 50/51. Every item is own work, no outside waits.

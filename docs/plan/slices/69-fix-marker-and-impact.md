@@ -1,6 +1,6 @@
 ### Slice 69 — A shipped fix shows on the chart with its measured impact
 
-*Built 2026-12-02, PR #246, not merged; live checks not yet run (see Not yet verified).*
+*Built 2026-12-02, merged as PR #246 (3dde5cc); live checks not yet run (see Not yet verified).*
 
 *Planned 2026-11-29 (Consumption request, goal 1: "the impact of a fix straight away"). Needs Slice 68.*
 
@@ -109,6 +109,6 @@ thread or the process), never "main". Colours goodBg / goodBd / doneFg from conf
 - `reviews/pr-246-check-2-medium.md #4`: a tiny `beforeHours` in `src/domain/impact.ts:199` gives a huge before-rate and a misleading -99% change; mark an early read under about 1 hour.
 - `reviews/pr-246-check-2-medium.md #5`: a repeat report re-validates `merged_at` before the stored fix is looked up, so a skewed retry is refused; look up `fixByKey` first.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - A fix's impact is only `impactOf` in `src/domain/impact.ts`; whether a finding is applied is derived at read from the `fixes` table, never stored; `report_fix` is idempotent by key and the fix time is GitHub's `mergedAt` (Slice 69: docs/plan/slices/69-fix-marker-and-impact.md).

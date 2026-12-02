@@ -67,3 +67,6 @@ Rows moved out of `plan.md`'s status table once built.
 | 58 | Archive follow-ups from Slice 50's reviews | built (merged 2026-12-02) | #238 | | [58](../slices/58-archive-follow-ups.md) |
 | 68 | Consumption page: what each thread used, by range | built (merged 2026-12-02; live checks open) | #242 | | [68](../slices/68-consumption-by-thread.md) |
 | 59 | Step and sync rule follow-ups from Slice 51's reviews | built (merged 2026-12-02; live checks open; check-pass findings in Slice 73) | #243 | | [59](../slices/59-step-and-sync-rule-follow-ups.md) |
+| 60 | Process-key review follow-ups (from Slice 55) | built (merged 2026-12-02; live check open) | #247 | | [60](../slices/60-process-key-follow-ups.md) |
+| 70 | The optimiser estimates tokens saved per week and sends structured suggestions | built (merged 2026-12-02; live checks open) | #248 | | [70](../slices/70-optimiser-savings-in-tokens.md) |
+| 69 | A shipped fix shows on the chart with its measured impact | built (merged 2026-12-02; live checks open) | #246 | | [69](../slices/69-fix-marker-and-impact.md) |

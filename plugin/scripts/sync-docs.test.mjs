@@ -708,6 +708,83 @@ describe('sync-docs CLI', () => {
     assert.match(snapshot.notices[0], /closed= counts them, 0 when it holds none/);
   });
 
+  test('Slice 66: an empty table beside slice files sends no closing snapshot', async () => {
+    const root = planRoot(HEADER);
+    mkdirSync(join(root, 'docs', 'plan', 'slices'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'plan', 'slices', '01-demo.md'), '### Slice 1: Demo\n');
+    const snapshot = collect({ root, project: PROJECT });
+    assert.deepEqual(snapshot.items, []);
+    assert.match(snapshot.skip, /slice files/);
+    assert.equal(collect({ root: planRoot(HEADER), project: PROJECT }).skip, null, 'no slice files: the empty snapshot is still sent');
+    const board = await startFakeBoard();
+    const result = await runSync(['--root', root, '--project', PROJECT], { AGENT_BOARD_URL: board.url, AGENT_BOARD_TOKEN: 't' });
+    board.server.close();
+    assert.equal(result.code, 0);
+    assert.equal(board.requests.length, 0);
+    assert.match(result.stderr, /sync-docs: skipped, .*slice files.*nothing sent/);
+    assert.doesNotMatch(result.stderr, /sending an empty snapshot/);
+  });
+
+  function withSliceFile(table, unverified, done) {
+    const root = planRoot(table, unverified);
+    mkdirSync(join(root, 'docs', 'plan', 'slices'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'plan', 'slices', '01-demo.md'), '### Slice 1: Demo\n');
+    if (done) {
+      mkdirSync(join(root, 'docs', 'plan', 'notes'), { recursive: true });
+      writeFileSync(join(root, 'docs', 'plan', 'notes', 'slices-done.md'), done);
+    }
+    return root;
+  }
+
+  test('Slice 66: an empty table plus an owner step is sent (a snapshot holding anything is sent)', () => {
+    const done = '# Slices done\n\n| Slice | Title | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n| 03 | Demo | built, live checks open | #1 | | [slice](../slices/03-demo.md) |\n';
+    const root = withSliceFile(HEADER, '### Slice 3: Demo\n\n- **You:** press the button\n', done);
+    const snapshot = collect({ root, project: PROJECT });
+    assert.ok(snapshot.items.some((item) => /press the button/.test(item.title)), 'the owner step is an item');
+    assert.equal(snapshot.skip, null);
+    assert.equal(snapshot.notices.some((n) => /sending an empty snapshot/.test(n)), false);
+  });
+
+  test('Slice 66: an empty table plus a built row with open checks is sent', () => {
+    const done = '# Slices done\n\n| Slice | Title | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n| 03 | Demo | built, live checks open | #1 | | [slice](../slices/03-demo.md) |\n';
+    const root = withSliceFile(HEADER, UNVERIFIED, done);
+    const snapshot = collect({ root, project: PROJECT });
+    assert.ok(snapshot.items.length > 0, 'the built row is an item');
+    assert.equal(snapshot.skip, null);
+  });
+
+  test('Slice 66: a lone template file is not a slice file, so the empty snapshot is sent', () => {
+    const root = planRoot(HEADER);
+    mkdirSync(join(root, 'docs', 'plan', 'slices'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'plan', 'slices', '00-template.md'), '### Slice N: Title\n');
+    const snapshot = collect({ root, project: PROJECT });
+    assert.deepEqual(snapshot.items, []);
+    assert.equal(snapshot.skip, null);
+  });
+
+  test('Slice 66: only a numbered slice file above zero counts as a slice file', () => {
+    const skipFor = (file) => {
+      const root = planRoot(HEADER);
+      mkdirSync(join(root, 'docs', 'plan', 'slices'), { recursive: true });
+      writeFileSync(join(root, 'docs', 'plan', 'slices', file), '### Slice N: Title\n');
+      return collect({ root, project: PROJECT }).skip;
+    };
+    assert.match(skipFor('07-email-templates.md'), /snapshot holds no items/);
+    assert.equal(skipFor('00a-foo.md'), null);
+    assert.equal(skipFor('00-template.md'), null);
+  });
+
+  test('Slice 66: a table whose rows are all dropped beside slice files is skipped, and --dry-run says so', async () => {
+    const root = withSliceFile(`${HEADER}| 5 |  | planned | | |\n`);
+    const snapshot = collect({ root, project: PROJECT });
+    assert.deepEqual(snapshot.items, []);
+    assert.match(snapshot.skip, /snapshot holds no items/);
+    const result = await runSync(['--root', root, '--project', PROJECT, '--dry-run'], {});
+    assert.equal(result.code, 0);
+    assert.match(result.stderr, /sync-docs: skipped/);
+    assert.equal(result.stdout.trim(), '');
+  });
+
   test('FL-1402: a conflict-marked plan.md sends no empty snapshot', () => {
     const marked = `<<<<<<< HEAD\n${HEADER}=======\n${HEADER}>>>>>>> branch`;
     assert.equal(collect({ root: planRoot(marked), project: PROJECT }), null);

@@ -12,7 +12,9 @@
 `plugin/scripts/usage-report.mjs`, `web/src/ConsumptionTable.tsx`, `web/src/ConsumptionChart.tsx`,
 `web/src/consumptionApi.ts`, `web/src/strings.ts`, `docs/clients.md`, `test/threads.test.ts`,
 `test/consumption.test.ts`, `plugin/scripts/usage-tick.test.mjs`, `e2e/consumption.spec.ts`,
-`e2e/consumptionFixture.ts`.
+`e2e/consumptionFixture.ts`, `src/application/suggestions.ts`, `src/application/fixes.ts`,
+`plugin/scripts/usage-report.test.mjs`, `plugin/CLAUDE.md` (widened at the claim, premise check 2026-12-02: both
+application files name threads through `taskInfo`; the sample dedup compare in `d1Repository.ts` leaves `label` out).
 
 ## Why
 

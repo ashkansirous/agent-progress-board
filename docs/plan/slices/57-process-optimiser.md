@@ -135,3 +135,7 @@ Findings read: `reviews/pr-217-high.md` 8/8, `reviews/pr-217-medium.md` 6/6, `re
 
 - [session] The first weekly dry-run report exists on the board with at least one real run per detector input.
 - [owner] Four weeks of dry-run reports read, then a slice that turns `--file-findings` on by default (link: `<board address>/`).
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- Optimiser detectors are pure functions in `plugin/scripts/optimiser/detectors.mjs` (thresholds from config); the finding-card keep/close rule lives only in `optimise.mjs` there; dry run unless `--file-findings` (Slice 57: docs/plan/slices/57-process-optimiser.md).

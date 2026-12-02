@@ -77,3 +77,7 @@ Each item first re-checks that the finding still holds on `origin/main`, with a 
 #### For CLAUDE.md (lifted 2026-12-02)
 
 - The revive rule (does a write un-archive a row, and what `archived_at` the plan expects) is one set of functions in `src/domain/docSync.ts` (`endsArchived`, `isRevived`, `archivedAtAfterWrite`), mirrored by the guard in `SYNC_REVIVE` / `RESTORE_EVENTS`; the agreement tests in `test/archive.test.ts` hold them equal (Slice 58: docs/plan/slices/58-archive-follow-ups.md).
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- The revive rule (does a write un-archive a row, and what `archived_at` the plan expects) is one set of functions in `src/domain/docSync.ts` (`endsArchived`, `isRevived`, `archivedAtAfterWrite`), mirrored by the guard in `SYNC_REVIVE` / `RESTORE_EVENTS`; `test/archive.test.ts` holds them equal (Slice 58: docs/plan/slices/58-archive-follow-ups.md).

@@ -112,3 +112,7 @@ thread or the process), never "main". Colours goodBg / goodBd / doneFg from conf
 #### For CLAUDE.md (lifted 2026-12-02)
 
 - A fix's impact is only `impactOf` in `src/domain/impact.ts`; whether a finding is applied is derived at read from the `fixes` table, never stored; `report_fix` is idempotent by key and the fix time is GitHub's `mergedAt` (Slice 69: docs/plan/slices/69-fix-marker-and-impact.md).
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- A fix's impact is only `impactOf` in `src/domain/impact.ts`; whether a finding is applied is derived at read from the `fixes` table, never stored; `report_fix` is idempotent by key and the fix time is GitHub's `mergedAt` (Slice 69: docs/plan/slices/69-fix-marker-and-impact.md).

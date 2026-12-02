@@ -89,3 +89,8 @@ components).
 
 - After the release, the page reads English on a browser set to German.
 - A `**You:** ` line in the new form shows on the board as "Slice N: <action>" with its steps underneath.
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- The owner-step title rule (`**You:** <action> | <steps>` into `Slice N: <action>` plus details) lives only in `ownerTitleFields` in `plugin/scripts/sync-docs.mjs`; the card's steps text only in `ownerStepDetails` in `web/src/cards.ts`. The page has one string table (English) and no locale picking (Slice 44:
+  docs/plan/slices/44-english-only-owner-steps.md).

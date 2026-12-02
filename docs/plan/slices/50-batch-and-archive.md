@@ -164,3 +164,7 @@ by rule 5; check-2 #5-#7 and all five check-3 findings are the follow-ups above.
 
 - `[session]` After release, run the plugin's sync in the owner's repo that hit the 200-item cap: it sends in several batches, no "exceed the 200-item cap" line appears, and the board's project block shows its open slices.
 - `[session]` After release, archive one test item with `archive_item`: it is gone from the board and readable with `get_item` and `include_archived`.
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- The archive rules (what an archive takes, what revives, the purge, an archived parent's time passed to its doc-synced rows) live in the write statements of `src/infrastructure/d1Repository.ts` (`ARCHIVE_ROWS`, `SYNC_UPSERT`, `SYNC_REVIVE`, `UPSERT_ITEM`, `PURGE_*`), never on an earlier read (Slice 50: docs/plan/slices/50-batch-and-archive.md).

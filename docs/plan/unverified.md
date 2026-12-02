@@ -3,6 +3,19 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 68: Consumption page: what each thread used, by range ([slice](slices/68-consumption-by-thread.md))
+
+- [chrome] The Consumption page on the live board after the batched release: tab order, the three ranges, both measures, the tooltip, and `/api/consumption?range=window` listing the real threads by name.
+- [session] After the batch release deploys, write the new palette keys into the live `BOARD_CONFIG` secret (not written: the deployed code drops the whole `palettes` block on unknown keys), then read the palette back from `/api/consumption`.
+- [chrome] Chat placement per session (a chat is one thread per environment today; Slice 73 item 6).
+
+### Slice 59: Step and sync rule follow-ups from Slice 51's reviews ([slice](slices/59-step-and-sync-rule-follow-ups.md))
+
+- [session] A real hook report keeps renamed steps' times.
+- [chrome] A checks-only slice tile shows its bar and "N checks to do" on the live board after release.
+- [session] A blocked step with no note is accepted live.
+- [session] A real first sync of a repo: the created count equals the repo's plan rows new to the board (item 9; cause found in code, `rows=<expanded count>` added to the sync line, tested against a fake board).
+
 ### Slice 66: An empty status table must not close doc-synced items ([slice](slices/66-empty-table-keeps-synced-items.md))
 
 - [session] The next real doc sync of a repo whose table is empty prints the skip line and closes nothing.

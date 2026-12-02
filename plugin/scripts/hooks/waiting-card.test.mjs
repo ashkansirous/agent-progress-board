@@ -1,12 +1,14 @@
 // Slice 27: what a waiting card says, and when the Notification hook opens none.
 import assert from 'node:assert/strict';
 import process from 'node:process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { setTimeout } from 'node:timers';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { writeGoal } from './hook-input.mjs';
 import { run as runWaiting } from './session-waiting.mjs';
-import { MASK_WINDOW, afterAnswerOf, cardText, endsWithQuestion, lastAssistant, maskSecrets, questionOf, tailOf, toolText } from './waiting-card.mjs';
+import { MASK_WINDOW, afterAnswerOf, cardText, endsWithQuestion, lastAssistant, maskSecrets, messageTool, questionOf, tailOf, toolText } from './waiting-card.mjs';
 import { cleanUpAfterTests, envFor, callsOf, replyOk, startFakeBoard, trackedTemp } from '../test-helpers.mjs';
 
 after(cleanUpAfterTests);
@@ -25,12 +27,13 @@ function transcript(entries) {
 const say = (text, extra = []) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }, ...extra] } });
 const bash = (command) => ({ type: 'tool_use', name: 'Bash', input: { command } });
 
-async function notify(extra, entries) {
+// `options.toolRetryMs` defaults to 0 here so no test sleeps the real 450 ms wait; the retry tests set their own.
+async function notify(extra, entries, options = { toolRetryMs: 0 }) {
   const board = await startFakeBoard(replyOk);
   const root = trackedTemp('board-wait-root-');
   const env = envFor(board.url, root);
   const input = { session_id: 'sess-9', cwd: process.cwd(), ...(entries ? { transcript_path: transcript(entries) } : {}), ...extra };
-  const outcome = await runWaiting(input, env);
+  const outcome = await runWaiting(input, env, options);
   board.server.close();
   return { outcome, calls: callsOf(board), root };
 }
@@ -142,6 +145,87 @@ describe('the Notification hook', () => {
   test('a permission prompt opens a card that names the tool and command', async () => {
     const { calls } = await notify({ notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }, [say('Running the tests.', [bash('npm test')])]);
     assert.equal(calls[0].args.needs_you, 'Allow Bash: npm test?');
+  });
+
+  // SYNTHETIC payload shaped as Claude Code's Notification docs show (message, notification_type, transcript_path);
+  // no real payload was recorded (Slice 64 decision). Real capture stays the live check in docs/plan/unverified.md.
+  test('a permission prompt with no tool in the transcript names the tool from its message', async () => {
+    const { calls } = await notify({ notification_type: 'permission_prompt', message: 'Claude needs your permission to use WebFetch' }, [say('Looking it up.')]);
+    assert.equal(calls[0].args.needs_you, 'Allow WebFetch?');
+  });
+
+  describe('the wait for a tool_use that is not in the transcript yet', () => {
+    const permission = { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' };
+    const lineOf = (entry) => `\n${JSON.stringify(entry)}`;
+
+    test('a tool_use that arrives during the wait is picked up', async () => {
+      const file = transcript([say('Running the tests.')]);
+      setTimeout(() => appendFileSync(file, lineOf(say('Running the tests.', [bash('cmd')]))), 40);
+      const board = await startFakeBoard(replyOk);
+      await runWaiting({ session_id: 'sess-9', cwd: process.cwd(), transcript_path: file, ...permission }, envFor(board.url, trackedTemp('board-wait-root-')), { toolRetryMs: 60 });
+      board.server.close();
+      assert.equal(callsOf(board)[0].args.needs_you, 'Allow Bash: cmd?');
+    });
+
+    test('three retries at most, then the message names the tool alone', async () => {
+      const started = Date.now();
+      const { calls } = await notify(permission, [say('Running the tests.')], { toolRetryMs: 30 });
+      const took = Date.now() - started;
+      assert.equal(calls[0].args.needs_you, 'Allow Bash?');
+      assert.ok(took >= 80, `waited ${took} ms, expected the 3 retries`);
+    });
+
+    test('toolRetryMs 0 skips the wait', async () => {
+      const file = transcript([say('Running the tests.')]);
+      setTimeout(() => appendFileSync(file, lineOf(say('x', [bash('late')]))), 20);
+      const board = await startFakeBoard(replyOk);
+      await runWaiting({ session_id: 'sess-9', cwd: process.cwd(), transcript_path: file, ...permission }, envFor(board.url, trackedTemp('board-wait-root-')), { toolRetryMs: 0 });
+      board.server.close();
+      assert.equal(callsOf(board)[0].args.needs_you, 'Allow Bash?');
+    });
+
+    test('idle and elicitation prompts, a missing transcript path and an unreadable file never wait', async () => {
+      const wait = { toolRetryMs: 400 };
+      const timed = async (extra, entries) => {
+        const started = Date.now();
+        await notify(extra, entries, wait);
+        return Date.now() - started;
+      };
+      assert.ok(await timed({ notification_type: 'idle_prompt', message: 'm' }, [say(QUESTION)]) < 300);
+      assert.ok(await timed({ notification_type: 'elicitation_dialog', message: 'm' }, [say('Pick one.')]) < 300);
+      assert.ok(await timed(permission) < 300);
+      assert.ok(await timed({ ...permission, transcript_path: join(tmpdir(), 'no-such-dir', 'gone.jsonl') }) < 300);
+    });
+  });
+
+  test('a pending tool_use wins over the tool the message names', () => {
+    const card = cardText('permission_prompt', 'Claude needs your permission to use Edit', { text: '', tool: { name: 'Bash', input: { command: 'npm test' } } });
+    assert.equal(card.needsYou, 'Allow Bash: npm test?');
+  });
+
+  test('a tool name followed by a full stop still matches the transcript tool and keeps its command', () => {
+    const tool = { name: 'Bash', input: { command: 'npm test' } };
+    assert.equal(messageTool('Claude needs your permission to use Bash.'), 'Bash');
+    assert.equal(cardText('permission_prompt', 'Claude needs your permission to use Bash.', { text: '', tool }).needsYou, 'Allow Bash: npm test?');
+  });
+
+  test('a display name that differs from the pending tool keeps the pending command', () => {
+    const agent = { name: 'Task', input: { description: 'Review the diff' } };
+    assert.equal(cardText('permission_prompt', 'Claude needs your permission to use Agent', { text: '', tool: agent }).needsYou, 'Allow Task: Review the diff?');
+    const mcp = { name: 'mcp__board__list_open', input: { url: 'https://x.test' } };
+    assert.equal(cardText('permission_prompt', 'Claude needs your permission to use list_open', { text: '', tool: mcp }).needsYou, 'Allow mcp__board__list_open: https://x.test?');
+  });
+
+  test('"permission to use the Bash tool" keeps the pending command; with none pending no tool "the" is named', () => {
+    const message = 'Claude needs your permission to use the Bash tool';
+    const tool = { name: 'Bash', input: { command: 'npm test' } };
+    assert.equal(cardText('permission_prompt', message, { text: '', tool }).needsYou, 'Allow Bash: npm test?');
+    const none = cardText('permission_prompt', message, { text: '', tool: null });
+    assert.doesNotMatch(none.needsYou, /Allow the\b/);
+  });
+
+  test('a generic message and no tool keeps the message', () => {
+    assert.equal(cardText('permission_prompt', 'Claude needs your permission', { text: '', tool: null }).needsYou, 'Claude needs your permission');
   });
 
   test('an idle prompt opens no second card for a question the session card already holds', async () => {

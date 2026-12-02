@@ -18,6 +18,7 @@ import {
 import type { Clock } from "./board";
 import { readFixes } from "./fixes";
 import type { FixRepository, ItemRepository, SessionWindow, UsageRepository } from "./ports";
+import { readSuggestions } from "./suggestions";
 import {
   type CapState,
   clampedStart,
@@ -195,6 +196,7 @@ export async function readConsumption(repo: UsageRepository & ItemRepository & F
     points_ready: ready,
     totals: { tokens: context.totalTokens, points: totalPoints(threads, ready) },
     threads,
+    suggestions: await readSuggestions(repo, ready ? costing.fit : null, costing.base, clock),
     measures: { [Measure.Points]: seriesDtos(charts[Measure.Points]), [Measure.Tokens]: seriesDtos(charts[Measure.Tokens]) },
     fixes,
     impact,

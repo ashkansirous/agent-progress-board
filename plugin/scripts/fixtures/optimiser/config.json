@@ -12,5 +12,6 @@
   "duplicate": { "minRepeats": 2 },
   "reviews": { "processes": ["review/code"], "minPass": 2, "maxYieldPer100kTokens": 2, "findingsCount": "findings", "fixesCount": "fixed" },
   "contextBloat": { "peakContext": 150000 },
-  "bigModel": { "mechanical": ["format/files"], "models": ["opus"] }
+  "bigModel": { "mechanical": ["format/files"], "models": ["opus"], "cheaperModel": "model-small" },
+  "savings": { "minRuns": 8, "spreadShare": 0.5 }
 }

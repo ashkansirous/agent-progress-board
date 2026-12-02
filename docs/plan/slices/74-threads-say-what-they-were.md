@@ -2,6 +2,8 @@
 
 *Built and merged 2026-12-02 (PR #263, 12c0d17); release pending batch; not yet verified on the live board (see Not yet verified).*
 
+*Live check 2026-12-02 (plan-cleanup): the end-of-run batched release of origin/main 83f2780 called the deploy hook at 13:53:51Z; `wrangler deployments list` shows deployment 517c58cd at 13:55:10Z and `d1 migrations list DB --remote` reads "No migrations to apply" (0015 applied), so this slice is live. Its live page check stays in unverified.md.*
+
 **Migrations:** `0015` (one nullable column, see Decision 2).
 
 **Product:** agent-progress-board.

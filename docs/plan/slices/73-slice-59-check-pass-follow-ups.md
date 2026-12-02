@@ -2,6 +2,8 @@
 
 *Planned 2026-12-02 by the wave 2 coordinator from Slices 59 and 68's reviews. Built 2026-12-02 (night 2026-12-02-0136 wave 6), merged as PR #259 (3e7e8a0), live with the next batched release; the live Consumption page check is not yet done.*
 
+*Live check 2026-12-02 (plan-cleanup): the batched release of 83f2780 called the deploy hook at 13:53:51Z; `wrangler deployments list` shows deployment 517c58cd at 13:55:10Z, so this slice is live. Its live Consumption page check stays in unverified.md.*
+
 **Product:** agent-progress-board.
 
 **Migrations:** none.

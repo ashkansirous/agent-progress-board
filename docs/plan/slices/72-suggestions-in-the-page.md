@@ -2,6 +2,8 @@
 
 *Built 2026-12-02, merged as PR #255 (594215e), not yet verified on the live page.*
 
+*Live check 2026-12-02 (plan-cleanup): the batched release of 83f2780 called the deploy hook at 13:53:51Z; `wrangler deployments list` shows deployment 517c58cd at 13:55:10Z, so this slice is live. Its live page check stays in unverified.md.*
+
 *Planned 2026-11-29 (Consumption request, goal 2). Needs Slices 70 and 71; uses Slice 69's applied marker.*
 
 **Product:** agent-progress-board.

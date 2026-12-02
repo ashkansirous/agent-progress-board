@@ -2,6 +2,8 @@
 
 *Planned 2026-11-26 by plan-cleanup, moved out of Slice 56 (*Follow-ups*).*
 
+*Live check 2026-12-02 (plan-cleanup): built and merged as PR #256 (9:18Z, after the 08:10Z release; the "not started" line below is history). The batched release of 83f2780 called the deploy hook at 13:53:51Z; `wrangler deployments list` shows deployment 517c58cd at 13:55:10Z, so it is live. Its live check stays in unverified.md.*
+
 **Product:** agent-progress-board.
 
 *2026-11-26 plan-cleanup check: keep open, not started. `budgets.ts` on origin/main still checks a running step for time only (`breachOf` doc line 58); no plugin change since Slice 54 sends cost for an active step (`git log origin/main -- plugin/ src/domain/stepRuns.ts` shows only Slices 53-57 and step-time/key work). No waits, no outside events, no side items in this slice.*

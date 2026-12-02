@@ -30,12 +30,10 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
 - **Deploys only through the pipeline** (merge to `main`), never `wrangler deploy` from a
   shell. A night's merges carry the skip marker and reach the Worker only through the batched release's deploy hook;
   which changed files count as a Worker change is `workerPaths` in `.claude/merge-gate.json`, so a new folder that
-  changes what `npm run deploy:ci` builds is added there too (the first draft missed `config/**`; note
-  docs/plan/notes/2026-11-17-2023-feedback-loop.md).
+  changes what `npm run deploy:ci` builds is added there too (note docs/plan/notes/2026-11-17-2023-feedback-loop.md).
 
-- **This repo has no PR checks.** There is no GitHub Actions workflow; the only check is Workers
-  Builds on a push to `main`. Tell a merge agent "this repo has no PR checks" so it does not wait
-  for one ([note](docs/plan/notes/2026-11-16-1402-feedback-loop.md)).
+- **This repo has no PR checks** (only Workers Builds on a push to `main`): tell a merge agent so it does not wait
+  ([note](docs/plan/notes/2026-11-16-1402-feedback-loop.md)).
 
 ## Commands and layout
 
@@ -109,7 +107,7 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
 - A done slice with at least one open check is Built: `BOARD_WHERE` in `src/infrastructure/d1Repository.ts` keeps it on
   the board, `groupBoard` in `src/domain/boardGroups.ts` derives the `built` list, and nothing about it is stored (Slice 42:
   docs/plan/slices/42-built-not-in-progress.md).
-- The key cool-down lives only in `guardedKeys` in `src/api/access.ts`: it classifies by where the error came from (the key getter), 10 s, never by an allowlist of error classes (Slice 37: docs/plan/slices/37-access-and-grants.md).
+- The key cool-down (10 s) is only `guardedKeys` in `src/api/access.ts`, classified by where the error came from (the key getter), never by error class (Slice 37: docs/plan/slices/37-access-and-grants.md).
 - "All kinds" weighting while the current weekly window is under 24 hours old uses the last full window's mix, chosen only
   by `chooseMixWindow` in `src/domain/capCost.ts`; `mix_source` is derived at read, never stored, and the page never picks
   the window (Slice 26: docs/plan/slices/26-mix-after-reset.md).
@@ -149,34 +147,31 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
   `web/src/cards.ts`; never a second copy (Slice 43: docs/plan/slices/43-owner-cards-read-right.md).
 - `<board address>` is resolved only at read on the page (`resolveBoardAddress` / `fillBoardAddress`), never stored: the
   host name stays out of the repo and the items (Slice 43: docs/plan/slices/43-owner-cards-read-right.md).
-- The owner-step title rule (`**You:** <action> | <steps>` into `Slice N: <action>` plus details) lives only in `ownerTitleFields` in `plugin/scripts/sync-docs.mjs`; the card's steps text only in `ownerStepDetails` in `web/src/cards.ts`. The page has one string table (English) and no locale picking (Slice 44:
+- The owner-step title rule (`**You:** <action> | <steps>` into `Slice N: <action>` plus details) is only `ownerTitleFields` (`plugin/scripts/sync-docs.mjs`), the steps text only `ownerStepDetails` (`web/src/cards.ts`). One English string table, no locale picking (Slice 44:
   docs/plan/slices/44-english-only-owner-steps.md).
 - A doc-synced waiting item's `details_md` follows the document line: a non-null value replaces it, null clears it. The rule is `detailsOf` in `src/domain/docSync.ts` (Slice 45: docs/plan/slices/45-night-1602-follow-ups.md).
 - Board freshness after a page arrival is `isFreshLoad` / `isFreshData` in `web/src/boardState.ts`, from the `settles`
   count; never a time-based reuse window (Slice 47: docs/plan/slices/47-open-follow-ups.md).
-- The archive rules (what an archive takes, what revives, the purge, an archived parent's time passed to its doc-synced rows) live in the write statements of `src/infrastructure/d1Repository.ts` (`ARCHIVE_ROWS`, `SYNC_UPSERT`, `SYNC_REVIVE`, `UPSERT_ITEM`, `PURGE_*`), never on an earlier read (Slice 50: docs/plan/slices/50-batch-and-archive.md).
+- The archive rules (archive, revive, purge, an archived parent's time on its doc-synced rows) live only in the write statements of `src/infrastructure/d1Repository.ts` (`ARCHIVE_ROWS`, `SYNC_UPSERT`, `SYNC_REVIVE`, `UPSERT_ITEM`, `PURGE_*`) (Slice 50: docs/plan/slices/50-batch-and-archive.md).
 - The archive filters live in `BOARD_WHERE`, `EXPIRED_ROWS`, `WAITING_ROWS`, `OPEN_CHECK_OF` and `SESSION_WINDOWS`, and in their twins in `src/domain/stale.ts`; a new read of items adds `archived_at IS NULL` (Slice 50: docs/plan/slices/50-batch-and-archive.md).
 - The 30 days are `ARCHIVE_KEEP_DAYS` in `src/domain/archive.ts`; never write the number elsewhere (Slice 50: docs/plan/slices/50-batch-and-archive.md).
 - `docHash` has one board copy (`src/domain/docSync.ts`) and one plugin copy (`plugin/scripts/sync-docs.mjs`), held equal by `test/docHash.test.ts` and the plugin's vectors test; change both (Slice 50: docs/plan/slices/50-batch-and-archive.md).
-- The step-time source precedence (observed, reported, stamped) lives only in `betterTime` in `src/domain/steps.ts`, used by `saveStepsReport`; never compare sources elsewhere (Slice 51: docs/plan/slices/51-blocked-steps-true-times.md).
-- "A step is blocked on the owner" is one rule, `ownerBlockedSteps` in `src/domain/stepTypes.ts`; never a second copy (Slice 51: docs/plan/slices/51-blocked-steps-true-times.md).
-- A hook report's (`source: "hook"`) children rule is one function, `hookStepsInput` in `src/domain/steps.ts`: the hook owns only `agent-` rows and its step list is the whole list (Slice 51: docs/plan/slices/51-blocked-steps-true-times.md).
-- The done-slice keep rule (a done slice with a counted check stays done in doc sync) is `keepsDoneForChecks` in `src/domain/docSync.ts` (Slice 51: docs/plan/slices/51-blocked-steps-true-times.md).
-- Blocked colours come from the config palette (`needFg` / `bugFg` families), never a literal (Slice 51: docs/plan/slices/51-blocked-steps-true-times.md).
-- Mirrored task rows (id prefix `TASK_ROW_PREFIX` in `src/domain/steps.ts`) are owned only by hook reports; a non-hook report never adds, changes or drops them, and their step-limit fit is only `fitMirroredRows`; never add a second trim. The plugin side is in `plugin/CLAUDE.md` (Slice 53: docs/plan/slices/53-task-tools-steps.md).
+- Slice 51 rules, one copy each (never a second): step-time source precedence (observed, reported, stamped) only `betterTime` (`src/domain/steps.ts`, used by `saveStepsReport`); "blocked on the owner" only `ownerBlockedSteps` (`src/domain/stepTypes.ts`); a hook report's children only `hookStepsInput` (`src/domain/steps.ts`: the hook owns only `agent-` rows, its list is the whole list);
+  the done-slice keep rule (a done slice with a counted check stays done) only `keepsDoneForChecks` (`src/domain/docSync.ts`); blocked colours only from the palette (`needFg` / `bugFg`) (docs/plan/slices/51-blocked-steps-true-times.md).
+- Mirrored task rows (id prefix `TASK_ROW_PREFIX`, `src/domain/steps.ts`) are owned only by hook reports; their step-limit fit is only `fitMirroredRows`. Plugin side: `plugin/CLAUDE.md` (Slice 53: docs/plan/slices/53-task-tools-steps.md).
 - A step's cost line shows only through `costRefOfStep` (`src/domain/steps.ts`); rows are one writer each, rules in `src/domain/stepRuns.ts`; never add a second shown rule (Slice 54: docs/plan/slices/54-step-cost.md).
-- Step `process`/`counts` keep/clear is one rule, `keptProcess`/`keptCounts` in `src/domain/steps.ts`; a run is only `runStepsOf` in `src/domain/processStats.ts`; never a second copy (Slice 55: docs/plan/slices/55-process-keys.md).
-- A step's budget breach is derived at read only by `breachOf` in `src/domain/budgets.ts` (priority for a finished step: peak context, tokens, time; a running step only time, only on a live card); the page picks the shown one only by `firstBreach` in `web/src/stepsText.ts`; never stored, never a second copy (Slice 56: docs/plan/slices/56-process-budgets.md).
-- Optimiser detectors are pure functions in `plugin/scripts/optimiser/detectors.mjs` (thresholds from config); the finding-card keep/close rule lives only in `optimise.mjs` there; dry run unless `--file-findings` (Slice 57: docs/plan/slices/57-process-optimiser.md).
+- Step `process`/`counts` keep/clear is only `keptProcess`/`keptCounts` (`src/domain/steps.ts`); a run is only `runStepsOf` (`src/domain/processStats.ts`) (Slice 55: docs/plan/slices/55-process-keys.md).
+- A step's budget breach is derived at read only by `breachOf` (`src/domain/budgets.ts`; finished step: peak context, tokens, time; running step: time, live card only); the page picks the shown one only by `firstBreach` (`web/src/stepsText.ts`); never stored (Slice 56: docs/plan/slices/56-process-budgets.md).
+- Optimiser detectors are pure functions in `plugin/scripts/optimiser/detectors.mjs` (thresholds from config); the finding-card keep/close rule is only in `optimise.mjs`; dry run unless `--file-findings` (Slice 57: docs/plan/slices/57-process-optimiser.md).
 - The cap-cost evidence floor (`evidenceIndexes`, `thinModels`) and the own-cap split (`ownCapModels` in `src/domain/cap.ts`, `ownCapKinds` / `fitOwnCap`) live only in `src/domain/capCost.ts`; never a copy in `src/application/usage.ts` or `web/` (Slice 67: docs/plan/slices/67-believable-cap-cost.md).
 - `usage.capCost.fitFrom` filters history before `buildStretches` (`fromFitStart` in `src/domain/capCost.ts`) and deletes nothing; never cut old rows to change the fit (Slice 67: docs/plan/slices/67-believable-cap-cost.md).
-- The "Untracked use" row reuses the cap-cost model-row styles (`UntrackedRow` / `PhoneUntracked` in `web/src/CapCostSection.tsx`); it has no mock of its own (Slice 67: docs/plan/slices/67-believable-cap-cost.md).
+- The "Untracked use" row reuses `UntrackedRow` / `PhoneUntracked` (`web/src/CapCostSection.tsx`); no mock of its own (Slice 67: docs/plan/slices/67-believable-cap-cost.md).
 - Model prices are matched only by `priceOf` in `src/domain/prices.ts`; never a second copy (Slice 67: docs/plan/slices/67-believable-cap-cost.md).
-- The revive rule (does a write un-archive a row, and what `archived_at` the plan expects) is one set of functions in `src/domain/docSync.ts` (`endsArchived`, `isRevived`, `archivedAtAfterWrite`), mirrored by the guard in `SYNC_REVIVE` / `RESTORE_EVENTS`; `test/archive.test.ts` holds them equal (Slice 58: docs/plan/slices/58-archive-follow-ups.md).
+- The revive rule is `endsArchived` / `isRevived` / `archivedAtAfterWrite` in `src/domain/docSync.ts`, mirrored by `SYNC_REVIVE` / `RESTORE_EVENTS`; `test/archive.test.ts` holds them equal (Slice 58: docs/plan/slices/58-archive-follow-ups.md).
 - When a step entered blocked is only `blocked_at`, stamped by the server in `src/domain/steps.ts`; `ownerBlockedSince` reads it and never `started_at` for a new step (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
 - The page's Built word comes only from the server's `built` list (`groupBoard`); the page never derives Built (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
-- `hasStoredOpenCheck` (`src/domain/docSync.ts`) is the in-memory twin of `OPEN_CHECK_OF` in `src/infrastructure/d1Repository.ts`, built on `isCountedCheck`; `test/batch.test.ts` holds them equal. Change `OPEN_CHECK_OF`, `isCountedCheck` and it together (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
+- `hasStoredOpenCheck` (`src/domain/docSync.ts`) twins `OPEN_CHECK_OF` (`src/infrastructure/d1Repository.ts`), both on `isCountedCheck`; `test/batch.test.ts` holds them equal; change all three together (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
 - A thread is only `threadOf` in `src/domain/threads.ts` and threads rank only by `compareRank` there; the page never re-ranks (Slice 68: docs/plan/slices/68-consumption-by-thread.md).
 - Every step-label-to-task tie in the plugin hooks goes through `matchTaskIndex` (`plugin/scripts/hooks/background-agents.mjs`) and every task subject change through `withName` (`task-steps.mjs`); never a second compare (Slice 60: docs/plan/slices/60-process-key-follow-ups.md).
-- A fix's impact is only `impactOf` in `src/domain/impact.ts`; whether a finding is applied is derived at read from the `fixes` table, never stored; `report_fix` is idempotent by key and the fix time is GitHub's `mergedAt` (Slice 69: docs/plan/slices/69-fix-marker-and-impact.md).
-- Suggestions are chosen only by `suggestionsOf` in `src/domain/suggestions.ts` (per project: open finding cards with a block, else the newest report under `REPORT_MAX_AGE_DAYS`); points only by `pointsOfSuggestion`. The open finding statuses are one constant, `OPEN_FINDING_STATUSES`, shared with `SUGGESTION_CARDS`. `SUGGESTION_CARDS` reads archived finding cards on purpose (key and status only, never text) so their suggestions are dropped: the one named exception to the archive filter. The plugin's report key part and fence name are twins of the board's, held equal by `test/suggestions.test.ts` (Slice 70: docs/plan/slices/70-optimiser-savings-in-tokens.md).
+- A fix's impact is only `impactOf` (`src/domain/impact.ts`); "applied" is derived at read from the `fixes` table; `report_fix` is idempotent by key, fix time is GitHub's `mergedAt` (Slice 69: docs/plan/slices/69-fix-marker-and-impact.md).
+- Suggestions are chosen only by `suggestionsOf` and scored only by `pointsOfSuggestion` (`src/domain/suggestions.ts`); the open finding statuses are one constant, `OPEN_FINDING_STATUSES`. `SUGGESTION_CARDS` reads archived finding cards (key and status only) on purpose: the one exception to the archive filter. The plugin's report key part and fence name are twins, held equal by `test/suggestions.test.ts` (Slice 70: docs/plan/slices/70-optimiser-savings-in-tokens.md).

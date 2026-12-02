@@ -96,3 +96,7 @@ Dropped as already fixed: "`timeFields` sends echoed times with no source" (`goa
 - When a step entered blocked is only `blocked_at`, stamped by the server in `src/domain/steps.ts`; `ownerBlockedSince` reads it and never `started_at` for a new step (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
 - The page's Built word comes only from the server's `built` list (`groupBoard`); the page never derives Built (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
 - `hasStoredOpenCheck` (`src/domain/docSync.ts`) is the in-memory twin of `OPEN_CHECK_OF` in `src/infrastructure/d1Repository.ts`, built on `isCountedCheck`; `test/batch.test.ts` holds them equal. Change `OPEN_CHECK_OF`, `isCountedCheck` and it together (Slice 59 Decision 8, review 2 #3).
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- `hasStoredOpenCheck` (`src/domain/docSync.ts`) is the in-memory twin of `OPEN_CHECK_OF` in `src/infrastructure/d1Repository.ts`, built on `isCountedCheck`; `test/batch.test.ts` holds them equal. Change `OPEN_CHECK_OF`, `isCountedCheck` and it together (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).

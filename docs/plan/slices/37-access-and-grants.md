@@ -189,3 +189,7 @@ connected apps.", "Retry". Removed: `setupPrefaceIntro`, `setupCopyPreface`, `se
 #### Not yet verified
 
 - On the owner's phone: the Setup page (`<board address>/#/setup`) lists the claude.ai grant; ending it and reconnecting works.
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- The key cool-down lives only in `guardedKeys` in `src/api/access.ts`: it classifies by where the error came from (the key getter), 10 s, never by an allowlist of error classes (Slice 37: docs/plan/slices/37-access-and-grants.md).

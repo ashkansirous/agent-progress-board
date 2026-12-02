@@ -98,3 +98,7 @@ Source: [note](../notes/2026-11-22-timeline-spike.md), *Changes Slices 53 to 57 
 
 - `[chrome]` Live: a step with a 1-minute test budget, left running 2 minutes, shows the over-budget line on the board (needs the release and a budgets entry in the private config).
 - `[owner]` Add real per-process budgets to the board's private config (`BOARD_CONFIG`) when wanted; the default 150k peak-context budget already applies.
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- A step's budget breach is derived at read only by `breachOf` in `src/domain/budgets.ts` (priority for a finished step: peak context, tokens, time; a running step only time, only on a live card); the page picks the shown one only by `firstBreach` in `web/src/stepsText.ts`; never stored, never a second copy (Slice 56: docs/plan/slices/56-process-budgets.md).

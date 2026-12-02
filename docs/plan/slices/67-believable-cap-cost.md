@@ -156,3 +156,7 @@ only); Decisions 5 records it.
   Haiku at 16.3x Opus; Fable no row, its only data predates `fitFrom`.)
 - [chrome] The own-cap rule (Decisions 3) matches the live `weekly:<model>` cap readings; read the readings and the page
   after the deploy and write the result into Decisions 3.
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- The "Untracked use" row reuses the cap-cost model-row styles (`UntrackedRow` / `PhoneUntracked` in `web/src/CapCostSection.tsx`); it has no mock of its own (Slice 67: docs/plan/slices/67-believable-cap-cost.md).

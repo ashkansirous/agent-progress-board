@@ -147,3 +147,7 @@ a resend to repair another:
 - [session] A real session with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` shows its tasks as steps, with times within a minute of the transcript (read back with `get_item`).
 - [session] The `TaskUpdate` `tool_input` keys (`taskId`, `status`) are seen in a live payload.
 - [session] A compaction adds to the running step's count.
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- Mirrored task rows (id prefix `TASK_ROW_PREFIX` in `src/domain/steps.ts`) are owned only by hook reports; a non-hook report never adds, changes or drops them, and their step-limit fit is only `fitMirroredRows`; never add a second trim. The plugin side is in `plugin/CLAUDE.md` (Slice 53: docs/plan/slices/53-task-tools-steps.md).

@@ -111,3 +111,7 @@ left out is listed below.
 
 - [session] `process_stats` for the last 30 days returns review and implement keys once the owner's skills send them.
 - [session] A task subject `[key] ...` shows on the card step with that key after the plugin update.
+
+## Notes moved from CLAUDE.md (2026-12-02)
+
+- Step `process`/`counts` keep/clear is one rule, `keptProcess`/`keptCounts` in `src/domain/steps.ts`; a run is only `runStepsOf` in `src/domain/processStats.ts`; never a second copy (Slice 55: docs/plan/slices/55-process-keys.md).

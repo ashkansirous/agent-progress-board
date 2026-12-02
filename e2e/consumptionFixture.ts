@@ -1,0 +1,137 @@
+import { type ConsumptionPageResponse, type ConsumptionThreadDto, Measure, ThreadKind } from "../src/api/consumptionDto";
+import { configFromRecord, threadSeries } from "../src/config";
+import { foldTop } from "../src/domain/threads";
+import { BucketUnit, UsageRange } from "../src/domain/usage";
+import exampleConfig from "../config/board.example.json" with { type: "json" };
+import { SERVER_TIME } from "./fixture";
+
+const MS_PER_HOUR = 3_600_000;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
+const THOUSAND = 1_000;
+const WINDOW_START = "2026-11-10T08:00:00.000Z";
+const WINDOW_RESET = "2026-11-17T08:00:00.000Z";
+/** The 30 day range holds four resets, so it touches five weekly windows (the one running at its start, and the four that began after). */
+export const MONTH_RESETS = ["2026-10-20T08:00:00.000Z", "2026-10-27T08:00:00.000Z", "2026-11-03T08:00:00.000Z", WINDOW_START];
+export const MONTH_WINDOWS = MONTH_RESETS.length + 1;
+
+interface DemoThread {
+  key: string;
+  name: string;
+  kind: ThreadKind;
+  environments: string[];
+  /** Tokens per point of the cap; null: a chat, which reports none. */
+  tokensPerPoint: number | null;
+  /** Points per bucket on a typical bucket of the range (the shape is made by `shape`). */
+  weight: number;
+}
+
+/** Seven threads, so the chart draws five and sums two as "Everything else"; the chat has points and no tokens. */
+export const DEMO_THREADS: DemoThread[] = [
+  { key: "demo-app/session-main", name: "main session · demo-app", kind: ThreadKind.Agent, environments: ["Laptop"], tokensPerPoint: 600_000, weight: 1.6 },
+  { key: "demo-app/session-night", name: "Night builds · demo-app", kind: ThreadKind.Agent, environments: ["Cloud VM"], tokensPerPoint: 700_000, weight: 1.1 },
+  { key: "chat:Claude chat", name: "Claude chat", kind: ThreadKind.Chat, environments: [], tokensPerPoint: null, weight: 0.7 },
+  { key: "notes-site/session-refine", name: "Refine ideas · notes-site", kind: ThreadKind.Agent, environments: ["Laptop"], tokensPerPoint: 800_000, weight: 0.5 },
+  { key: "tools/session-clean", name: "Cleanup · tools", kind: ThreadKind.Agent, environments: ["Laptop", "Cloud VM"], tokensPerPoint: 1_500_000, weight: 0.4 },
+  { key: "demo-app/session-docs", name: "Docs pass · demo-app", kind: ThreadKind.Agent, environments: ["Laptop"], tokensPerPoint: 900_000, weight: 0.12 },
+  { key: "tools/session-lint", name: "Lint sweep · tools", kind: ThreadKind.Agent, environments: ["Cloud VM"], tokensPerPoint: 900_000, weight: 0.05 },
+];
+
+interface RangeShape {
+  bucketUnit: BucketUnit;
+  count: number;
+  stepMs: number;
+  from: string;
+}
+
+const NOW_MS = Date.parse(SERVER_TIME);
+
+function shapeOf(range: UsageRange): RangeShape {
+  if (range === UsageRange.Day) return { bucketUnit: BucketUnit.Hour, count: 24, stepMs: MS_PER_HOUR, from: new Date(NOW_MS - 24 * MS_PER_HOUR).toISOString() };
+  if (range === UsageRange.Month) {
+    const from = new Date(NOW_MS - 30 * MS_PER_DAY).toISOString();
+    return { bucketUnit: BucketUnit.Day, count: 31, stepMs: MS_PER_DAY, from };
+  }
+  return { bucketUnit: BucketUnit.SixHours, count: 22, stepMs: 6 * MS_PER_HOUR, from: WINDOW_START };
+}
+
+/** A deterministic wave per thread, so the lines differ and the figures are stable. */
+function pointsAt(thread: DemoThread, index: number, bucket: number, range: UsageRange): number {
+  const scale = range === UsageRange.Month ? 6 : range === UsageRange.Day ? 0.35 : 1;
+  return Number((thread.weight * scale * (((bucket * 7 + index * 3) % 5) + 1) / 3).toFixed(3));
+}
+
+function bucketKey(startMs: number, unit: BucketUnit): string {
+  return new Date(startMs).toISOString().slice(0, unit === BucketUnit.Day ? 10 : 13);
+}
+
+const sum = (values: number[]): number => values.reduce((a, b) => a + b, 0);
+
+/** The Worker's answer for the demo threads: the chart lines are made by the Worker's own `foldTop`, so the fixture cannot drift from the rule. */
+export function demoConsumption(range: UsageRange = UsageRange.Window): ConsumptionPageResponse {
+  const shape = shapeOf(range);
+  const fromMs = Date.parse(shape.from);
+  const buckets = Array.from({ length: shape.count }, (_, i) => {
+    const startMs = fromMs + i * shape.stepMs;
+    return { key: bucketKey(startMs, shape.bucketUnit), start: new Date(startMs).toISOString(), end: new Date(startMs + shape.stepMs).toISOString() };
+  });
+  const points = DEMO_THREADS.map((thread, index) => buckets.map((_, bucket) => pointsAt(thread, index, bucket, range)));
+  const tokens = DEMO_THREADS.map((thread, index) => points[index]?.map((p) => Math.round(p * (thread.tokensPerPoint ?? 0))) ?? []);
+  const agents = DEMO_THREADS.filter((thread) => thread.kind === ThreadKind.Agent);
+  const pointSeries = foldTop(new Map(DEMO_THREADS.map((thread, index) => [thread.key, points[index] ?? []])));
+  const tokenSeries = foldTop(new Map(agents.map((thread) => [thread.key, tokens[DEMO_THREADS.indexOf(thread)] ?? []])));
+  const totalTokens = sum(agents.map((thread) => sum(tokens[DEMO_THREADS.indexOf(thread)] ?? [])));
+  const place = (series: typeof pointSeries, key: string): number | null => series.find((line) => line.key === key)?.colorIndex ?? null;
+  const threads: ConsumptionThreadDto[] = DEMO_THREADS.map((thread, index) => {
+    const tokenSum = thread.kind === ThreadKind.Chat ? null : sum(tokens[index] ?? []);
+    return {
+      key: thread.key,
+      kind: thread.kind,
+      name: thread.name,
+      environments: thread.environments,
+      tokens: tokenSum,
+      share: tokenSum === null ? null : tokenSum / totalTokens,
+      points: sum(points[index] ?? []),
+      colors: { [Measure.Points]: place(pointSeries, thread.key), [Measure.Tokens]: place(tokenSeries, thread.key) },
+    };
+  }).sort((a, b) => (b.tokens ?? -1) - (a.tokens ?? -1));
+  const toDto = (series: typeof pointSeries) => series.map(({ key, colorIndex, values }) => ({ thread_key: key, color_index: colorIndex, values }));
+  return {
+    server_time: SERVER_TIME,
+    range,
+    from: shape.from,
+    plan: "Plan One",
+    bucket_unit: shape.bucketUnit,
+    buckets,
+    resets: range === UsageRange.Month ? MONTH_RESETS : [],
+    window_resets_at: WINDOW_RESET,
+    weekly_windows: range === UsageRange.Month ? MONTH_WINDOWS : 1,
+    points_ready: true,
+    totals: { tokens: totalTokens, points: sum(threads.map((thread) => thread.points ?? 0)) },
+    threads,
+    measures: { [Measure.Points]: toDto(pointSeries), [Measure.Tokens]: toDto(tokenSeries) },
+    time_zone: "UTC",
+    utc_offset_minutes: 0,
+    palette: threadSeries(configFromRecord(exampleConfig).usage.series),
+    palettes: { light: exampleConfig.palettes.light, dark: exampleConfig.palettes.dark },
+  };
+}
+
+/** A range with no threads at all: the empty card. */
+export function emptyConsumption(range: UsageRange = UsageRange.Window): ConsumptionPageResponse {
+  const shape = shapeOf(range);
+  return {
+    ...demoConsumption(range),
+    from: shape.from,
+    buckets: [],
+    resets: [],
+    totals: { tokens: 0, points: 0 },
+    threads: [],
+    measures: { [Measure.Points]: [], [Measure.Tokens]: [] },
+  };
+}
+
+/** Tokens as the page shows them, for the assertions ("1.6 M", "900k"). */
+export function tokensText(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(tokens >= 10_000_000 ? 0 : 1)} M`;
+  return `${Math.round(tokens / THOUSAND)}k`;
+}

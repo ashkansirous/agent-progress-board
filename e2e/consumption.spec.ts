@@ -1,0 +1,237 @@
+import { expect, type Page, test } from "@playwright/test";
+import exampleConfig from "../config/board.example.json" with { type: "json" };
+import type { ConsumptionPageResponse } from "../src/api/consumptionDto";
+import { UsageRange } from "../src/domain/usage";
+import { demoConsumption, DEMO_THREADS, emptyConsumption, MONTH_WINDOWS, tokensText } from "./consumptionFixture";
+import { demoBoard, SERVER_TIME } from "./fixture";
+import { expectLoadingAfterDelay, pausedClock } from "./loadingClock";
+import { demoUsage } from "./usageFixture";
+
+const CONSUMPTION_ROUTE = "**/api/consumption?*";
+const BOARD_ROUTE = "**/api/board";
+const USAGE_ROUTE = "**/api/usage?*";
+const PAGE = "/#/consumption";
+const TABS = ["Board", /^Active work\d*$/, "Consumption", "Usage"];
+
+const isPhone = () => test.info().project.name === "phone";
+const scheme = () => (isPhone() ? "dark" : "light");
+const palette = () => exampleConfig.palettes[scheme()] as Record<string, string>;
+const seriesColour = (index: number) => (exampleConfig.usage.series[index] as { light: string; dark: string })[scheme()];
+
+type Answer = (url: URL) => ConsumptionPageResponse | number;
+
+const rangeOf = (url: URL): UsageRange => url.searchParams.get("range") as UsageRange;
+
+/** Fakes GET /api/consumption; `answer` sees each request's URL and returns a body or an HTTP status. */
+async function serveConsumption(page: Page, answer: Answer = (url) => demoConsumption(rangeOf(url))) {
+  const urls: URL[] = [];
+  await page.route(CONSUMPTION_ROUTE, (route) => {
+    const url = new URL(route.request().url());
+    urls.push(url);
+    const body = answer(url);
+    return typeof body === "number" ? route.fulfill({ status: body, body: "{}" }) : route.fulfill({ json: body });
+  });
+  return urls;
+}
+
+async function openConsumption(page: Page, answer?: Answer) {
+  await page.clock.setFixedTime(new Date(SERVER_TIME));
+  const urls = await serveConsumption(page, answer);
+  await page.goto(PAGE);
+  await expect(page.getByRole("heading", { level: 1, name: "Consumption" })).toBeVisible();
+  return urls;
+}
+
+const rangeButton = (page: Page, name: string) => page.getByRole("group", { name: "Time range" }).getByRole("button", { name, exact: true });
+const measureButton = (page: Page, name: string) => page.getByRole("group", { name: "Measure" }).getByRole("button", { name, exact: true });
+const rows = (page: Page) => page.locator("tbody tr[data-thread]");
+const chart = (page: Page) => page.getByTestId("consumption-chart");
+const lines = (page: Page) => chart(page).locator("path");
+const legend = (page: Page) => page.locator("section[aria-labelledby='consumption-line-h'] > div").nth(1).locator("> span");
+
+async function css(page: Page, selector: string, property: string): Promise<string> {
+  return page.locator(selector).first().evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property);
+}
+
+function rgbOf(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+test.describe("consumption page", () => {
+  test("the tab sits between Active work and Usage on every page that has the tab bar", async ({ page }) => {
+    await page.route(BOARD_ROUTE, (route) => route.fulfill({ json: demoBoard() }));
+    await page.route(USAGE_ROUTE, (route) => route.fulfill({ json: demoUsage() }));
+    await serveConsumption(page);
+    for (const [address, heading] of [["/", "Board"], ["/#/active", "Active work"], [PAGE, "Consumption"], ["/#/usage", "Usage"]] as const) {
+      await page.goto(address);
+      await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Views" }).getByRole("link")).toHaveText(TABS);
+    }
+    await expect(page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Usage" })).toHaveAttribute("aria-current", "page");
+    await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Consumption" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Consumption" })).toBeVisible();
+    expect(page.url()).toContain("#/consumption");
+  });
+
+  test("this week: the header, both tiles, the legend, and a table that matches the data", async ({ page }) => {
+    const urls = await openConsumption(page);
+    const data = demoConsumption(UsageRange.Window);
+    expect(urls[0]?.searchParams.get("range")).toBe("window");
+    if (!isPhone()) {
+      await expect(page.locator(".header-text .subtitle")).toHaveText(/^Who used the cap, when, and what to change · Tue 10 08:00 to now \(window resets Tue 17 Nov, 08:00\) · updated \d\d:\d\d$/);
+    }
+    await expect(rangeButton(page, "This week")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("Totals")).toContainText("Used in this range");
+    await expect(page.getByLabel("Totals")).toContainText(tokensText(data.totals.tokens));
+    await expect(page.getByLabel("Totals")).toContainText("Biggest user");
+    await expect(page.getByLabel("Totals")).toContainText(data.threads[0]?.name ?? "");
+    await expect(page.getByLabel("Totals")).toContainText("of this week’s cap");
+    await expect(legend(page)).toHaveCount(6);
+    await expect(legend(page).last()).toHaveText("Everything else");
+    await expect(rows(page)).toHaveCount(DEMO_THREADS.length);
+    await expect(rows(page).first().locator("th")).toContainText(data.threads[0]?.name ?? "");
+    await expect(rows(page).first().locator("td").first()).toHaveText(tokensText(data.threads[0]?.tokens ?? 0));
+    await expect(page.getByRole("row", { name: /All threads/ })).toContainText("100%");
+    await expect(page.locator("caption")).toHaveText("Each thread in this week");
+  });
+
+  test("a chat has points and dashes under Tokens and Share, with the note; several environments read \"several\"", async ({ page }) => {
+    await openConsumption(page);
+    const chat = rows(page).filter({ hasText: "Claude chat" });
+    await expect(chat.locator("td").first()).toHaveText("–");
+    await expect(chat.locator("td").nth(1)).toHaveText("–");
+    await expect(chat.locator("td").last()).toHaveText(/%$/);
+    await expect(rows(page).filter({ hasText: "Cleanup · tools" })).toContainText("several");
+    await expect(rows(page).filter({ hasText: "main session" })).toContainText("Laptop");
+    await expect(page.getByText("Chats report no tokens: their points are estimated from when they were active.")).toBeVisible();
+  });
+
+  test("the chart draws five threads and Everything else in the config colours, with a tooltip listing every thread", async ({ page }) => {
+    await openConsumption(page);
+    await expect(lines(page)).toHaveCount(6);
+    const strokes = await lines(page).evaluateAll((paths) => paths.map((path) => path.getAttribute("stroke")));
+    expect(strokes.slice().reverse()).toEqual([0, 1, 2, 3, 4].map(seriesColour).concat(["var(--otherC)"]));
+    const swatch = legend(page).last().locator("span").first();
+    expect(await swatch.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rgbOf(palette().otherC ?? ""));
+    const tip = await chart(page).locator("rect title").first().textContent();
+    expect(tip?.startsWith("Tue 10 08:00: ")).toBe(true);
+    for (const name of ["main session", "Night builds", "Claude chat", "Refine ideas", "Cleanup", "Everything else"]) expect(tip).toContain(name);
+    await expect(chart(page).getByText("Reset")).toHaveCount(0);
+  });
+
+  test("the measure switch moves the same threads between % of the cap and tokens", async ({ page }) => {
+    await openConsumption(page);
+    await expect(page.getByText("Points of the cap per 6 h · hover a point for every thread")).toBeVisible();
+    await expect(measureButton(page, "% of the cap")).toHaveAttribute("aria-pressed", "true");
+    await measureButton(page, "Tokens").click();
+    await expect(measureButton(page, "Tokens")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("Tokens per 6 h · hover a point for every thread")).toBeVisible();
+    // The chat reports no tokens, so it has no line in tokens; its row stays in the table.
+    await expect(lines(page)).toHaveCount(6);
+    await expect(legend(page).filter({ hasText: "Claude chat" })).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(DEMO_THREADS.length);
+    const tip = await chart(page).locator("rect title").first().textContent();
+    expect(tip).toMatch(/main session \d+k|main session \d(\.\d)? M/);
+  });
+
+  test("24 h: hourly buckets, the last 24 hours, and the range goes to the Worker", async ({ page }) => {
+    const urls = await openConsumption(page);
+    await rangeButton(page, "24 h").click();
+    await expect(page.locator("caption")).toHaveText("Each thread in the last 24 hours");
+    await expect(rangeButton(page, "24 h")).toHaveAttribute("aria-pressed", "true");
+    expect(urls.at(-1)?.searchParams.get("range")).toBe("24h");
+    expect(urls.at(-1)?.searchParams.get("utc_offset")).toBe("0");
+    await expect(page.getByText("Points of the cap per 1 h · hover a point for every thread")).toBeVisible();
+    await expect(page.getByLabel("Totals")).toContainText("of the weekly cap");
+    expect(await chart(page).locator("rect title").count()).toBe(24);
+  });
+
+  test("30 days: points are summed (pts), never a percent, and the resets are marked", async ({ page }) => {
+    await openConsumption(page);
+    await rangeButton(page, "30 days").click();
+    await expect(page.locator("caption")).toHaveText("Each thread in the last 30 days");
+    await expect(page.getByLabel("Totals")).toContainText(`summed over the ${MONTH_WINDOWS} weekly windows it touches`);
+    const cap = rows(page).first().locator("td").last();
+    await expect(cap).toHaveText(/^\d+ pts$/);
+    await expect(page.getByRole("row", { name: /All threads/ })).toContainText(/\d+ pts$/);
+    await expect(page.getByTestId("consumption-reset")).toHaveCount(4);
+    await expect(page.getByTestId("consumption-reset").first()).toContainText("Reset");
+    await expect(page.getByLabel("Totals")).toContainText(/\d+ cap points/);
+    expect(await chart(page).locator("rect title").count()).toBe(31);
+  });
+
+  test("a thread whose cost is unknown shows a dash in Of the cap, never 0", async ({ page }) => {
+    await openConsumption(page, (url) => {
+      const data = demoConsumption(rangeOf(url));
+      const [first, ...rest] = data.threads;
+      return { ...data, threads: first ? [{ ...first, points: null }, ...rest] : rest, totals: { ...data.totals, points: null } };
+    });
+    await expect(rows(page).first().locator("td").last()).toHaveText("–");
+    await expect(page.getByRole("row", { name: /All threads/ }).locator("td").last()).toHaveText("–");
+  });
+
+  test("the phone draws a 360 wide chart with no end labels", async ({ page }) => {
+    test.skip(!isPhone(), "phone layout only");
+    await openConsumption(page);
+    await expect(chart(page)).toHaveAttribute("viewBox", "0 0 360 230");
+    await expect(chart(page).locator("text", { hasText: /^Claude chat$/ })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Views" })).toBeVisible();
+  });
+
+  test("the desktop chart is 1000 wide and names its top four threads at the line ends", async ({ page }) => {
+    test.skip(isPhone(), "desktop layout only");
+    await openConsumption(page);
+    await expect(chart(page)).toHaveAttribute("viewBox", "0 0 1000 300");
+    await expect(chart(page).locator("text", { hasText: /^main session$/ })).toHaveCount(1);
+    await expect(chart(page).locator("text", { hasText: /^Night builds$/ })).toHaveCount(1);
+  });
+
+  test("a wait over 500 ms shows the loading card, after the 500 ms and not before", async ({ page }) => {
+    await pausedClock(page);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const closed = new Promise<void>((resolve) => page.once("close", () => resolve()));
+    let markRequested: () => void = () => {};
+    const requested = new Promise<void>((resolve) => {
+      markRequested = resolve;
+    });
+    await page.route(CONSUMPTION_ROUTE, async (route) => {
+      markRequested();
+      await Promise.race([gate, closed]);
+      await route.fulfill({ json: demoConsumption() }).catch(() => {});
+    });
+    await page.goto(PAGE);
+    await requested;
+    await expectLoadingAfterDelay(
+      page,
+      () => expect(page.getByText("Loading consumption…")).toHaveCount(0),
+      () => expect(page.getByRole("status", { name: "Loading consumption…" })).toBeVisible(),
+    );
+    expect(await css(page, ".state-card", "background-color")).toBe(rgbOf(palette().card ?? ""));
+    release();
+    await expect(rows(page)).toHaveCount(DEMO_THREADS.length);
+    await expect(page.getByText("Loading consumption…")).toHaveCount(0);
+  });
+
+  test("a range with no use shows the empty card naming the range", async ({ page }) => {
+    await openConsumption(page, (url) => (rangeOf(url) === UsageRange.Day ? emptyConsumption(UsageRange.Day) : demoConsumption(rangeOf(url))));
+    await rangeButton(page, "24 h").click();
+    await expect(page.getByText("No usage in this range")).toBeVisible();
+    await expect(page.getByText("No agent or chat reported tokens in the last 24 hours. Pick a longer range to see earlier use.")).toBeVisible();
+    await expect(rows(page)).toHaveCount(0);
+  });
+
+  test("a failed load shows the status and Retry loads again", async ({ page }) => {
+    let failing = true;
+    await openConsumption(page, (url) => (failing ? 503 : demoConsumption(rangeOf(url))));
+    await expect(page.getByText("Couldn’t load consumption")).toBeVisible();
+    await expect(page.getByText("The usage API answered 503 (service unavailable).")).toBeVisible();
+    expect(await css(page, ".state-card svg", "stroke")).toBe(rgbOf(palette().danger ?? ""));
+    failing = false;
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(rows(page)).toHaveCount(DEMO_THREADS.length);
+  });
+});

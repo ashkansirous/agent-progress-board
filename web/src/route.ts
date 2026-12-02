@@ -2,6 +2,8 @@
 export enum Route {
   Board = "board",
   Active = "active",
+  /** What each thread used, by range (Slice 68). */
+  Consumption = "consumption",
   Usage = "usage",
   /** The "Set up a chat" panel (Slice 19); reached by a link on the board, not a tab. */
   Setup = "setup",
@@ -10,6 +12,7 @@ export enum Route {
 export const ROUTE_HASH: Record<Route, string> = {
   [Route.Board]: "#/",
   [Route.Active]: "#/active",
+  [Route.Consumption]: "#/consumption",
   [Route.Usage]: "#/usage",
   [Route.Setup]: "#/setup",
 };
@@ -98,6 +101,7 @@ export function activeKeyOf(hash: string): string | null {
 
 export function routeOf(hash: string): Route {
   if (hash === ROUTE_HASH[Route.Usage]) return Route.Usage;
+  if (hash === ROUTE_HASH[Route.Consumption]) return Route.Consumption;
   if (hash === ROUTE_HASH[Route.Setup]) return Route.Setup;
   if (hash === ROUTE_HASH[Route.Active] || hash.startsWith(ACTIVE_PREFIX)) return Route.Active;
   return Route.Board;

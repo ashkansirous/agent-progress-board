@@ -46,7 +46,9 @@
     "series": [
       { "light": "#2a78d6", "dark": "#3987e5" },
       { "light": "#eb6834", "dark": "#d95926" },
-      { "light": "#1baf7a", "dark": "#199e70" }
+      { "light": "#1baf7a", "dark": "#199e70" },
+      { "light": "#eda100", "dark": "#c98500" },
+      { "light": "#e87ba4", "dark": "#d55181" }
     ]
   },
   "types": {
@@ -186,7 +188,13 @@
       "bugFg": "#B42318",
       "probBg": "#EFE7FB",
       "probBd": "#D6C4F2",
-      "probFg": "#6B2FBF"
+      "probFg": "#6B2FBF",
+      "otherC": "#8A93A1",
+      "goodBg": "#DDF3E9",
+      "goodBd": "#A8DCC4",
+      "findBg": "#DDF3F0",
+      "findBd": "#A9DDD5",
+      "findFg": "#0B6B60"
     },
     "dark": {
       "page": "#0E1014",
@@ -255,7 +263,13 @@
       "bugFg": "#FF9B94",
       "probBg": "#2C1F45",
       "probBd": "#46336B",
-      "probFg": "#C9A7FF"
+      "probFg": "#C9A7FF",
+      "otherC": "#6B7383",
+      "goodBg": "#123628",
+      "goodBd": "#1E4A37",
+      "findBg": "#123631",
+      "findBd": "#1F5249",
+      "findFg": "#6FD8C9"
     }
   }
 }

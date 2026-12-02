@@ -6,7 +6,9 @@
 
 **Touches:** new `src/domain/forecast.ts`, `src/application/consumption.ts`, `src/api/consumptionDto.ts`, new
 `web/src/ForecastCard.tsx`, `web/src/ConsumptionPage.tsx`, `web/src/strings.ts`, `test/forecast.test.ts`,
-`e2e/consumption.spec.ts`.
+`e2e/consumption.spec.ts`, `e2e/consumptionFixture.ts`.
+
+*In progress (wave 2026-12-02), draft PR.*
 
 ## Why
 

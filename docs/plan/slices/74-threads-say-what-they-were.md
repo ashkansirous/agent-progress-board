@@ -1,0 +1,78 @@
+### Slice 74 — Consumption threads say what they were: task, role and helpers
+
+*Planned 2026-12-02 from the owner's complaint about the Consumption page (Slice 68).*
+
+**Migrations:** `0015` (one nullable column, see Decision 2).
+
+**Product:** agent-progress-board.
+
+**Touches:** `src/domain/threads.ts`, `src/application/consumption.ts`, `src/application/ports.ts`,
+`src/application/usage.ts`, `src/infrastructure/d1Repository.ts`, `src/mcp/schemas.ts` (`reportUsageShape`),
+`src/api/consumptionDto.ts`, `migrations/0015_usage_label.sql` (new), `plugin/scripts/usage-tick.mjs`,
+`plugin/scripts/usage-report.mjs`, `web/src/ConsumptionTable.tsx`, `web/src/ConsumptionChart.tsx`,
+`web/src/consumptionApi.ts`, `web/src/strings.ts`, `docs/clients.md`, `test/threads.test.ts`,
+`test/consumption.test.ts`, `plugin/scripts/usage-tick.test.mjs`, `e2e/consumption.spec.ts`,
+`e2e/consumptionFixture.ts`.
+
+## Why
+
+The owner, 2026-12-02, on the Consumption page: "why the thread only says a gibrish thread name, instead of saying
+which task and which agent it was? for example, what the fuck was readthestupidtext/session-70214756-... laptop?! I
+wouldnt know. It should say what it was doing, was it the orchestrator? the implementor ? the reviewer or what! and
+what was the task it was implementing. this is not useful at all".
+
+Grounding (2026-12-02, origin/main 9580c3f):
+- A thread is named by the title of the item whose key equals the thread key (`namesOf`,
+  `src/application/consumption.ts:110-113`). The thread key is `<project>/session-<id>`, but a session's card is
+  `<project>/task-<id>` or `<project>/slice-<N>`, so most threads never match and show the raw key.
+- Each usage sample already carries `task_key` (the card the session reported, else the session key;
+  `plugin/scripts/usage-tick.mjs:383-401`) and `agent_kind` (a helper's agent type from its `.meta.json`, else `main`;
+  `plugin/scripts/usage-report.mjs:184`, `usage-tick.mjs:401`). Both are stored and never read back by the page.
+- `threadOf` folds helpers (`/agent-<id>`) into their parent, so the reviewer or builder use is not visible.
+- Nothing sends a session title or first prompt. Claude Code gives hooks `session_title` only for a custom title
+  (SessionStart and UserPromptSubmit input; docs, hooks page) and no field or env var telling a hook it runs under
+  `claude -p`. The transcript's own records carry `"entrypoint":"cli"` or `"sdk-cli"` (read 2026-12-02 from a local
+  transcript; not documented, so it is a hint, never required).
+- Slice 68's *Follow-ups* already noted "the session label the client sent ... does not exist yet"; this slice builds it.
+
+## Decisions (owner's "plan it" on the recommended design, 2026-12-02)
+
+1. **Name, never the key.** A thread's name is, in order: the title of the card its newest sample's `task_key` points to
+   (when that key is not the session key itself); else the title of the item whose key equals the thread key; else the
+   label the client sent (Decision 2); else "Unnamed session" plus the short id (first 8 characters). The raw key is
+   never the shown name; it stays in the tooltip/title attribute. One function, `threadNameOf` in
+   `src/domain/threads.ts`.
+2. **The client sends a label.** `report_usage` gains an optional `label` (string, at most 120 characters): the
+   session's custom title (`session_title`) when set, else the first 80 characters of its first user prompt, one line,
+   with slash-command wrappers removed (`/run-all-waves wave 6` stays readable). Stored in a new nullable column
+   `usage_samples.label` (migration 0015); the page reads the newest non-null label per thread. It is reported data,
+   not derived.
+3. **Role.** Each thread shows a role word. For a main session: the env var `AGENT_BOARD_ROLE` when set (any short text,
+   at most 40 characters, sent as `agent_kind`; a night driver sets it, e.g. "night wave", "housekeeping"), else
+   "headless session" when the transcript's first record says `"entrypoint":"sdk-cli"`, else "chat". For a helper: its
+   agent type as already sent (`agent_kind`), e.g. "code-review-pass", "implement-slice". `docs/clients.md` documents
+   `AGENT_BOARD_ROLE`. No owner project names or agent lists in the repo: the role is shown as sent.
+4. **Helpers under their thread.** The thread row stays the sum (Slice 68 rule unchanged: `threadOf` folds helpers).
+   The table row opens to list each helper: role, its description when the helper's `.meta.json` has one (else none),
+   tokens and share of the thread. The chart keeps one line per thread.
+5. **Environment** stays under the name as today (e.g. "laptop").
+
+## Work
+
+- [ ] A. Board: migration 0015, `label` in `reportUsageShape` and the sample write; `threadNameOf` and the helper
+      breakdown (`helpersOf`) in `src/domain/threads.ts`; `namesOf` replaced by a read of the newest `task_key`,
+      `label` and `agent_kind` per thread; DTO gains `role`, `helpers: {key, role, description, tokens, share}[]`.
+- [ ] B. Plugin: `usage-tick.mjs` sends `label` (custom title, else first prompt start) and the main session's role
+      (`AGENT_BOARD_ROLE`, else entrypoint hint, else "chat"); helpers keep their agent type.
+- [ ] C. Page: name and role in the chart legend and table; a row expands to its helpers; strings in `strings.ts`;
+      the loading state rule unchanged.
+- [ ] D. Tests: unit for `threadNameOf` order (task card, own card, label, fallback, never the key) and helpers;
+      plugin test for the label and role; e2e for the expanded row.
+
+## Verification
+
+- `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:e2e`.
+- After the release: `/api/consumption?range=window` on the live board lists no thread whose name starts with
+  `<project>/session-`, and each thread has a role; a night session started with `AGENT_BOARD_ROLE` shows that role.
+
+## Not yet verified

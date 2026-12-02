@@ -1,12 +1,12 @@
 ### Slice 73 — Slice 59 check-pass follow-ups
 
-*Planned 2026-12-02 by the wave 2 coordinator from Slices 59 and 68's reviews. Not started.*
+*Planned 2026-12-02 by the wave 2 coordinator from Slices 59 and 68's reviews. In progress (claimed 2026-12-02, night 2026-12-02-0136 wave 6).*
 
 **Product:** agent-progress-board.
 
 **Migrations:** none.
 
-**Touches:** `src/domain/steps.ts`, `src/domain/stepTypes.ts`, `src/domain/docSync.ts`, `src/application/board.ts`, `web/src/BoardPage.tsx`, `src/application/consumption.ts`, `src/application/ports.ts`, `src/infrastructure/d1Repository.ts`, `test/`.
+**Touches:** `src/domain/steps.ts`, `src/domain/stepTypes.ts`, `src/domain/docSync.ts`, `src/application/board.ts`, `web/src/BoardPage.tsx`, `src/application/consumption.ts`, `src/application/ports.ts`, `src/infrastructure/d1Repository.ts`, `src/application/usage.ts`, `src/domain/capCost.ts`, `src/api/boardDto.ts`, `test/`.
 
 ## Why
 

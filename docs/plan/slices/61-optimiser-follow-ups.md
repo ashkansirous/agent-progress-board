@@ -6,7 +6,20 @@
 
 *Checked 2026-11-26 by plan-cleanup-check against origin/main (8e7c155 is the last optimiser commit): keep open. All 7 items are still unbuilt (maxGap Infinity at detectors.mjs:168, `compactions === 0` at :291, `new Date(parsed.now)` unchecked at optimise.mjs:38). No waits, no outside events.*
 
-**Touches:** `plugin/scripts/optimiser/detectors.mjs`, `plugin/scripts/optimiser/optimise.mjs`, their tests
+*In progress (wave 2026-12-02), draft PR.*
+
+**Touches:** `plugin/scripts/optimiser/detectors.mjs`, `plugin/scripts/optimiser/optimise.mjs`, the optimiser's config thresholds file (if the thresholds live outside these two), `plugin/scripts/optimiser/*.test.mjs`
+
+**Migrations:** none.
+
+## Decisions (coordinator, 2026-12-02, from the premise check)
+
+1. Serial detector: `maxGap` comes from the thresholds config with a default of 30 minutes (`maxGapMinutes: 30`); never Infinity. A run joins a chain only when it starts within `maxGap` of the previous run's end.
+2. Duplicate detector: "a fix ran between" means a different process key finished a step on the same card between the two runs; such a repeat is not flagged. Only back-to-back repeats on one card count.
+3. Context bloat: a row with no `compactions` field is unknown and skipped; the report prints one line `context-bloat: <n> runs skipped, compactions not recorded` when n > 0. `0` still means none.
+4. `--now`: an unparsable value exits 2 with `invalid --now: <value>` before any read.
+5. Discovery: findings for a project found by discovery close after a full read of that project, the same as a named project; the discovery notice marks partial only the projects whose read was actually partial.
+6. Ranking: findings rank by estimated tokens wasted per week (descending), ties by seconds wasted; the report header states that rule in one line. No mixed-unit sum.
 
 ## Why
 

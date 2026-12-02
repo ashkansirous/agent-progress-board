@@ -850,6 +850,13 @@ export function safeLinkPath(link) {
 
 const SLICE_FILE_NAME = /^(\d+[a-z]*)-.+\.md$/i;
 
+// A real slice file: `NN-*.md` with a non-zero number, not a template (`00-template.md`).
+function isSliceFileName(name) {
+  const match = SLICE_FILE_NAME.exec(name);
+  // A number above zero: `00-*.md` (and `00a-*.md`) is the template, so no name test is needed.
+  return Boolean(match) && Number.parseInt(match[1], 10) > 0;
+}
+
 // The slice files named for one number: the whole number before the first dash, nothing else ("3-1-x.md" is slice 3).
 export function filesForSlice(names, number) {
   return names.filter((name) => {
@@ -936,14 +943,20 @@ export function collect(parsed, env = process.env) {
   const doneText = source.read(DONE_PATH) || '';
   const built = builtWithChecks(doneText, unverifiedText, rows);
   const slices = readSliceTexts(source, [...rows, ...built]);
+  const hasSliceFiles = source.list(SLICES_DIR).some(isSliceFileName);
   const snapshot = buildSnapshot({
     project, planText, unverifiedText, doneText,
     sliceTexts: slices.texts,
     repoUrl: parsed['repo-url'] || (parsed.root ? '' : remoteUrl(repo)),
   });
   const notices = [...slices.notices, ...snapshot.notices, ...unparkedNotices(readParked(parsed.parked), rows)];
-  if (!rows.length) notices.push('sync-docs: status table empty, sending an empty snapshot: the board closes the project\'s doc-synced items it holds (closed= counts them, 0 when it holds none)\n');
-  return { project, ...snapshot, notices };
+  // Slice 66 Decision 2: a zero-item snapshot beside slice files would close every doc-synced item the board holds, so
+  // it is never sent; a snapshot holding anything is sent, empty table or not (wind-down must close finished cards).
+  const skip = !snapshot.items.length && hasSliceFiles
+    ? 'the snapshot holds no items and docs/plan/slices has slice files (sending would close the board\'s doc-synced items)'
+    : null;
+  if (!rows.length && !skip && !snapshot.items.length) notices.push('sync-docs: status table empty, sending an empty snapshot: the board closes the project\'s doc-synced items it holds (closed= counts them, 0 when it holds none)\n');
+  return { project, ...snapshot, notices, skip };
 }
 
 function reportNotices(snapshot) {
@@ -982,6 +995,7 @@ export async function main(argv, env = process.env) {
   }
   if (!snapshot) return process.stderr.write('sync-docs: no plan.md with a recognised status table, nothing sent\n');
   reportNotices(snapshot);
+  if (snapshot.skip) return process.stderr.write(`sync-docs: skipped, ${snapshot.skip}, nothing sent\n`);
   if (argv.includes('--dry-run')) return process.stdout.write(`${JSON.stringify(snapshot.items, null, 2)}\n`);
   const config = resolveConfig(env);
   if (!config) return;

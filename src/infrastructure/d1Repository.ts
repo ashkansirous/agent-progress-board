@@ -46,6 +46,7 @@ import { IDENTITY_TRIM_CHARS } from "../domain/capCost";
 import { partLetterOf } from "../domain/parts";
 import { parseStoredSteps } from "../domain/steps";
 import type { StepRun } from "../domain/stepRuns";
+import { OPEN_FINDING_STATUSES, type SuggestionCard } from "../domain/suggestions";
 import type { ModelTokens, TimeSource } from "../domain/stepTypes";
 import type { ReportInput } from "../domain/upsert";
 
@@ -777,6 +778,11 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     return attachEvents((items?.results ?? []) as SyncItemRow[], (events?.results ?? []) as EventRow[], parents);
   }
 
+  async suggestionCards(reportKeyMark: string, cutoff: string): Promise<SuggestionCard[]> {
+    const { results } = await this.db.prepare(SUGGESTION_CARDS).bind(reportKeyMark, cutoff).all<SuggestionCard>();
+    return results;
+  }
+
   async eventsFor(key: string): Promise<ItemEvent[]> {
     const { results } = await this.db
       .prepare("SELECT at, status, source, note FROM events WHERE item_key = ?1 ORDER BY at DESC, id DESC")
@@ -815,6 +821,20 @@ interface StepListDbRow {
   updated_at: string;
   steps: string | null;
 }
+
+/**
+ * ?1 the report key part (matched as plain text, never a LIKE pattern), ?2 the report age cutoff (Slice 70 Decision 10).
+ * Every finding card is read (closed and archived ones only for their keys, so their text is not loaded), and the report
+ * cards that are not archived and were created after the cutoff. Deliberately reads archived findings: that is how a
+ * suggestion of an archived finding is dropped.
+ */
+const OPEN_FINDING_LIST = OPEN_FINDING_STATUSES.map((status) => `'${status}'`).join(", ");
+const SUGGESTION_CARDS = `SELECT key, project, type, status, archived_at, created_at,
+    CASE WHEN archived_at IS NULL AND type = 'finding' AND status IN (${OPEN_FINDING_LIST}) THEN details_md
+         WHEN type = 'unplanned' THEN details_md ELSE NULL END AS details_md
+  FROM items
+  WHERE type = 'finding'
+    OR (type = 'unplanned' AND archived_at IS NULL AND instr(key, ?1) > 0 AND created_at > ?2)`;
 
 /** ?1 the earliest update, ?2 one project or NULL, ?3 the most items. A new read of items keeps `archived_at IS NULL` (Slice 50). */
 const STEP_LISTS_SINCE = `SELECT key, project, agent, updated_at, steps FROM items

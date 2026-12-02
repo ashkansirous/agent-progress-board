@@ -3,6 +3,7 @@ import type { SyncRow, SyncWrite } from "../domain/docSync";
 import type { Item, ItemEvent, ItemStatus, ItemType, ItemWithEvents } from "../domain/item";
 import type { ExpiryRow } from "../domain/stale";
 import type { StepRun } from "../domain/stepRuns";
+import type { SuggestionCard } from "../domain/suggestions";
 import type { Step } from "../domain/stepTypes";
 import type { ReportInput } from "../domain/upsert";
 import type { UsageSample } from "../domain/usage";
@@ -123,6 +124,12 @@ export interface ItemRepository {
    */
   markStale(cutoffs: StaleCutoffs, now: string): Promise<StaleResult>;
   listBoard(filter: BoardFilter): Promise<BoardRow[]>;
+  /**
+   * The cards the optimiser's suggestions are read from (Slice 70), only their key, project, type, status, text and creation time:
+   * every open finding card, and the report cards (an unplanned card whose key holds `reportKeyMark`) that are not done or
+   * were done after `cutoff`. Never the steps or events of other cards.
+   */
+  suggestionCards(reportKeyMark: string, cutoff: string): Promise<SuggestionCard[]>;
   /** Newest first, all events. */
   eventsFor(key: string): Promise<ItemEvent[]>;
   /** The stored step runs of the given items, newest end first, at most `STEP_RUN_READ_LIMIT` for each item (Slice 54). */

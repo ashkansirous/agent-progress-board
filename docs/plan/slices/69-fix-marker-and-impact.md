@@ -1,10 +1,14 @@
 ### Slice 69 — A shipped fix shows on the chart with its measured impact
 
+*In progress (wave 2026-12-02), draft PR.*
+
 *Planned 2026-11-29 (Consumption request, goal 1: "the impact of a fix straight away"). Needs Slice 68.*
 
 **Product:** agent-progress-board.
 
-**Touches:** new migration `migrations/00NN_fixes.sql` (next free number at build time), new `src/domain/impact.ts`,
+**Migrations:** 0014
+
+**Touches:** new migration `migrations/0014_fixes.sql`, `test/migration0014.test.ts`, `src/api/router.ts` (only if a route is needed), new `src/domain/impact.ts`,
 `src/application/fixes.ts`, `src/application/consumption.ts`, `src/infrastructure/d1Repository.ts` (fix statements),
 `src/mcp/tools.ts` and `src/mcp/schemas.ts` (`report_fix`), `src/mcp/instructions.ts` and
 `plugin/skills/agent-board/SKILL.md` (one rules line, mirrored), new `plugin/scripts/report-fix.mjs`,
@@ -39,6 +43,17 @@ or finding-to-PR link exists (grounding 2026-11-28).
 5. **Shown when:** the marker shows for every fix in range; the impact tile shows the latest fix once there is at
    least 1 hour of data since it, with "N h of data", plus ", an early read" under 24 hours. Hidden on 30 days (mock).
    A fix whose process has no cost rows before it shows "no earlier runs to compare".
+6. **The applied marker (wave coordinator, 2026-12-02):** "applied" is derived at read from the `fixes` table (a
+   finding is applied when a stored fix names its key; the merge time is that fix's `merged_at`), never a stored flag.
+   `report_fix` sets each named finding card to status done through the one application upsert, with `why` "Applied
+   by <link>", and never writes the optimiser's close marker. Slice 72 reads applied through the same function.
+7. **The finding's process:** a `{finding_key}` target uses the finding card's stored process key (as the optimiser
+   wrote it on the card); a finding with none has no process and shows "no earlier runs to compare".
+8. **Several `Fix for:` lines:** one fix per PR (key from the PR url) with all targets in its list; the impact tile and
+   the marker name use the first target, the marker's tooltip lists all.
+9. **Credentials of `report-fix.mjs`:** the same path and token the plugin's other report scripts use
+   (`report-progress.mjs`); no new auth path (repo `CLAUDE.md`: one OAuth path). The fixes reach the page through the
+   existing `/api/consumption` reply, so no new route is expected.
 
 ## Design
 

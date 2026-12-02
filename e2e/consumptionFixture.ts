@@ -1,5 +1,6 @@
 import { type ConsumptionPageResponse, type ConsumptionThreadDto, Measure, ThreadKind } from "../src/api/consumptionDto";
 import { configFromRecord, threadSeries } from "../src/config";
+import { type Forecast, forecastOf } from "../src/domain/forecast";
 import { foldTop } from "../src/domain/threads";
 import { BucketUnit, UsageRange } from "../src/domain/usage";
 import exampleConfig from "../config/board.example.json" with { type: "json" };
@@ -13,6 +14,35 @@ const WINDOW_RESET = "2026-11-17T08:00:00.000Z";
 /** The 30 day range holds four resets, so it touches five weekly windows (the one running at its start, and the four that began after). */
 export const MONTH_RESETS = ["2026-10-20T08:00:00.000Z", "2026-10-27T08:00:00.000Z", "2026-11-03T08:00:00.000Z", WINDOW_START];
 export const MONTH_WINDOWS = MONTH_RESETS.length + 1;
+
+/** The forecast week: readings an hour apart from its start to the 125th hour; 0.7 points an hour for the first 60 hours, then `paceSince`. */
+const FORECAST_LAST_HOUR = 125;
+const FORECAST_FIX_HOUR = 60;
+const FORECAST_PACE_BEFORE = 0.7;
+
+export interface DemoForecastOptions {
+  /** Points an hour after the fix; 0.3 ends the week near 74%, 1.4 crosses the cap. */
+  paceSince?: number;
+  /** False: the week has no fix, so one pace line. */
+  withFix?: boolean;
+  /** How many hours of reports the week has; under 12 is the "Too early to forecast" state. */
+  lastHour?: number;
+}
+
+/** The forecast the Worker would send: made by the Worker's own `forecastOf`, so the fixture cannot drift from the rule. */
+export function demoForecast({ paceSince = 0.3, withFix = true, lastHour = FORECAST_LAST_HOUR }: DemoForecastOptions = {}): Forecast {
+  const start = Date.parse(WINDOW_START);
+  const at = (hour: number): string => new Date(start + hour * MS_PER_HOUR).toISOString();
+  const percentAt = (hour: number): number =>
+    withFix && hour > FORECAST_FIX_HOUR ? FORECAST_PACE_BEFORE * FORECAST_FIX_HOUR + paceSince * (hour - FORECAST_FIX_HOUR) : FORECAST_PACE_BEFORE * hour;
+  return forecastOf({
+    window_start: WINDOW_START,
+    resets_at: WINDOW_RESET,
+    now: at(lastHour),
+    readings: Array.from({ length: lastHour }, (_, i) => ({ at: at(i + 1), percent: percentAt(i + 1) })),
+    fix: withFix ? { merged_at: at(FORECAST_FIX_HOUR), name: "slice/review" } : null,
+  });
+}
 
 interface DemoThread {
   key: string;
@@ -111,6 +141,7 @@ export function demoConsumption(range: UsageRange = UsageRange.Window): Consumpt
     measures: { [Measure.Points]: toDto(pointSeries), [Measure.Tokens]: toDto(tokenSeries) },
     fixes: [],
     impact: null,
+    forecast: demoForecast(),
     time_zone: "UTC",
     utc_offset_minutes: 0,
     palette: threadSeries(configFromRecord(exampleConfig).usage.series),

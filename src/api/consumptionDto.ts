@@ -1,4 +1,5 @@
 import type { BoardConfig, SeriesColor } from "../config";
+import type { Forecast } from "../domain/forecast";
 import type { Suggestion } from "../domain/suggestions";
 import type { BucketUnit, UsageRange } from "../domain/usage";
 import type { UsageBucketDto } from "./usageDto";
@@ -115,6 +116,8 @@ export interface ConsumptionResponse {
   /** The fixes merged inside the range, oldest first (Slice 69). */
   fixes: ConsumptionFixDto[];
   impact: ConsumptionImpactDto | null;
+  /** Where the current weekly window is heading (Slice 71), whatever the range; null while the plan has no weekly window that has not reset. */
+  forecast: Forecast | null;
   time_zone: string | null;
   utc_offset_minutes: number;
   palette: SeriesColor[];

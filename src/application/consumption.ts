@@ -1,7 +1,8 @@
-import { type ConsumptionResponse, type ConsumptionSeriesDto, type ConsumptionThreadDto, Measure, ThreadKind } from "../api/consumptionDto";
+import { type ConsumptionFixDto, type ConsumptionResponse,type ConsumptionSeriesDto, type ConsumptionThreadDto, Measure, ThreadKind } from "../api/consumptionDto";
 import { threadSeries, type UsageConfig } from "../config";
 import { type CapEvaluation, WEEKLY_WINDOW } from "../domain/cap";
 import { environmentIdentity, MAX_PLACE_WINDOWS } from "../domain/capCost";
+import { type Forecast, forecastOf, windowResetMs } from "../domain/forecast";
 import { type ChartSeries, colorIndexOf, foldTop, spreadOverBuckets, threadOfDelta, useByThread, valuesByBucket } from "../domain/threads";
 import {
   type Bucket,
@@ -153,6 +154,35 @@ function totalPoints(threads: ConsumptionThreadDto[], ready: boolean): number | 
   return threads.reduce((sum, thread) => sum + (thread.points ?? 0), 0);
 }
 
+/** The current weekly window while its reset (known, else assumed from its start) is still ahead; null otherwise. */
+function liveWindow(cap: CapState, now: Date): CapEvaluation["windows"][number] | null {
+  const current = weeklyWindows(cap).at(-1);
+  if (current === undefined || windowResetMs(current.startedAt, current.resetAt) <= now.getTime()) return null;
+  return current;
+}
+
+/**
+ * The forecast of the plan's current weekly window (Slice 71), whatever range the page asks for: its accepted cap readings
+ * and the newest of `fixes` merged inside it. Null while there is no such window or its reset has already passed.
+ */
+function readForecast(window: CapEvaluation["windows"][number] | null, fixes: ConsumptionFixDto[], now: Date): Forecast | null {
+  if (window === null) return null;
+  const since = Date.parse(window.startedAt);
+  const latest = fixes.filter((fix) => Date.parse(fix.merged_at) > since).reduce<ConsumptionFixDto | undefined>((newest, fix) => (newest === undefined || Date.parse(fix.merged_at) > Date.parse(newest.merged_at) ? fix : newest), undefined);
+  return forecastOf({
+    window_start: window.startedAt,
+    resets_at: window.resetAt,
+    now: now.toISOString(),
+    readings: window.readings.map((reading) => ({ at: reading.takenAt, percent: reading.percent })),
+    fix: latest === undefined ? null : { merged_at: latest.merged_at, name: latest.name },
+  });
+}
+
+/** The earlier of two stored times, compared as moments (a time with and without milliseconds sorts wrong as text); the chosen string is returned as it is. */
+export function earlierTime(a: string, b: string): string {
+  return Date.parse(a) < Date.parse(b) ? a : b;
+}
+
 /** The whole Consumption answer for one request (Slice 68): per thread, in the chosen range, in tokens and in points of the cap. */
 export async function readConsumption(repo: UsageRepository & ItemRepository & FixRepository, query: UsageQuery, config: UsageConfig, clock: Clock): Promise<ConsumptionResponse> {
   const now = clock.now();
@@ -182,7 +212,12 @@ export async function readConsumption(repo: UsageRepository & ItemRepository & F
     totalTokens: uses.reduce((sum, use) => sum + use.tokens, 0),
   };
   const threads = [...uses.map((use) => agentThread(use, context)), ...chats.map((chat) => chatThread(chat, context))];
-  const { fixes, impact } = await readFixes(repo, { from, now }, costing, query.range !== UsageRange.Month);
+  // One read of the fixes serves the range's markers and the forecast's week (which may start before the range).
+  const live = liveWindow(cap, now);
+  const fixFrom = live !== null ? earlierTime(live.startedAt, from) : from;
+  const read = await readFixes(repo, { from: fixFrom, now }, costing, query.range !== UsageRange.Month);
+  const { impact } = read;
+  const fixes = read.fixes.filter((fix) => Date.parse(fix.merged_at) > Date.parse(from));
   return {
     server_time: now.toISOString(),
     range: query.range,
@@ -200,6 +235,7 @@ export async function readConsumption(repo: UsageRepository & ItemRepository & F
     measures: { [Measure.Points]: seriesDtos(charts[Measure.Points]), [Measure.Tokens]: seriesDtos(charts[Measure.Tokens]) },
     fixes,
     impact,
+    forecast: readForecast(live, read.fixes, now),
     time_zone: query.timeZone,
     utc_offset_minutes: offsetOf(offset, now.getTime()),
     palette: threadSeries(config.series),

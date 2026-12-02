@@ -237,6 +237,11 @@ export async function measureProcess(
   return { found: impactOf({ ...input, now: now.toISOString() }), partial: read?.partial ?? false, before: beforeRatesOf(input) };
 }
 
+/** A card's own short form when its card is gone: the last part of the key (`slice-9`), never a session name (Slice 74 Decision 1). */
+function shortKeyOf(key: string): string {
+  return key.split("/").at(-1) ?? key;
+}
+
 /** The impact of the newest fix, or null before an hour of data since it (Decision 5); the page, not this, hides it on the 30 day range. */
 async function impactDto(repo: ItemRepository & FixRepository & UsageRepository, finder: CardFinder, fix: Fix, costing: Costing, now: Date): Promise<ConsumptionImpactDto | null> {
   const names = await namesOf(finder, fix);
@@ -247,7 +252,7 @@ async function impactDto(repo: ItemRepository & FixRepository & UsageRepository,
   if (found === null) return null;
   // A target with no process was never measured (Decision 7): its rates are unknown, never 0.
   const impact = process === null ? { ...found, tokens: UNKNOWN_RATES, points: UNKNOWN_RATES } : found;
-  const top = impact.top_item_key === null ? null : ((await repo.taskInfo([impact.top_item_key]))[0]?.title ?? impact.top_item_key);
+  const top = impact.top_item_key === null ? null : ((await repo.taskInfo([impact.top_item_key]))[0]?.title ?? shortKeyOf(impact.top_item_key));
   return {
     fix_key: fix.key,
     name: (measured ?? names[0])?.name ?? fix.title,

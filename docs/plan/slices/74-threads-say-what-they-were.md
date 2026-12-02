@@ -1,6 +1,6 @@
 ### Slice 74 — Consumption threads say what they were: task, role and helpers
 
-*Planned 2026-12-02 from the owner's complaint about the Consumption page (Slice 68).*
+*Built 2026-12-02, not merged, not yet verified on the live board (see Not yet verified).*
 
 **Migrations:** `0015` (one nullable column, see Decision 2).
 
@@ -46,7 +46,7 @@ Grounding (2026-12-02, origin/main 9580c3f):
    `src/domain/threads.ts`.
 2. **The client sends a label.** `report_usage` gains an optional `label` (string, at most 120 characters): the
    session's custom title (`session_title`) when set, else the first 80 characters of its first user prompt, one line,
-   with slash-command wrappers removed (`/run-all-waves wave 6` stays readable). Stored in a new nullable column
+   with slash-command wrappers removed (`/build-all wave 6` stays readable). Stored in a new nullable column
    `usage_samples.label` (migration 0015); the page reads the newest non-null label per thread. It is reported data,
    not derived.
 3. **Role.** Each thread shows a role word. For a main session: the env var `AGENT_BOARD_ROLE` when set (any short text,
@@ -61,14 +61,14 @@ Grounding (2026-12-02, origin/main 9580c3f):
 
 ## Work
 
-- [ ] A. Board: migration 0015, `label` in `reportUsageShape` and the sample write; `threadNameOf` and the helper
+- [x] A. Board: migration 0015, `label` in `reportUsageShape` and the sample write; `threadNameOf` and the helper
       breakdown (`helpersOf`) in `src/domain/threads.ts`; `namesOf` replaced by a read of the newest `task_key`,
       `label` and `agent_kind` per thread; DTO gains `role`, `helpers: {key, role, description, tokens, share}[]`.
-- [ ] B. Plugin: `usage-tick.mjs` sends `label` (custom title, else first prompt start) and the main session's role
+- [x] B. Plugin: `usage-tick.mjs` sends `label` (custom title, else first prompt start) and the main session's role
       (`AGENT_BOARD_ROLE`, else entrypoint hint, else "chat"); helpers keep their agent type.
-- [ ] C. Page: name and role in the chart legend and table; a row expands to its helpers; strings in `strings.ts`;
+- [x] C. Page: name and role in the chart legend and table; a row expands to its helpers; strings in `strings.ts`;
       the loading state rule unchanged.
-- [ ] D. Tests: unit for `threadNameOf` order (task card, own card, label, fallback, never the key) and helpers;
+- [x] D. Tests: unit for `threadNameOf` order (task card, own card, label, fallback, never the key) and helpers;
       plugin test for the label and role; e2e for the expanded row.
 
 ## Verification
@@ -77,4 +77,28 @@ Grounding (2026-12-02, origin/main 9580c3f):
 - After the release: `/api/consumption?range=window` on the live board lists no thread whose name starts with
   `<project>/session-`, and each thread has a role; a night session started with `AGENT_BOARD_ROLE` shows that role.
 
-## Not yet verified
+*Changed while building:*
+- The main session's role is not read from the tick's own environment (review high #1 showed that labels every session on the machine alike). A new SessionStart and UserPromptSubmit hook, `plugin/scripts/hooks/session-identity.mjs`, stores each session's role (its own `AGENT_BOARD_ROLE`) and `session_title` per session; the tick reads them from there.
+- `maskSecrets` is applied to the label, the session title and the helper description before they are sent.
+- Old samples with `agent_kind` `main` are folded into `chat` at read (`kindOfSample` in `src/domain/usage.ts`), so the cost table by kind does not split one session's use across two rows.
+- A card key whose card is gone shows its last part (`shortKeyOf` in `src/application/fixes.ts`), not "Unnamed session"; the unnamed fallback is for session keys only.
+- The helper rows open and close from a toggle in the table row.
+
+*From review:* (`reviews/pr-263-high.md` and `reviews/pr-263-medium.md`)
+- High pass: findings 1, 2, 3, 5, 6, 7, 8 fixed; #4 left in pass 1 (below), then fixed by medium #2 (a state
+  saved before the hint fields gets its file head read once, `takeHeadHints` in `plugin/scripts/usage-report.mjs`).
+- Medium pass: findings 1, 2, 3, 4, 5, 8, 9 fixed; #6 and #7 left (below).
+- Skipped #4 (`reviews/pr-263-high.md`): "Label, title and entrypoint come only from newly scanned bytes." - only sessions already scanned before the release lack a label, and Decision 1's Unnamed session fallback covers them until they end.
+- Skipped #6 (`reviews/pr-263-medium.md`): "Role, label and task come only from in-range deltas." - label and role travel with every sample the tick sends, and the view names a thread only from rows that hold use in the range.
+- Skipped #7 (`reviews/pr-263-medium.md`): "A label or role change does not change signatureOf(totals), so a rename after the last token use is never reported." - a rename with no new token use adds no cost to show, and the next report with use carries the new label.
+
+#### For CLAUDE.md
+
+- A thread's shown name is only `threadNameOf` in `src/domain/threads.ts`; never show the raw key (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
+- `maskSecrets` is the one mask for labels, session titles and helper descriptions; never send one unmasked (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
+- A legacy `agent_kind` `main` is folded into `chat` only by `kindOfSample` (`src/domain/usage.ts`) (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
+
+#### Not yet verified
+
+- [chrome] After the release, `/api/consumption?range=window` lists no thread named `<project>/session-...`, and each thread has a role (check run by the live-checks run).
+- [session] A session started with `AGENT_BOARD_ROLE` shows that role on the page.

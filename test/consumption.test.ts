@@ -116,11 +116,31 @@ describe("GET /api/consumption", () => {
     expectNear(data.totals.points, (43 * MILLION) / 400_000);
   });
 
-  it("names a thread by the card whose key it is, else by its key", async () => {
+  it("names a thread by the card whose key it is, else as unnamed with a short id, never by its key", async () => {
     await seedWeekWithReset();
     await reportProgress(repo(), { key: MAIN, project: "demo-app", type: ItemType.Unplanned, title: "Main build session", agent: "session", status: ItemStatus.Done }, clock);
     const data = await getConsumption("?range=30d");
-    expect(data.threads.map((thread) => thread.name)).toEqual(["Main build session", SIDE]);
+    expect(data.threads.map((thread) => thread.name)).toEqual(["Main build session", "Unnamed session 2"]);
+  });
+
+  it("names a thread by the card its newest sample worked on, else the label the client sent, and lists its helpers (Slice 74)", async () => {
+    await reportProgress(repo(), { key: "demo-app/slice-9", project: "demo-app", type: ItemType.Slice, title: "Slice 9: cost estimate", status: ItemStatus.InProgress }, clock);
+    const usage = (agentKey: string, extra: { task_key?: string; agent_kind?: string; label?: string }, tokens: number, at: number) =>
+      reportUsage(repo(), { agent_key: agentKey, model: "model-large", record_at: hour(at), input_tokens: tokens, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0, ...extra }, clock);
+    const helper = "demo-app/session-abcdef123456/agent-h1";
+    await usage("demo-app/session-abcdef123456", { task_key: "demo-app/slice-9", agent_kind: "night wave", label: "/build-all wave 6" }, 100, 1);
+    await usage("demo-app/session-abcdef123456", { task_key: "demo-app/slice-9", agent_kind: "night wave", label: "/build-all wave 6" }, 400, 2);
+    await usage(helper, { task_key: "demo-app/slice-9", agent_kind: "implement-slice", label: "Build slice 9" }, 300, 2);
+    await usage("demo-app/session-labelled", { task_key: "demo-app/session-labelled", agent_kind: "chat", label: "Tidy the docs" }, 50, 2);
+    await usage("demo-app/session-0123456789abcdef", {}, 10, 2);
+    const data = await getConsumption("?range=30d");
+    const byKey = new Map(data.threads.map((thread) => [thread.key, thread]));
+    const main = byKey.get("demo-app/session-abcdef123456");
+    expect(main).toMatchObject({ name: "Slice 9: cost estimate", role: "night wave", tokens: 700 });
+    expect(main?.helpers).toEqual([{ key: helper, role: "implement-slice", description: "Build slice 9", tokens: 300, share: 300 / 700 }]);
+    expect(byKey.get("demo-app/session-labelled")).toMatchObject({ name: "Tidy the docs", role: "chat", helpers: [] });
+    expect(byKey.get("demo-app/session-0123456789abcdef")).toMatchObject({ name: "Unnamed session 01234567", role: null });
+    expect(data.threads.some((thread) => thread.name.startsWith("demo-app/session-"))).toBe(false);
   });
 
   it("draws every thread in both measures, and the chart sums to the table", async () => {

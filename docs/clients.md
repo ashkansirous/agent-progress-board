@@ -94,6 +94,14 @@ cap state live in `CLAUDE_PLUGIN_DATA/state`; nothing is written to the Claude f
 - **The cap reading reads Claude Code's own sign-in file** (`.credentials.json` in the Claude folder) to ask Anthropic's
   usage address for the plan's cap percentage; the token stays in memory, goes to that address only, and is never
   sent to the board, stored or printed. It runs only when `read_plan_cap` is on; turning `report_usage` off stops it too.
+- **What a thread was (Slice 74).** Each usage report may carry `label` (at most 120 characters): a session's custom
+  title, else the start of its first prompt (80 characters, one line, a slash command kept as `/name args`), and for
+  a helper the description its parent gave it (from `agent-<id>.meta.json`). A main session reports its role as
+  `agent_kind`: `AGENT_BOARD_ROLE` when set in that session's own environment (any short text, cut to 40 characters; a night driver
+  sets it, for example `AGENT_BOARD_ROLE="night wave"`; the plugin's SessionStart and UserPromptSubmit hook stores it per
+  session, so another session's role is never taken from the usage tick's environment), else `headless session` when the transcript's first record says `"entrypoint":"sdk-cli"`
+  (an undocumented hint, never required), else `chat`. A helper reports its agent type. The Consumption page shows the
+  card the session worked on as its name, else the label, with the role under it.
 - **A device check** sets `AGENT_BOARD_DEBUG=1` to see one stderr line per branch (gate closed, run started, usage
   off, cap sent or skipped).
 

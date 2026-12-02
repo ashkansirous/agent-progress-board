@@ -15,6 +15,7 @@ const MAX_TEXT = 20_000;
 const MAX_LINKS = 20;
 const MAX_ENVIRONMENT = 40;
 const MAX_MODEL = 100;
+const MAX_USAGE_LABEL = 120;
 const MAX_CAP_WINDOWS = 20;
 const TIME_TEXT_MAX = 40;
 const MAX_SYNCED_PAGE = 200;
@@ -164,6 +165,7 @@ export const reportUsageShape = {
   task_key: key.optional().describe("Item key of the task (a slice or a slice part) the tokens were for"),
   agent_kind: z.string().min(1).max(MAX_MODEL).optional().describe("Kind of agent, for example reviewer"),
   step: label.optional().describe("The step the agent was on, when known"),
+  label: z.string().min(1).max(MAX_USAGE_LABEL).optional().describe("What the session or helper was: a session's custom title or the start of its first prompt, a helper's description"),
   environment: environment.optional(),
 };
 

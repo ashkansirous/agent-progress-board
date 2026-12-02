@@ -1,6 +1,8 @@
 import { type ConsumptionPageResponse, type ConsumptionThreadDto, Measure, ThreadKind } from "../../src/api/consumptionDto";
 import { UsageRange } from "../../src/domain/usage";
-import { formatPoints, formatTokens } from "./ConsumptionChart";
+import { useState } from "react";
+import { formatPoints, formatTokens, roleText } from "./ConsumptionChart";
+import type { Translate } from "./strings";
 import { UNKNOWN_TIME } from "./time";
 import { seriesColor, useUsageView } from "./usageView";
 
@@ -27,28 +29,70 @@ function SharePart({ thread, color }: { thread: ConsumptionThreadDto; color: str
   );
 }
 
+/** The line under a thread's name: its role and the environment it ran in. */
+function detailText(thread: ConsumptionThreadDto, t: Translate): string {
+  const environment = thread.environments.length > 1 ? t("consSeveral") : (thread.environments[0] ?? "");
+  return [roleText(thread, t) ?? "", environment].filter((part) => part !== "").join(" · ");
+}
+
+function HelperRows({ thread }: { thread: ConsumptionThreadDto }) {
+  const { t } = useUsageView();
+  return (
+    <>
+      {thread.helpers.map((helper) => (
+        <tr key={helper.key} data-helper={helper.key} style={{ color: "var(--muted)" }}>
+          <th scope="row" style={{ ...cell, textAlign: "left", fontWeight: 400, paddingLeft: 18, fontSize: 12 }}>
+            <span style={{ display: "flex", flexDirection: "column" }}>
+              <span>{helper.role ?? t("consRoleHelper")}</span>
+              {helper.description !== null && <span>{helper.description}</span>}
+            </span>
+          </th>
+          <td style={{ ...cell, textAlign: "right", fontSize: 12 }}>{formatTokens(helper.tokens)}</td>
+          <td style={{ ...cell, textAlign: "right", fontSize: 12 }}>{t("consHelperShare", { percent: Math.round(helper.share * PERCENT) })}</td>
+          <td style={cell} />
+        </tr>
+      ))}
+    </>
+  );
+}
+
 function ThreadRow({ thread, data, measure }: { thread: ConsumptionThreadDto; data: ConsumptionPageResponse; measure: Measure }) {
   const { t, scheme } = useUsageView();
+  const [open, setOpen] = useState(false);
   const place = thread.colors[measure];
   const color = place === null ? "var(--otherC)" : seriesColor(data.palette, place, scheme);
-  const environment = thread.environments.length > 1 ? t("consSeveral") : (thread.environments[0] ?? "");
+  const detail = detailText(thread, t);
+  const count = thread.helpers.length;
   return (
-    <tr data-thread={thread.key}>
-      <th scope="row" style={{ ...cell, textAlign: "left", fontWeight: 500, paddingLeft: 0 }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 2, background: color, flex: "none" }} />
-          <span style={{ display: "flex", flexDirection: "column" }}>
-            <span>{thread.name}</span>
-            {environment !== "" && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)" }}>{environment}</span>}
+    <>
+      <tr data-thread={thread.key}>
+        <th scope="row" title={thread.key} style={{ ...cell, textAlign: "left", fontWeight: 500, paddingLeft: 0 }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 2, background: color, flex: "none" }} />
+            <span style={{ display: "flex", flexDirection: "column" }}>
+              <span>{thread.name}</span>
+              {detail !== "" && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)" }}>{detail}</span>}
+              {count > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpen(!open)}
+                  style={{ background: "none", border: 0, padding: 0, font: "inherit", textAlign: "left", cursor: "pointer", fontSize: 12, fontWeight: 400, color: "var(--muted)", textDecoration: "underline" }}
+                >
+                  {t(count === 1 ? "consHelpersOne" : "consHelpers", { n: count })}
+                </button>
+              )}
+            </span>
           </span>
-        </span>
-      </th>
-      <td style={{ ...cell, textAlign: "right" }}>{thread.tokens === null ? UNKNOWN_TIME : formatTokens(thread.tokens)}</td>
-      <td style={cell}>
-        <SharePart thread={thread} color={color} />
-      </td>
-      <td style={{ ...cell, textAlign: "right", paddingRight: 0, fontWeight: 600 }}>{capText(thread.points, data.range, (n) => t("consPts", { n }))}</td>
-    </tr>
+        </th>
+        <td style={{ ...cell, textAlign: "right" }}>{thread.tokens === null ? UNKNOWN_TIME : formatTokens(thread.tokens)}</td>
+        <td style={cell}>
+          <SharePart thread={thread} color={color} />
+        </td>
+        <td style={{ ...cell, textAlign: "right", paddingRight: 0, fontWeight: 600 }}>{capText(thread.points, data.range, (n) => t("consPts", { n }))}</td>
+      </tr>
+      {open && <HelperRows thread={thread} />}
+    </>
   );
 }
 

@@ -70,6 +70,8 @@ import {
   type UsageDelta,
   UsageRange,
   type UsageSample,
+  foldedKind,
+  kindOfSample,
   useBetween,
   usageDeltas,
   withBaseEnvironment,
@@ -98,6 +100,7 @@ export interface ReportUsageInput {
   task_key?: string;
   agent_kind?: string;
   step?: string;
+  label?: string;
   environment?: string;
 }
 
@@ -145,6 +148,7 @@ export async function reportUsage(
     taskKey: input.task_key ?? null,
     agentKind: input.agent_kind ?? null,
     step: input.step ?? null,
+    label: input.label ?? null,
   };
   return { stored: await repo.saveUsage(sample, clock.now().toISOString()) };
 }
@@ -309,7 +313,8 @@ export function rangeDeltas(history: UsageDelta[], cap: CapState, from: string, 
 }
 
 function colorIndexer(order: SeriesName[], kind: SeriesKind): (value: string | null) => number {
-  const names = order.filter((entry) => entry.kind === kind).map((entry) => entry.value);
+  const own = order.filter((entry) => entry.kind === kind).map((entry) => entry.value);
+  const names = kind === SeriesKind.AgentKind ? [...new Set(own.map(foldedKind))] : own;
   return (value) => (value === null || !names.includes(value) ? names.length : names.indexOf(value));
 }
 
@@ -373,8 +378,8 @@ function kindTotals(deltas: UsageDelta[], to: string): UsageResponse["totals_by_
 
 function agentKinds(deltas: UsageDelta[], order: SeriesName[], costing: Costing): AgentKindDto[] {
   const indexOf = colorIndexer(order, SeriesKind.AgentKind);
-  const points = costsBy(deltas, costing, ({ sample }) => sample.agentKind);
-  return [...tokensByKey(deltas, ({ sample }) => sample.agentKind).entries()]
+  const points = costsBy(deltas, costing, ({ sample }) => kindOfSample(sample));
+  return [...tokensByKey(deltas, ({ sample }) => kindOfSample(sample)).entries()]
     .map(([name, tokens]) => ({ name, color_index: indexOf(name), tokens, cap_points: points?.get(name) ?? null }))
     .sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name));
 }

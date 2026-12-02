@@ -39,6 +39,20 @@ export enum BucketUnit {
   SixHours = "six_hours",
 }
 
+/** The agent kind older clients sent for a main session: it says nothing about its role. */
+export const LEGACY_MAIN_KIND = "main"; // the plugin's `MAIN_KIND` (usage-report.mjs); plugin/scripts/usage-report.test.mjs holds them equal
+/** The role a main session reports when it names none (the plugin's `ROLE_CHAT`): a legacy "main" sample counts under it at read (Slice 74). */
+export const MAIN_SESSION_ROLE = "chat";
+
+/** The agent kind a sample counts under wherever kinds are summed: a legacy "main" is the main-session role. Nothing is stored. */
+export function kindOfSample(sample: Pick<UsageSample, "agentKind">): string | null {
+  return sample.agentKind === null ? null : foldedKind(sample.agentKind);
+}
+
+export function foldedKind(kind: string): string {
+  return kind === LEGACY_MAIN_KIND ? MAIN_SESSION_ROLE : kind;
+}
+
 export type TokenTotals = Record<TokenKind, number>;
 
 export interface UsageSample {
@@ -52,6 +66,8 @@ export interface UsageSample {
   taskKey: string | null;
   agentKind: string | null;
   step: string | null;
+  /** Slice 74: what the session or helper was, as the client sent it (reported, not derived); absent or null when none was sent. */
+  label?: string | null;
 }
 
 /** What one sample added over the one before it in its series. */
@@ -374,7 +390,7 @@ function tokensBySplit({ sample, used }: UsageDelta, split: Split): [string | nu
     case Split.Model:
       return [[sample.model, totalOf(used)]];
     case Split.AgentKind:
-      return [[sample.agentKind, totalOf(used)]];
+      return [[kindOfSample(sample), totalOf(used)]];
     case Split.Environment:
       return [[sample.environment, totalOf(used)]];
     case Split.TokenKind:

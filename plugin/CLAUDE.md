@@ -9,6 +9,12 @@ Rules for the Claude Code plugin in this folder, moved from the root CLAUDE.md.
   Code's sign-in file for the plan cap, needs `report_usage` on) and `environment`. The cap reading stays opt-in.
   The usage scripts in `plugin/scripts` keep state only in `CLAUDE_PLUGIN_DATA` (Slice 22:
   docs/plan/slices/22-plugin-usage.md).
+- What a thread was is sent with each usage report: `label` (a helper's `.meta.json` description, else a main session's
+  custom title or first prompt, `labelOfState` in `usage-report.mjs`) and a main session's role as `agent_kind`
+  (`roleOf` in `usage-tick.mjs`: the session's own `AGENT_BOARD_ROLE` and `session_title`, stored per session by
+  `hooks/session-identity.mjs` (SessionStart, UserPromptSubmit), never the tick process's env; else `headless session` from the transcript's `sdk-cli`
+  entrypoint hint, else `chat`); one copy each, never rebuilt elsewhere (Slice 74:
+  docs/plan/slices/74-threads-say-what-they-were.md).
 - The park-reason rule (which `parked:` reasons give a blocked slice and no waiting card) lives only in
   `waitsOnlyOnWork` in `plugin/scripts/sync-docs.mjs`; `plugin/skills/agent-board/SKILL.md` describes it in words,
   so change the function and the words together (Slice 23: docs/plan/slices/23-plugin-plan-sync.md).

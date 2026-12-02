@@ -175,6 +175,17 @@ describe("GET /api/usage", () => {
     }
   });
 
+  it("sums a legacy main kind with the main-session role 'chat' in the agent-kind table (Slice 74)", async () => {
+    await seedUsage();
+    const small = { ...USAGE, model: "model-small", cache_write_tokens: 0, cache_read_tokens: 0, input_tokens: 10, output_tokens: 0 };
+    await callTool("report_usage", { ...small, agent_key: "demo-app/session-7", record_at: "2026-11-16T10:30:00Z", agent_kind: "main" });
+    await callTool("report_usage", { ...small, agent_key: "demo-app/session-8", record_at: "2026-11-16T10:40:00Z", agent_kind: "chat" });
+    const kinds = (await getUsage("?range=30d")).agent_kinds;
+    expect(kinds.map((kind) => kind.name)).not.toContain("main");
+    expect(kinds.find((kind) => kind.name === "chat")?.tokens).toBe(20);
+    expect(new Set(kinds.map((kind) => kind.color_index)).size).toBe(kinds.length);
+  });
+
   it("returns totals, tasks, environments and the cap, with a dropped reading and what it lost to", async () => {
     await seedUsage();
     const usage = await getUsage("?range=30d");

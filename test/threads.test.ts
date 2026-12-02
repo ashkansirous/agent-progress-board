@@ -4,7 +4,10 @@ import {
   foldTop,
   spreadOverBuckets,
   THREAD_CHART_LIMIT,
+  threadFactsOf,
+  threadNameOf,
   threadOf,
+  unnamedSession,
   useByThread,
   valuesByBucket,
 } from "../src/domain/threads";
@@ -119,5 +122,55 @@ describe("foldTop", () => {
     expect(chart.map((line) => line.key)).toEqual(["b", "a"]);
     expect(colorIndexOf(chart, "a")).toBe(1);
     expect(colorIndexOf(chart, "zzz")).toBeNull();
+  });
+});
+
+function noted(agentKey: string, atHour: number, tokens: number, note: { taskKey?: string; agentKind?: string; label?: string }): UsageDelta {
+  const base = delta(agentKey, atHour, tokens);
+  return { ...base, sample: { ...base.sample, taskKey: note.taskKey ?? null, agentKind: note.agentKind ?? null, label: note.label ?? null } };
+}
+
+describe("threadNameOf (Slice 74 Decision 1)", () => {
+  const titles = new Map([["demo-app/slice-9", "Slice 9: cost"], ["demo-app/session-abc12345xyz", "Own card"]]);
+  const key = "demo-app/session-abc12345xyz";
+
+  it("prefers the card the newest sample worked on, then the thread's own card, then the label, then unnamed", () => {
+    expect(threadNameOf({ key, taskKey: "demo-app/slice-9", label: "A label", titles })).toBe("Slice 9: cost");
+    expect(threadNameOf({ key, taskKey: key, label: "A label", titles })).toBe("Own card");
+    expect(threadNameOf({ key, taskKey: "demo-app/task-gone", label: "A label", titles })).toBe("Own card");
+    expect(threadNameOf({ key, taskKey: null, label: "A label", titles: new Map() })).toBe("A label");
+    expect(threadNameOf({ key, taskKey: key, label: null, titles: new Map() })).toBe("Unnamed session abc12345");
+  });
+
+  it("never returns the raw key", () => {
+    expect(threadNameOf({ key: "demo-app/session-1", taskKey: null, label: null, titles: new Map() })).not.toContain("demo-app/");
+    expect(unnamedSession("demo-app/session-1")).toBe("Unnamed session 1");
+  });
+});
+
+describe("threadFactsOf", () => {
+  it("takes the newest task key, the main session's newest label and role, and lists each helper with its own", () => {
+    const facts = threadFactsOf([
+      noted("p/session-1", 1, 100, { taskKey: "p/slice-1", agentKind: "main", label: "first prompt" }),
+      noted("p/session-1", 3, 50, { taskKey: "p/slice-2", agentKind: "night wave", label: "newer prompt" }),
+      noted("p/session-1", 4, 5, { taskKey: "p/slice-2", agentKind: "night wave" }),
+      noted("p/session-1/agent-a", 2, 300, { taskKey: "p/slice-1", agentKind: "implement-slice", label: "Build slice 1" }),
+      noted("p/session-1/agent-b", 2, 20, { agentKind: "code-review-pass" }),
+    ]).get("p/session-1");
+    expect(facts).toMatchObject({ taskKey: "p/slice-2", label: "newer prompt", role: "night wave" });
+    expect(facts?.helpers).toEqual([
+      { key: "p/session-1/agent-a", role: "implement-slice", description: "Build slice 1", tokens: 300 },
+      { key: "p/session-1/agent-b", role: "code-review-pass", description: null, tokens: 20 },
+    ]);
+  });
+
+  it("keeps the newest non-null task key: a later sample with none does not erase the card", () => {
+    const facts = threadFactsOf([noted("p/session-3", 1, 10, { taskKey: "p/slice-3" }), noted("p/session-3", 2, 10, {})]).get("p/session-3");
+    expect(facts?.taskKey).toBe("p/slice-3");
+  });
+
+  it("reads the legacy main kind as no role, and a helper's label never becomes the thread's", () => {
+    const facts = threadFactsOf([noted("p/session-2", 1, 10, { agentKind: "main" }), noted("p/session-2/agent-a", 1, 5, { label: "helper text" })]).get("p/session-2");
+    expect(facts).toMatchObject({ role: null, label: null });
   });
 });

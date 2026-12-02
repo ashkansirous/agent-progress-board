@@ -1,6 +1,6 @@
 ### Slice 72 — The optimiser's suggestions on the Consumption page, with their effect on the week
 
-*Built 2026-12-02 (PR #255), not yet verified on the live page.*
+*Built 2026-12-02, merged as PR #255 (594215e), not yet verified on the live page.*
 
 *Planned 2026-11-29 (Consumption request, goal 2). Needs Slices 70 and 71; uses Slice 69's applied marker.*
 
@@ -95,7 +95,7 @@ suggestion open), `ConsumptionPhone.dc.html` (phone drawer). Teal from `findBg` 
 - Skipped #2 (`reviews/pr-255-check2.md`): "a finding card that carries its own suggestion block and closes" - low, recorded as a follow-up after the second check pass (a fix for a suggestion first seen on a finding card shows no row once that card closes; the limit is written in Decision 8; reading finding cards named by `fixes` would be needed if such rows are wanted).
 - The second check also confirmed: the archived report-card read in `SUGGESTION_CARDS` is bounded by `ARCHIVE_KEEP_DAYS` (about 4 to 5 weekly cards per project), and the open list still uses only fresh, unarchived reports.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - Applied suggestion rows come only from the `fixes` table inside `APPLIED_WINDOW_DAYS` (`appliedInWindow`, `src/application/fixes.ts`); their text comes from the newest report card that carried the finding; the before rate is only `beforeRatesOf` and tokens become points only through `pointsOfUse` (`src/domain/impact.ts`) (Slice 72: docs/plan/slices/72-suggestions-in-the-page.md).
 - A suggestion's prediction unit (tokens, else points, else time) is chosen only by `savingUnitOf`, and the "before" rate only by `beforeRatesOf` (`src/domain/impact.ts`); the measurement reads the same unit. Cap points in impact go only through `costOf` via `pointsOfUse`; never a second conversion (Slice 72: docs/plan/slices/72-suggestions-in-the-page.md).

@@ -6,23 +6,34 @@ const MS_PER_MINUTE = 60_000;
 
 /** The limits that apply to a step: its process's own, when it has a process key the config names. */
 function budgetOf(step: Step, budgets: BudgetsConfig): ProcessBudget {
-  return step.process ? (budgets.processes[step.process] ?? {}) : {};
+  // Own keys only: a process named `constructor` or `__proto__` must not read an inherited property.
+  if (!step.process || !Object.hasOwn(budgets.processes, step.process)) return {};
+  return budgets.processes[step.process] as ProcessBudget; // own key, so defined
+}
+
+/**
+ * A board-stamped time is the weakest source (`betterTime`): it is never timed, running or finished, so a late report
+ * cannot show an over-budget line that vanishes when the step is done. The one stamped rule for both branches.
+ */
+function isStamped(source: TimeSource | null | undefined): boolean {
+  return source === TimeSource.Stamped;
 }
 
 /**
  * How long a step ran, in ms: a running step from its start to the read time, but only on a live card (a crashed or stale
  * card's active step is not still running); a done step by its cost row's duration, else done_at minus started_at.
+ * A board-stamped start (or end) is never timed.
  */
 function ranMsOf(step: Step, now: Date, live: boolean): number | null {
   if (step.state === StepState.Active) {
-    if (!live || step.started_at === null) return null;
+    if (!live || step.started_at === null || isStamped(step.started_source)) return null;
     return now.getTime() - Date.parse(step.started_at);
   }
   if (step.state !== StepState.Done) return null;
   const cost = shownCostOf(step);
   if (cost) return cost.duration_seconds * 1000;
   if (step.started_at === null || step.done_at === null) return null;
-  if (step.started_source === TimeSource.Stamped || step.done_source === TimeSource.Stamped) return null;
+  if (isStamped(step.started_source) || isStamped(step.done_source)) return null;
   return Date.parse(step.done_at) - Date.parse(step.started_at);
 }
 
@@ -56,7 +67,8 @@ function costBreach(step: Step, budget: ProcessBudget, budgets: BudgetsConfig): 
 /**
  * Whether one step is over its budget now (Slice 56), worked out at read from the step and the read time; never stored.
  * A running step is checked for time only on a live card (its cost is recorded when it finishes); a finished step keeps its
- * time breach (shown cost row's duration, else done_at minus started_at when neither time is stamped); a step with a shown
+ * time breach (shown cost row's duration, else done_at minus started_at when neither time is stamped); a board-stamped
+ * start is never timed, running or finished; a step with a shown
  * cost row is checked for peak context and tokens. One line per step: peak context, then tokens, then time (a running step
  * has only time). null when it is within its budgets.
  */

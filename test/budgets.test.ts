@@ -90,6 +90,21 @@ describe("breachOf (Slice 56)", () => {
     expect(breachOf(running(30, { state: StepState.Done, done_at: minutesAgo(10), done_source: TimeSource.Stamped, cost: untrusted }), BUDGETS, NOW)).toBeNull();
   });
 
+  it("never counts a stamped start toward time, running or finished (Slice 63)", () => {
+    const stampedRunning = running(30, { started_source: TimeSource.Stamped });
+    expect(breachOf(stampedRunning, BUDGETS, NOW)).toBeNull();
+    expect(breachOf({ ...stampedRunning, state: StepState.Done, done_at: minutesAgo(1), done_source: TimeSource.Observed }, BUDGETS, NOW)).toBeNull();
+    expect(breachOf(running(30), BUDGETS, NOW)?.kind).toBe("time");
+  });
+
+  it("reads only own process keys, so `constructor` and `__proto__` get no budget (Slice 63)", () => {
+    for (const process of ["constructor", "__proto__", "toString"]) {
+      expect(breachOf(running(30, { process }), BUDGETS, NOW)).toBeNull();
+    }
+    const inherited: BudgetsConfig = { defaultPeakContext: 150_000, processes: Object.create({ "build/run-tests": { minutes: 1 } }) as BudgetsConfig["processes"] };
+    expect(breachOf(running(30), inherited, NOW)).toBeNull();
+  });
+
   it("keeps a cost breach once the step has finished, and flags nothing for a step with no cost", () => {
     expect(breachOf(costed(300_000, 1, 0), BUDGETS, NOW)?.kind).toBe("context");
     expect(breachOf(storedStep("Plain", StepState.Done), BUDGETS, NOW)).toBeNull();
@@ -116,6 +131,18 @@ describe("the breach text (Slice 56)", () => {
     expect(text(running(3))).toBeNull();
   });
 
+  it("returns null for an unknown breach kind (Slice 63)", () => {
+    const step = { ...running(9), breach: { kind: "mystery", used: 1, budget: 1, compacted: false } } as unknown as Step;
+    expect(breachText(step, t)).toBeNull();
+  });
+
+  it("skips an unknown breach kind so a later real breach still shows (Slice 63)", () => {
+    const unknown = { ...running(9), id: "odd", breach: { kind: "mystery", used: 1, budget: 1, compacted: false } } as unknown as Step;
+    const real = { ...running(9), breach: breachOf(running(9), BUDGETS, NOW) };
+    expect(firstBreach([unknown, real])?.id).toBe("Run tests");
+    expect(firstBreach([unknown])).toBeNull();
+  });
+
   it("finds the first step with a breach, parents before children", () => {
     const over = { ...running(9), breach: breachOf(running(9), BUDGETS, NOW) };
     expect(firstBreach([storedStep("a", StepState.Done), storedStep("b", StepState.Active, { children: [over] })])?.id).toBe("Run tests");
@@ -134,6 +161,17 @@ describe("the budgets config (Slice 56)", () => {
   it("defaults to a 150k peak context and no process budgets", () => {
     expect(parseConfig(undefined).budgets).toEqual({ defaultPeakContext: DEFAULT_PEAK_CONTEXT_BUDGET, processes: {} });
     expect(DEFAULT_PEAK_CONTEXT_BUDGET).toBe(150_000);
+  });
+
+  it("logs each unknown key under budgets by name and keeps the default (Slice 63)", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const config = parseConfig(JSON.stringify({ budgets: { defaultPeek: 5, extra: 1, defaultPeakContext: 90_000 } }));
+    expect(config.budgets.defaultPeakContext).toBe(90_000);
+    const lines = error.mock.calls.map((call) => String(call[0]));
+    expect(lines.some((line) => line.includes("budgets.defaultPeek"))).toBe(true);
+    expect(lines.some((line) => line.includes("budgets.extra"))).toBe(true);
+    expect(lines).toHaveLength(2);
+    error.mockRestore();
   });
 
   it("reads valid budgets and skips a bad entry or a bad default, logging each", () => {
@@ -159,6 +197,16 @@ describe("the budgets config (Slice 56)", () => {
     expect(logged).toContain("peakContxt");
     expect(logged).toContain("got 0");
     expect(logged).not.toContain("NaN");
+    error.mockRestore();
+  });
+
+  it("keeps a `constructor` budget as an own key and never lets `__proto__` reach the prototype (Slice 63)", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const config = parseConfig(`{"budgets":{"processes":{"constructor":{"minutes":3},"__proto__":{"minutes":1}}}}`);
+    expect(Object.getPrototypeOf(config.budgets.processes)).toBeNull();
+    expect(Object.keys(config.budgets.processes)).toEqual(["constructor"]);
+    expect(config.budgets.processes.constructor).toEqual({ minutes: 3 });
+    expect(({} as Record<string, unknown>).minutes).toBeUndefined();
     error.mockRestore();
   });
 

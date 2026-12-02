@@ -19,6 +19,8 @@ cards exist, so the page would have nothing to show.
 
 ## Decisions
 
+- **Owner review done (owner, 2026-12-02):** the owner answered "yes" to building Slices 68-72 as planned (the open points listed to them: the Consumption tab and its mock, the "Fix for:" line and 7-day impact, the confidence labels, the 12-hour forecast wait and band, page-only ticks, and the `BOARD_CONFIG` colour change). The waves may build them.
+
 1. **Tokens per finding (decided 2026-11-29):** each detector gives tokens per run saved, from step cost rows:
    - duplicate, low-yield, approval: as today (the runs' own tokens).
    - context-bloat: cache-read tokens above the process's median per run.

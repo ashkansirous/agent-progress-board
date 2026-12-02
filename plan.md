@@ -31,11 +31,11 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 | 64 | A permission-prompt card names the tool and command | planned (item 1 open: live card of 2026-11-26 lacked the tool though cardText builds it; item 2 done, item 3 moved to Slice 66) | | | [64](docs/plan/slices/64-permission-card-names-tool.md) |
 | 65 | Task-row and step-cost review follow-ups (from Slices 53 and 54) | planned (items 1-6 and 8 unbuilt; item 7 stat-failure part already built) | | | [65](docs/plan/slices/65-step-and-cost-follow-ups.md) |
 | 66 | An empty status table must not close doc-synced items | planned | | | [66](docs/plan/slices/66-empty-table-keeps-synced-items.md) |
-| 68 | Consumption page: what each thread used, by range | planned (no waves until the owner has reviewed Slices 68-72, owner 2026-11-28) | | | [68](docs/plan/slices/68-consumption-by-thread.md) |
-| 69 | A shipped fix shows on the chart with its measured impact | planned (no waves until the owner has reviewed Slices 68-72, owner 2026-11-28) | | | [69](docs/plan/slices/69-fix-marker-and-impact.md) |
-| 70 | The optimiser estimates tokens saved per week and sends structured suggestions | planned (no waves until the owner has reviewed Slices 68-72, owner 2026-11-28) | | | [70](docs/plan/slices/70-optimiser-savings-in-tokens.md) |
-| 71 | This week's cap and where it is heading | planned (no waves until the owner has reviewed Slices 68-72, owner 2026-11-28) | | | [71](docs/plan/slices/71-week-forecast.md) |
-| 72 | The optimiser's suggestions on the Consumption page, with their effect on the week | planned (no waves until the owner has reviewed Slices 68-72, owner 2026-11-28) | | | [72](docs/plan/slices/72-suggestions-in-the-page.md) |
+| 68 | Consumption page: what each thread used, by range | planned | | | [68](docs/plan/slices/68-consumption-by-thread.md) |
+| 69 | A shipped fix shows on the chart with its measured impact | planned | | | [69](docs/plan/slices/69-fix-marker-and-impact.md) |
+| 70 | The optimiser estimates tokens saved per week and sends structured suggestions | planned | | | [70](docs/plan/slices/70-optimiser-savings-in-tokens.md) |
+| 71 | This week's cap and where it is heading | planned | | | [71](docs/plan/slices/71-week-forecast.md) |
+| 72 | The optimiser's suggestions on the Consumption page, with their effect on the week | planned | | | [72](docs/plan/slices/72-suggestions-in-the-page.md) |
 
 Notes:
 

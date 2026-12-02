@@ -6,7 +6,7 @@
 
 *Checked 2026-11-26 by plan-cleanup-check against origin/main (8e7c155 is the last optimiser commit): keep open. All 7 items are still unbuilt (maxGap Infinity at detectors.mjs:168, `compactions === 0` at :291, `new Date(parsed.now)` unchecked at optimise.mjs:38). No waits, no outside events.*
 
-*Built 2026-12-02 (PR #235, not merged); fast checks green at fix 2 (602 plugin tests, lint, typecheck), run-checks rerun pending; one live check not yet done (below).*
+*Built 2026-12-02, merged as PR #235 (4c960b5); fast checks green at fix 2 (602 plugin tests, lint, typecheck), run-checks rerun pending; one live check not yet done (below).*
 
 **Touches:** `plugin/scripts/optimiser/detectors.mjs`, `plugin/scripts/optimiser/optimise.mjs`, the optimiser's config thresholds file (if the thresholds live outside these two), `plugin/scripts/optimiser/*.test.mjs`
 

@@ -6,7 +6,7 @@
 
 *Check 2026-11-26 (plan-cleanup-check): all four items read on origin/main (budgets.ts:9 plain index, ranMsOf skips stamped sources only for done steps, readBudgets logs only unknown process limits, breachText falls through to the context message). Verdict: keep open; nothing waits, nothing moved out.*
 
-*Built 2026-12-02 in PR #237 (not merged). Checks at fix 2: 1014 vitest, 585 plugin, 352 e2e green; the final run-checks rerun was pending when this was written. Pure logic, no device check needed.*
+*Built 2026-12-02, merged as PR #237 (fcdf7b4). Checks at fix 2: 1014 vitest, 585 plugin, 352 e2e green; the final run-checks rerun was pending when this was written. Pure logic, no device check needed.*
 
 **Touches:** `src/domain/budgets.ts`, `src/config.ts`, `web/src/stepsText.ts`, their tests (`test/budgets*.test.ts`, `test/config*.test.ts`, the `web/` stepsText test)
 

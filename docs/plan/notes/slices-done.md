@@ -61,3 +61,7 @@ Rows moved out of `plan.md`'s status table once built.
 | 56 | Budgets per process, with a live breach on the card | built | #214 | | [56](../slices/56-process-budgets.md) |
 | 57 | Process optimiser: a skill that finds waste in the recorded runs | built | #217 | | [57](../slices/57-process-optimiser.md) |
 | 67 | The cap-cost table shows only believable numbers | built (merged 2026-11-27; live checks open) | #231, #232 | | [67](../slices/67-believable-cap-cost.md) |
+| 66 | An empty status table must not close doc-synced items | built (merged 2026-12-02; live check open) | #236 | | [66](../slices/66-empty-table-keeps-synced-items.md) |
+| 61 | Optimiser detector and discovery follow-ups | built (merged 2026-12-02; live check open) | #235 | | [61](../slices/61-optimiser-follow-ups.md) |
+| 63 | Budget hardening: four review follow-ups from Slice 56 | built (merged 2026-12-02) | #237 | | [63](../slices/63-budget-hardening.md) |
+| 58 | Archive follow-ups from Slice 50's reviews | built (merged 2026-12-02) | #238 | | [58](../slices/58-archive-follow-ups.md) |

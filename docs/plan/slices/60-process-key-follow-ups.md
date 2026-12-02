@@ -1,5 +1,7 @@
 ### Slice 60 — Process-key review follow-ups (from Slice 55)
 
+*In progress (wave 2026-12-02), draft PR.*
+
 *Planned 2026-11-26 by plan-cleanup, moved out of Slice 55.*
 
 **Product:** agent-progress-board.
@@ -8,7 +10,17 @@
 
 **Touches:** `src/infrastructure/d1Repository.ts`, `migrations/`, `src/domain/steps.ts`, `plugin/scripts/hooks/task-steps.mjs`, `test/`, `plugin/scripts/hooks/*.test.mjs`
 
-**Migrations:** one (index)
+**Migrations:** 0013
+
+## Decisions (wave coordinator, 2026-12-02)
+
+1. **A key-only change reaches the card:** when `storeKeyOnly` stores a process key that arrived without a status, the
+   hook sends one report for that task row with its stored state unchanged and the new `process` key, through the same
+   path as a status change (fail open). It never invents a status or a time.
+2. **Only `null` clears counts** (Slice 55 Decision 6): `counts: {}` keeps the stored counts; `keptCounts` and its doc
+   comment say the same, with a test for `{}` (kept), `null` (cleared) and absent (kept).
+3. The index is `migrations/0013_items_updated_at.sql` (index only, no table rebuild), with a test that the
+   `STEP_LISTS_SINCE` query plan uses it.
 
 ## Why
 

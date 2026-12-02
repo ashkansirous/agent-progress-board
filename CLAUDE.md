@@ -176,3 +176,6 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
 - Applied suggestion rows come only from `appliedInWindow` (`src/application/fixes.ts`); prediction unit only `savingUnitOf`, before rate `beforeRatesOf`, tokens to points `pointsOfUse` (`impact.ts`) (Slice 72: docs/plan/slices/72-suggestions-in-the-page.md).
 - A step's `generated_id` is set only by `generatedMark` / `placeIds` in `src/domain/steps.ts` (Slice 73: docs/plan/slices/73-slice-59-check-pass-follow-ups.md).
 - The chat thread split (per-session threads, clipped weights, per-environment remainder) is only `chatThreads` / `sessionWeights` / `clipToRange` in `src/application/consumption.ts` (Slice 73: docs/plan/slices/73-slice-59-check-pass-follow-ups.md).
+- A thread's shown name is only `threadNameOf` in `src/domain/threads.ts`; never show the raw key (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
+- `maskSecrets` is the one mask for labels, session titles and helper descriptions; never send one unmasked (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).
+- A legacy `agent_kind` `main` is folded into `chat` only by `foldedKind` (`src/domain/usage.ts`), used by `kindOfSample`, the series names, the colour order and a thread's role (Slice 74: docs/plan/slices/74-threads-say-what-they-were.md).

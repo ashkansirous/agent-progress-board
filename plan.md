@@ -22,7 +22,6 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
-| 74 | Consumption threads say what they were: task, role and helpers | planned | | | [74](docs/plan/slices/74-threads-say-what-they-were.md) |
 
 Notes:
 
@@ -68,7 +67,7 @@ Notes:
 
 ## Outstanding work
 
-- **Not yet tried on a device:** 114 checks across 58 slices, in [docs/plan/unverified.md](docs/plan/unverified.md).
+- **Not yet tried on a device:** 116 checks across 59 slices, in [docs/plan/unverified.md](docs/plan/unverified.md).
 - Slices 1 to 57 are built and live (migrations 0001 to 0012; `wrangler d1 migrations list DB --remote` read 2026-11-26 21:41Z: "No migrations to apply"). Slice 67 is built and live (PRs #231 and #232, Workers Builds success 2026-11-27 01:17Z and 02:14Z; `fitFrom` 2026-11-19 in the `BOARD_CONFIG` secret); its live page check is open. Slices 58, 61, 63, 66, 68, 59, 60, 70, 69, 64, 65 and 71 (PRs #238, #235, #237, #236, #242, #243, #247, #248, #246, #251, #253, #252) are live: the night 2026-12-02-0136 batched release of `287eecb` called the deploy hook at 08:10:57Z, `wrangler deployments list` shows deployment `ee2c494a` at 08:12:32Z, migrations 0013 and 0014 are applied (`d1 migrations list DB --remote` read 2026-12-02: "No migrations to apply"), and `worker-deployed` cleared the marker. Their live checks stay open in unverified.md. Slices 62, 72 and 73 merged after that release (PRs #256, #255, #259, Worker files changed), waiting for the next batched release. Live check 2026-12-02 08:12Z (after-wave-4 session, shipped by housekeeping 6): the live `/mcp` `tools/list` served Slice 69's `report_fix`; the installed plugin was e382fe9 (updated 03:55Z), so the plugin changes of Slices 59, 60, 64, 65 and 70 were not on this machine yet. Slice 55 is verified (both live checks passed 2026-12-02: `process_stats` returns reported `wave/review-1`, `wave/review-2`, `review/pass-1` and `wave/build` keys; a `[live/check]` task subject set the card step's `process`).
 - **Follow-ups open in built slices (2026-12-02):** Slice 65 (items 6a-6c, 8a and 9a-9b, in its slice file's *Follow-ups*; a later planning pass may make a slice); Slice 60 (the follow-ups listed in its slice file: five check items and the client-text note); Slice 69 (four items from `pr-246-check-2-medium`: archived finding order, reopened "Applied by" line, tiny before-window, repeat-report lookup); Slice 70 (two items from `pr-248-check-2-medium`: the archived-finding test pin and the fan-out spread). Each list is in its slice file's *Follow-ups* or *From review*. Slices 56 and 57 went live with the night 2026-11-25-1729 release (deploy hook 2026-11-26T02:37:56Z; deployments 02:39Z and 02:44Z; later deployments 05:58Z and 10:04Z; no `src`, `web`, `migrations` or `config` change on origin/main since 02:45Z).
 - Live checks due for Slices 56 and 57 stay in docs/plan/unverified.md: Slice 56 `[chrome]` budget breach line (needs a budgets entry in the private config; no Chrome domain in `.claude/live-checks.local.json`); Slice 57 first dry-run report (read 2026-11-26 21:41Z: `list_open` shows no `optimiser-report-*` card; the plugin cache now holds 7318d16e2360 with `scripts/optimiser/`, but no run has reported).
@@ -77,6 +76,7 @@ Notes:
 - **Ideas to check (owner, 2026-11-18), from the survey of similar tools:** (1) Claude Code's OpenTelemetry metrics as a usage source, (2) a board answer that goes back to the waiting agent (needs the owner's yes: read-mostly rule), (3) Backlog.md folders as a second plan format for `sync_snapshot`. None is a slice yet ([note](docs/plan/notes/2026-11-18-similar-tools.md)).
 - **Flaky hook test (night 2026-12-02-0136, wave 1):** `plugin/scripts/hooks/hooks.test.mjs` failed at :539 twice and :525 once under parallel load; each passed 140/140 alone. Likely cause (not proven): the hook's short fail-open timeout ends the call before the fake board's handler writes. No slice yet.
 - **Flaky CLI test (2026-12-02, Slice 62's runs):** `plugin/scripts/report-progress.test.mjs:56` "a git that fails (not a timeout) still reports under the folder name" fails under host load with "git timed out" (its fake git is a copy of `node.exe` and `GIT_SLUG_TIMEOUT_MS` is 2000 ms with no override for the spawned CLI); seen three times, passes alone. No slice yet.
+- **Flaky CLI test (Slice 74's run):** `plugin/scripts/report-progress.test.mjs` 'a git that fails (not a timeout)' failed once in a loaded worktree run (2 s git timeout with node as fake git); passed in npm test and alone on main; flaky under load.
 - **sync-docs read misses (same night):** `sync-docs` sometimes printed "could not read docs/plan/slices/<n>-*.md, nothing sent", a different file each time, and sent on a rerun (fails open). Likely a git read timeout under load; not proven. No slice yet.
 
 **Watch (checked by plan-cleanup):**

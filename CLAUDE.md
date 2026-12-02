@@ -8,8 +8,7 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
 - **Public repo, private data.** No project names, item data, hostnames, account ids or
   tokens in the repo. Item types, colours and projects come from config; examples use
   made-up projects. Secrets come from the secrets store, never a file in git. This covers
-  `plan.md` and `docs/plan/` too: the client side is planned in the owner's private config
-  repo, so never copy its paths, line numbers or the owner's other project names here.
+  `plan.md` and `docs/plan/`: never copy the owner's private config repo paths, line numbers or other project names here.
 - **Reporters fail open.** Any client that writes to the board (CLI, hook, skill) must never
   block or fail the caller: short timeout, swallow errors, exit 0.
 - **One contract: MCP.** Every capability is an MCP tool on the one `/mcp` endpoint, and every
@@ -30,7 +29,7 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
 - **Deploys only through the pipeline** (merge to `main`), never `wrangler deploy` from a
   shell. A night's merges carry the skip marker and reach the Worker only through the batched release's deploy hook;
   which changed files count as a Worker change is `workerPaths` in `.claude/merge-gate.json`, so a new folder that
-  changes what `npm run deploy:ci` builds is added there too (note docs/plan/notes/2026-11-17-2023-feedback-loop.md).
+  changes what `npm run deploy:ci` builds is added there too.
 
 - **This repo has no PR checks** (only Workers Builds on a push to `main`): tell a merge agent so it does not wait
   ([note](docs/plan/notes/2026-11-16-1402-feedback-loop.md)).
@@ -38,11 +37,9 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
 ## Commands and layout
 
 - `npm run lint`, `npm run typecheck`, `npm test` (Vitest in the Workers pool, local D1).
-- Layers: `src/domain` (pure rules), `src/application` (use cases, repository port),
-  `src/infrastructure` (D1), `src/mcp` (tools, schemas), `src/api` (routing, auth). Tools hold
-  no rules.
-- A second `npm run test:e2e` alongside another worktree's sets `E2E_PORT` (e.g. 4174); runs never reuse a server and a
-  busy port fails at start. Scratch files go under `tmp/`, which lint ignores (Slice 17:
+- Layers: `src/domain` (pure rules), `src/application` (use cases, port), `src/infrastructure` (D1),
+  `src/mcp` (tools, schemas; no rules), `src/api` (routing, auth).
+- A second `npm run test:e2e` beside another worktree's sets `E2E_PORT` (e.g. 4174); a busy port fails at start. Scratch files go under `tmp/` (lint ignores it) (Slice 17:
   docs/plan/slices/17-test-isolation.md).
 - `npm run test:e2e` (Playwright, headless, faked `/api/board`), `npm run dev`. `web/` is the
   page (string table, palette from config), `e2e/` the Playwright tests, `scripts/seed.ts` the
@@ -149,15 +146,14 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
 - A doc-synced waiting item's `details_md` follows the document line: a non-null value replaces it, null clears it. The rule is `detailsOf` in `src/domain/docSync.ts` (Slice 45: docs/plan/slices/45-night-1602-follow-ups.md).
 - Board freshness after a page arrival is `isFreshLoad` / `isFreshData` in `web/src/boardState.ts`, from the `settles`
   count; never a time-based reuse window (Slice 47: docs/plan/slices/47-open-follow-ups.md).
-- The archive rules (archive, revive, purge, an archived parent's time on its doc-synced rows) live only in the write statements of `src/infrastructure/d1Repository.ts` (`ARCHIVE_ROWS`, `SYNC_*`, `UPSERT_ITEM`, `PURGE_*`). The archive filters live in `BOARD_WHERE`, `EXPIRED_ROWS`, `WAITING_ROWS`, `OPEN_CHECK_OF` and `SESSION_WINDOWS`, and in their twins in `src/domain/stale.ts`; a new read of items adds `archived_at IS NULL`. The 30 days: `ARCHIVE_KEEP_DAYS` (`src/domain/archive.ts`) (Slice 50: docs/plan/slices/50-batch-and-archive.md).
+- The archive rules live only in the write statements of `src/infrastructure/d1Repository.ts` (`ARCHIVE_ROWS`, `SYNC_*`, `UPSERT_ITEM`, `PURGE_*`). The archive filters live in `BOARD_WHERE`, `EXPIRED_ROWS`, `WAITING_ROWS`, `OPEN_CHECK_OF` and `SESSION_WINDOWS`, and in their twins in `src/domain/stale.ts`; a new read of items adds `archived_at IS NULL`. The 30 days: `ARCHIVE_KEEP_DAYS` (`src/domain/archive.ts`) (Slice 50: docs/plan/slices/50-batch-and-archive.md).
 - `docHash` has one board copy (`src/domain/docSync.ts`) and one plugin copy (`plugin/scripts/sync-docs.mjs`), held equal by `test/docHash.test.ts`; change both (Slice 50: docs/plan/slices/50-batch-and-archive.md).
 - Slice 51 rules, one copy each (never a second): step-time source precedence (observed, reported, stamped) only `betterTime` (`src/domain/steps.ts`, used by `saveStepsReport`); "blocked on the owner" only `ownerBlockedSteps` (`src/domain/stepTypes.ts`); a hook report's children only `hookStepsInput` (`src/domain/steps.ts`: the hook owns only `agent-` rows, its list is the whole list);
   the done-slice keep rule (a done slice with a counted check stays done) only `keepsDoneForChecks` (`src/domain/docSync.ts`); blocked colours only from the palette (`needFg` / `bugFg`) (docs/plan/slices/51-blocked-steps-true-times.md).
 - Mirrored task rows (id prefix `TASK_ROW_PREFIX`, `src/domain/steps.ts`) are owned only by hook reports; their step-limit fit is only `fitMirroredRows`. Plugin side: `plugin/CLAUDE.md` (Slice 53: docs/plan/slices/53-task-tools-steps.md).
 - A step's cost line shows only through `costRefOfStep` (`src/domain/steps.ts`); rows have one writer each (`stepRuns.ts`) (Slice 54: docs/plan/slices/54-step-cost.md). A running step's cost is only `running_cost` via `keptRunningCost`, never a `step_runs` row (Slice 62: docs/plan/slices/62-running-step-cost.md).
 - Step `process`/`counts` keep/clear is only `keptProcess`/`keptCounts` (`src/domain/steps.ts`); a run is only `runStepsOf` (`src/domain/processStats.ts`) (Slice 55: docs/plan/slices/55-process-keys.md).
-- A step's budget breach is derived at read only by `breachOf` (`src/domain/budgets.ts`; finished: peak context, tokens, time; running, live card: same, via `running_cost`, Slice 62); the page picks one only by `firstBreach` (`web/src/stepsText.ts`); never stored (Slice 56: docs/plan/slices/56-process-budgets.md).
-- Optimiser detectors are pure functions in `plugin/scripts/optimiser/detectors.mjs`; the finding-card keep/close rule is only in `optimise.mjs`; dry run unless `--file-findings` (Slice 57: docs/plan/slices/57-process-optimiser.md).
+- A step's budget breach is derived at read only by `breachOf` (`src/domain/budgets.ts`); page pick only `firstBreach` (`web/src/stepsText.ts`); never stored (Slice 56: docs/plan/slices/56-process-budgets.md).
 - The cap-cost evidence floor (`evidenceIndexes`, `thinModels`) and the own-cap split (`ownCapModels` in `src/domain/cap.ts`, `ownCapKinds` / `fitOwnCap`) live only in `src/domain/capCost.ts`; never copied (Slice 67: docs/plan/slices/67-believable-cap-cost.md).
 - `usage.capCost.fitFrom` filters history before `buildStretches` (`fromFitStart` in `src/domain/capCost.ts`) and deletes nothing (Slice 67: docs/plan/slices/67-believable-cap-cost.md).
 - The "Untracked use" row reuses `UntrackedRow` / `PhoneUntracked` (`web/src/CapCostSection.tsx`) (Slice 67: docs/plan/slices/67-believable-cap-cost.md).
@@ -167,11 +163,8 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
 - The page's Built word comes only from the server's `built` list (`groupBoard`); the page never derives Built (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
 - `hasStoredOpenCheck` (`src/domain/docSync.ts`) twins `OPEN_CHECK_OF` (`src/infrastructure/d1Repository.ts`), both on `isCountedCheck`; `test/batch.test.ts` holds them equal (Slice 59: docs/plan/slices/59-step-and-sync-rule-follow-ups.md).
 - A thread is only `threadOf`, ranked only by `compareRank` (`src/domain/threads.ts`) (Slice 68: docs/plan/slices/68-consumption-by-thread.md).
-- Every step-label-to-task tie in the plugin hooks goes through `matchTaskIndex` (`plugin/scripts/hooks/background-agents.mjs`) and subject changes through `withName`; never a second compare (Slice 60: docs/plan/slices/60-process-key-follow-ups.md).
 - A fix's impact is only `impactOf` (`src/domain/impact.ts`); "applied" is derived at read from the `fixes` table; `report_fix` is idempotent by key, fix time is GitHub's `mergedAt` (Slice 69: docs/plan/slices/69-fix-marker-and-impact.md).
-- Suggestions: chosen only by `suggestionsOf`, scored only by `pointsOfSuggestion` (`src/domain/suggestions.ts`); open statuses only `OPEN_FINDING_STATUSES`. `SUGGESTION_CARDS` reads archived finding and report cards (within `ARCHIVE_KEEP_DAYS`) on purpose (Slice 72). Plugin key and fence name are twins (`test/suggestions.test.ts`) (Slice 70: docs/plan/slices/70-optimiser-savings-in-tokens.md).
-- Card tool only `permissionTool` (`waiting-card.mjs`) (Slice 64: docs/plan/slices/64-permission-card-names-tool.md).
-- `projectSlug` (`report-progress.mjs`) is null only on a timeout; never guess one (Slice 65: docs/plan/slices/65-step-and-cost-follow-ups.md).
+- Suggestions: chosen only by `suggestionsOf`, scored only by `pointsOfSuggestion` (`src/domain/suggestions.ts`); open statuses only `OPEN_FINDING_STATUSES`. `SUGGESTION_CARDS` reads archived cards on purpose. Plugin key and fence name are twins (`test/suggestions.test.ts`) (Slice 70: docs/plan/slices/70-optimiser-savings-in-tokens.md).
 - Week forecast only `forecastOf` (`forecast.ts`) (Slice 71: docs/plan/slices/71-week-forecast.md).
 - Applied suggestion rows come only from `appliedInWindow` (`src/application/fixes.ts`); prediction unit only `savingUnitOf`, before rate `beforeRatesOf`, tokens to points `pointsOfUse` (`impact.ts`) (Slice 72: docs/plan/slices/72-suggestions-in-the-page.md).
 - A step's `generated_id` is set only by `generatedMark` / `placeIds` in `src/domain/steps.ts` (Slice 73: docs/plan/slices/73-slice-59-check-pass-follow-ups.md).

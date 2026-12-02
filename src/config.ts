@@ -286,9 +286,16 @@ export function configFromRecord(parsed: Record<string, unknown>): BoardConfig {
   };
 }
 
+/** The top-level keys under `budgets` that `readBudgets` reads; any other key is logged by name. */
+const BUDGET_KEYS = ["defaultPeakContext", "processes"];
+
 function readBudgets(raw: Record<string, unknown>): BudgetsConfig {
   const processes = asRecord(raw.processes);
-  const kept: Record<string, ProcessBudget> = {};
+  // Null prototype: a key such as `__proto__` can only ever be an own key, never reach the prototype chain.
+  const kept: Record<string, ProcessBudget> = Object.create(null) as Record<string, ProcessBudget>;
+  for (const key of Object.keys(raw)) {
+    if (!BUDGET_KEYS.includes(key)) console.error(`BOARD_CONFIG budgets.${key}: unknown key (use ${BUDGET_KEYS.join(" or ")}); ignoring it`);
+  }
   for (const [key, entry] of Object.entries(processes)) {
     const budget = readProcessBudget(key, entry);
     if (budget) kept[key] = budget;

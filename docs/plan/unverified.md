@@ -3,6 +3,15 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 72: The optimiser's suggestions on the Consumption page, with their effect on the week ([slice](slices/72-suggestions-in-the-page.md))
+
+- [chrome] The live Consumption page lists the newest weekly report's suggestions, a tick moves the forecast's third line, and Details opens and closes.
+- [chrome] An applied row shows "Applied ...", "Predicted ..." and "Measured since ..." once a `Fix for:` merge is recorded.
+
+### Slice 62: A running step reports its cost, so tokens and context breaches show live ([slice](slices/62-running-step-cost.md))
+
+- [session] A real Claude Code session with the updated plugin shows a running step's tokens and peak context on its card and a context breach line while the step runs.
+
 ### Slice 71: This week's cap and where it is heading ([slice](slices/71-week-forecast.md))
 
 - [chrome] On the owner's board the forecast shows once the window is 12 hours old.

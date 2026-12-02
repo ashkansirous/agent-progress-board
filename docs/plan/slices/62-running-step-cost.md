@@ -6,7 +6,7 @@
 
 *2026-11-26 plan-cleanup check: keep open, not started. `budgets.ts` on origin/main still checks a running step for time only (`breachOf` doc line 58); no plugin change since Slice 54 sends cost for an active step (`git log origin/main -- plugin/ src/domain/stepRuns.ts` shows only Slices 53-57 and step-time/key work). No waits, no outside events, no side items in this slice.*
 
-*Built 2026-12-02 (PR #256), not yet verified in a real session.*
+*Built 2026-12-02, merged as PR #256 (a864984), not yet verified in a real session.*
 
 **Touches:** `src/domain/stepRuns.ts`, `src/domain/steps.ts`, `src/domain/stepTypes.ts`, `src/domain/budgets.ts`, `src/mcp/schemas.ts`,
 `plugin/`, `e2e/`, their tests
@@ -67,11 +67,11 @@ Added `test/runningCost.test.ts`, cases in `plugin/scripts/step-cost.test.mjs`, 
 - Skipped #3 (`reviews/pr-256-check2.md`): "The non-live assertions pass for the wrong reason." - low, recorded as a follow-up after the second check pass; no user-visible wrong result today (an active step's breach needs a live card).
 - Skipped #4 (`reviews/pr-256-check2.md`): "Nothing pins a done step's compaction count to its shown cost row." - low, recorded as a follow-up after the second check pass; no user-visible wrong result today (an active step's breach needs a live card).
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - A running step's cost lives only as the step's `running_cost`, set only by `keptRunningCost` (`src/domain/steps.ts`); never a `step_runs` row (Slice 62: docs/plan/slices/62-running-step-cost.md).
 
-#### For plugin/CLAUDE.md
+#### For plugin/CLAUDE.md (lifted 2026-12-02)
 
 - The step-cost rule's "never in the steps text" has one exception: an active step's `running` cost in `<id>.costs.json` goes on the active row as `running_cost` (Slice 62: docs/plan/slices/62-running-step-cost.md).
 

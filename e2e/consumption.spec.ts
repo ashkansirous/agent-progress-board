@@ -415,6 +415,109 @@ test.describe("consumption page", () => {
     await expect(page.getByTestId("forecast-card")).toBeVisible();
   });
 
+  test("the suggestions column lists each row with its saving, basis and kind; a time-only row has no tick box (Slice 72)", async ({ page }) => {
+    await openConsumption(page);
+    const column = page.getByTestId("suggestions");
+    await expect(column.getByRole("heading", { name: "Suggestions", level: 2 })).toBeVisible();
+    await expect(column).toContainText("from the optimiser · week of 23 Nov");
+    const rowsOf = column.getByTestId("suggestion");
+    await expect(rowsOf).toHaveCount(4);
+    const first = rowsOf.nth(0);
+    await expect(first).toContainText("Low-yield reviews");
+    await expect(first).toContainText("Fairly sure");
+    await expect(first).toContainText("Saves about 2.1 M tokens a week, 2.8 points of the cap (±0.5)");
+    await expect(first).toContainText("12 runs · slice/review · mostly Night builds · demo-app");
+    await expect(rowsOf.nth(1)).toContainText("Rough guess");
+    const timeOnly = rowsOf.nth(2);
+    await expect(timeOnly).toHaveAttribute("data-state", "no-forecast");
+    await expect(timeOnly).toContainText("Saves time only: about 32 min a week; no token saving to forecast");
+    await expect(timeOnly.getByRole("checkbox")).toHaveCount(0);
+    await expect(timeOnly.getByRole("button", { name: /^Details/ })).toBeVisible();
+    await expect(column.getByRole("checkbox", { name: "Show in the forecast" })).toHaveCount(2);
+    expect(await timeOnly.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("dashed");
+    await expect(column).toContainText("The board changes nothing. Approve a change in your own repo; the board then tracks what it really saved.");
+  });
+
+  test("an applied row shows when it was applied, predicted against measured, and cannot be ticked", async ({ page }) => {
+    await openConsumption(page);
+    const applied = page.getByTestId("suggestion").nth(3);
+    await expect(applied).toHaveAttribute("data-state", "applied");
+    await expect(applied).toContainText("Applied · Context grew without a compact");
+    await expect(applied).toContainText(/Applied \w{3} 13, 23:10/);
+    await expect(applied).toContainText("Predicted: session/main drops about 70%");
+    await expect(applied).toContainText("Measured since: down 74% (14 h of data, an early read)");
+    await expect(applied.getByRole("checkbox")).toHaveCount(0);
+  });
+
+  test("ticking suggestions adds the with-them line, band, label and sentence to the forecast, and unticking takes them away", async ({ page }) => {
+    await openConsumption(page);
+    const chartLines = page.getByTestId("forecast-chart");
+    const ticks = page.getByRole("checkbox", { name: "Show in the forecast" });
+    await expect(chartLines.locator("path[data-line='with']")).toHaveCount(0);
+    const before = await page.getByTestId("forecast-line").innerText();
+    await ticks.nth(0).check();
+    await ticks.nth(1).check();
+    await expect(chartLines.locator("path[data-line='with']")).toHaveCount(1);
+    await expect(page.getByTestId("forecast-card").getByText("With the ticked suggestions", { exact: true })).toBeVisible();
+    const sentence = page.getByTestId("forecast-line");
+    await expect(sentence).toContainText(before);
+    await expect(sentence).toHaveText(/With the 2 ticked suggestions, about \d+% \(\d+ to \d+%\)\.$/);
+    const ends = Number((/about (\d+)% \(/.exec(await sentence.innerText()) ?? [])[1]);
+    expect(ends).toBeLessThan(74);
+    if (!isPhone()) await expect(page.getByTestId("forecast-end").last()).toHaveText(/^about \d+% with them$/);
+    await ticks.nth(0).uncheck();
+    await expect(sentence).toContainText("With the ticked suggestion, about");
+    await ticks.nth(1).uncheck();
+    await expect(chartLines.locator("path[data-line='with']")).toHaveCount(0);
+    await expect(sentence).toHaveText(before);
+  });
+
+  test("the details drawer shows the suggestion, opens from Details and closes on Escape, giving the focus back", async ({ page }) => {
+    await openConsumption(page);
+    const opener = page.getByTestId("suggestion").nth(0).getByRole("button", { name: /^Details/ });
+    await opener.click();
+    const drawer = page.getByRole("dialog", { name: "Suggestion details" });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("heading", { name: "Stop review pass 3 when pass 2 found nothing", level: 2 })).toBeVisible();
+    await expect(drawer).toContainText("Saves about 2.1 M tokens a week, 2.8 points of the cap (±0.5)");
+    await expect(drawer.getByRole("heading", { name: "Proposed change" })).toBeVisible();
+    await expect(drawer).toContainText("In the slice-build skill: skip pass 3 when pass 2 found nothing.");
+    await expect(drawer.getByRole("heading", { name: "How the estimate is made" })).toBeVisible();
+    await expect(drawer.getByRole("heading", { name: "Evidence · 12 runs" })).toBeVisible();
+    await expect(drawer.getByRole("listitem")).toHaveText(["demo-app/slice-7 · review pass 3 · 16 min · 120k tokens", "demo-app/slice-8 · review pass 3 · 12 min · 90k tokens"]);
+    await expect(drawer).toContainText("Approve it in your own repo; the board changes nothing.");
+    await expect(drawer.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+
+  test("the details drawer closes from the scrim and the close button too", async ({ page }) => {
+    await openConsumption(page);
+    const drawer = page.getByRole("dialog", { name: "Suggestion details" });
+    await page.getByTestId("suggestion").nth(2).getByRole("button", { name: /^Details/ }).click();
+    await expect(drawer).toContainText("Saves time only");
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+    await page.getByTestId("suggestion").nth(1).getByRole("button", { name: /^Details/ }).click();
+    await expect(drawer).toBeVisible();
+    await page.getByRole("button", { name: "Close details" }).click({ position: { x: 4, y: 4 }, force: true });
+    await expect(drawer).toHaveCount(0);
+  });
+
+  test("with no suggestions the column says so", async ({ page }) => {
+    await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), suggestions: [] }));
+    await expect(page.getByTestId("suggestions-empty")).toHaveText("No suggestions this week.");
+    await expect(page.getByTestId("suggestion")).toHaveCount(0);
+  });
+
+  test("with no forecast the column still shows, without tick boxes", async ({ page }) => {
+    await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), forecast: null }));
+    await expect(page.getByTestId("forecast-card")).toHaveCount(0);
+    await expect(page.getByTestId("suggestion")).toHaveCount(4);
+    await expect(page.getByRole("checkbox", { name: "Show in the forecast" })).toHaveCount(0);
+  });
+
   test("no forecast card without a weekly window", async ({ page }) => {
     await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), forecast: null }));
     await expect(rows(page)).toHaveCount(DEMO_THREADS.length);

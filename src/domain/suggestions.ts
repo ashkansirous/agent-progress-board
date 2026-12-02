@@ -3,9 +3,11 @@
  * block at the end of a report card's or finding card's `details_md`; this file is the one reader (`suggestionsOf`) and the one
  * place a suggestion becomes points of the cap (`pointsOfSuggestion`). The plugin never computes points.
  */
-import { costedModels, costOf, type CapCostFit } from "./capCost";
+import type { CapCostFit } from "./capCost";
+import { type BeforeRates, type Impact, pointsOfUse } from "./impact";
 import { ItemStatus, ItemType } from "./item";
-import { TOKEN_KINDS, type TokenKind, type UsageDelta, type UsageSample, zeroTotals } from "./usage";
+import { threadOf } from "./threads";
+import { TOKEN_KINDS, type TokenKind, zeroTotals } from "./usage";
 
 export const SUGGESTIONS_FENCE = "suggestions-json";
 /** A report card's key holds this part (the plugin's `REPORT_KEY_PART`). */
@@ -143,12 +145,36 @@ export function suggestionsInDetails(details: string | null): Suggestion[] {
 const isArchived = (card: SuggestionCard): boolean => card.archived_at !== undefined && card.archived_at !== null;
 const isOpenFinding = (card: SuggestionCard): boolean => card.type === ItemType.Finding && !isArchived(card) && OPEN_FINDING_STATUSES.includes(card.status);
 
-/** The newest report card of a project that is not archived and is no older than `REPORT_MAX_AGE_DAYS` (the week is in its key, so key order is week order). */
-function newestReport(cards: SuggestionCard[], now: Date): SuggestionCard[] {
+/** The report cards of a project that are not archived and no older than `REPORT_MAX_AGE_DAYS`, newest first (the week is in the key, so key order is week order). */
+function freshReports(cards: SuggestionCard[], now: Date): SuggestionCard[] {
   const cutoff = now.getTime() - REPORT_MAX_AGE_DAYS * MS_PER_DAY;
   const reports = cards.filter((c) => c.type === ItemType.Unplanned && c.key.includes(REPORT_KEY_MARK) && !isArchived(c) && Date.parse(c.created_at) >= cutoff);
-  const newest = reports.reduce<SuggestionCard | null>((best, card) => (best === null || card.key > best.key ? card : best), null);
-  return newest === null ? [] : [newest];
+  return reports.sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
+}
+
+/** The newest fresh report card of a project, as a list of at most one. */
+const newestReport = (cards: SuggestionCard[], now: Date): SuggestionCard[] => freshReports(cards, now).slice(0, 1);
+
+/** The week of the newest fresh report card, as its key writes it ("2026-W48"); null when no fresh report exists. The page builds the text from it. */
+export function reportWeekOf(cards: SuggestionCard[], now: Date): string | null {
+  const weeks = freshReports(cards, now).map((card) => card.key.slice(card.key.indexOf(REPORT_KEY_MARK) + REPORT_KEY_MARK.length));
+  return weeks.reduce<string | null>((best, week) => (best === null || week > best ? week : best), null);
+}
+
+/**
+ * Each applied finding's suggestion from the newest report card that carries it, open, done or archived and whatever its age
+ * (the read is bounded by `ARCHIVE_KEEP_DAYS` in SQL), so an applied row outlives the next report that no longer flags it and
+ * the report's own expiry (Slice 72 Decision 8). A finding in no stored report gives no row.
+ */
+function appliedFromReports(cards: SuggestionCard[], applied: AppliedKeys): Suggestion[] {
+  const found = new Map<string, Suggestion>();
+  const reports = cards.filter((c) => c.type === ItemType.Unplanned && c.key.includes(REPORT_KEY_MARK)).sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
+  for (const card of reports) {
+    for (const suggestion of suggestionsInDetails(card.details_md)) {
+      if (applied.has(suggestion.finding_key) && !found.has(suggestion.finding_key)) found.set(suggestion.finding_key, suggestion);
+    }
+  }
+  return [...found.values()];
 }
 
 const byProject = (cards: SuggestionCard[]): Map<string, SuggestionCard[]> => {
@@ -157,41 +183,40 @@ const byProject = (cards: SuggestionCard[]): Map<string, SuggestionCard[]> => {
   return groups;
 };
 
-/** One project's suggestions (Decision 10): its open finding cards' blocks, else its newest fresh report card's, minus any whose finding card is done or archived. */
-function suggestionsOfProject(cards: SuggestionCard[], now: Date): Suggestion[] {
+/** The finding keys a stored fix names (Slice 69's "applied" read); an applied suggestion stays listed though its card is done (Slice 72). */
+export type AppliedKeys = ReadonlySet<string>;
+
+/** One project's suggestions (Decision 10): its open finding cards' blocks, else its newest fresh report card's, minus any whose finding card is done or archived; an applied one (Slice 72) is kept from the report card in either case. */
+function suggestionsOfProject(cards: SuggestionCard[], now: Date, applied: AppliedKeys): Suggestion[] {
   const fromFindings = cards.filter(isOpenFinding).flatMap((card) => suggestionsInDetails(card.details_md));
-  if (fromFindings.length > 0) return fromFindings;
   const closed = new Set(cards.filter((card) => card.type === ItemType.Finding && !isOpenFinding(card)).map((card) => card.key));
-  return newestReport(cards, now)
-    .flatMap((card) => suggestionsInDetails(card.details_md))
-    .filter((suggestion) => !closed.has(suggestion.finding_key));
+  const open =
+    fromFindings.length > 0
+      ? fromFindings
+      : newestReport(cards, now)
+          .flatMap((card) => suggestionsInDetails(card.details_md))
+          .filter((suggestion) => !closed.has(suggestion.finding_key) && !applied.has(suggestion.finding_key));
+  const appliedRows = appliedFromReports(cards, applied).filter((s) => !open.some((o) => o.finding_key === s.finding_key));
+  return [...open, ...appliedRows];
 }
 
 /**
  * The one reader of suggestions (Slice 70 Decision 5, 8, 10): per project, open finding cards that carry the block win; that
  * project's newest report card (at most `REPORT_MAX_AGE_DAYS` old) is read only when none of its open finding cards carries
- * one, and a report suggestion whose finding card is done or archived is dropped. Ranked by tokens per week, then seconds, then title.
+ * one, and a report suggestion whose finding card is done or archived is dropped, unless a merged fix named it (`applied`,
+ * Slice 72: it stays, shown as applied). Ranked by tokens per week, then seconds, then title.
  */
-export function suggestionsOf(cards: SuggestionCard[], now: Date): Suggestion[] {
+export function suggestionsOf(cards: SuggestionCard[], now: Date, applied: AppliedKeys = new Set()): Suggestion[] {
+  const isApplied = (suggestion: Suggestion): number => (applied.has(suggestion.finding_key) ? 1 : 0);
   return [...byProject(cards).values()]
-    .flatMap((group) => suggestionsOfProject(group, now))
-    .sort((a, b) => (b.tokens_per_week ?? 0) - (a.tokens_per_week ?? 0) || (b.seconds_per_week ?? 0) - (a.seconds_per_week ?? 0) || a.title.localeCompare(b.title));
+    .flatMap((group) => suggestionsOfProject(group, now, applied))
+    .sort((a, b) => isApplied(a) - isApplied(b) || (b.tokens_per_week ?? 0) - (a.tokens_per_week ?? 0) || (b.seconds_per_week ?? 0) - (a.seconds_per_week ?? 0) || a.title.localeCompare(b.title));
 }
 
-/** Points of the cap for these tokens by model and kind; null while any model has no fitted weight (a dash), never a partial sum. */
+/** Points of the cap for these tokens by model and kind, by the one conversion of `impact.ts` (`pointsOfUse`); null while any model has no fitted weight (a dash), never a partial sum. */
 function pointsOfModels(models: ModelTokens[], fit: CapCostFit, base: string | null, as: (model: string) => string): number | null {
-  const fitted = costedModels(fit);
-  let total = 0;
-  for (const entry of models) {
-    const model = as(entry.model);
-    if (!fitted.has(model)) return null;
-    const used = zeroTotals();
-    for (const kind of TOKEN_KINDS) used[kind] = entry[kind];
-    const sample: UsageSample = { agentKey: "", model, environment: null, recordAt: "", totals: zeroTotals(), taskKey: null, agentKind: null, step: null };
-    const delta: UsageDelta = { sample, used, restart: false };
-    total += costOf(delta, fit, base);
-  }
-  return total;
+  const uses = models.map((entry) => ({ model: entry.model, used: { input: entry.input, cache_write: entry.cache_write, cache_read: entry.cache_read, output: entry.output } }));
+  return pointsOfUse(uses, fit, base, as);
 }
 
 /**
@@ -216,4 +241,114 @@ export function pointsOfSuggestion(suggestion: Suggestion, fit: CapCostFit | nul
   const { spread } = suggestion;
   const scaled = spread !== null && spread.unit === SpreadUnit.Tokens && spread.mean > 0 ? { low: (points * spread.low) / spread.mean, high: (points * spread.high) / spread.mean } : null;
   return { points, spread: scaled };
+}
+
+const HOURS_PER_WEEK = 168;
+
+/** The reasons an applied suggestion has no predicted drop. */
+export enum NoPrediction {
+  /** The suggestion carries no saving at all (no tokens, no points, no seconds): nothing to set against the process's use. */
+  NoSaving = "no_saving",
+  /** The process had no run before the merge, or its runs used nothing. */
+  NoEarlierRuns = "no_earlier_runs",
+  /** The saving is in points of the cap and the cap estimate is not ready (or a model has no fitted weight), so the process's use before the merge has no points. */
+  NoFit = "no_fit",
+  /** The read of the process's runs was cut at its limit, so the rate before the merge is not whole. */
+  CutRead = "cut_read",
+  /** The measurement could not be read. */
+  Unavailable = "unavailable",
+}
+
+/** What an applied suggestion shows (Slice 72): when its fix merged, what the optimiser predicted, what the board measured since. */
+export interface AppliedRead {
+  applied_at: string;
+  /** The unit the prediction and the measurement are both in (`savingUnitOf`); null when the suggestion has no saving. */
+  unit: SavingUnit | null;
+  /** The share of the process's weekly use, in `unit`, the suggestion said it would save (0.7 is "about 70%"; not clamped, so an over-estimate shows above 1); null when `predicted_none` says why there is none. */
+  predicted_drop: number | null;
+  /** Why `predicted_drop` is null; null when it is not. */
+  predicted_none: NoPrediction | null;
+  /** The use an hour in `unit` since the merge against before it, as `impactOf` read it (-0.74 is down 74%); null while it cannot be told. */
+  measured_change: number | null;
+  /** Hours of data since the merge; null before `MIN_IMPACT_HOURS` (no read yet). */
+  hours_of_data: number | null;
+  early_read: boolean;
+}
+
+/** The unit a suggestion saves in, which its prediction and its measurement both use (Slice 72 Decision 7). The values are the keys of `Impact` and `BeforeRates`. */
+export enum SavingUnit {
+  Tokens = "tokens",
+  Points = "points",
+  Seconds = "seconds",
+}
+
+/** The weekly savings a row carries, in each unit (null where it has none). */
+export interface Savings {
+  tokens_per_week: number | null;
+  points_per_week: number | null;
+  seconds_per_week: number | null;
+}
+
+/** The one pick of a suggestion's unit: tokens when it saves tokens, else points of the cap, else time; null when it saves nothing. */
+export function savingUnitOf(savings: Savings): SavingUnit | null {
+  if (savings.tokens_per_week !== null) return SavingUnit.Tokens;
+  if (savings.points_per_week !== null) return SavingUnit.Points;
+  return savings.seconds_per_week === null ? null : SavingUnit.Seconds;
+}
+
+const weeklyOf = (savings: Savings, unit: SavingUnit): number | null =>
+  ({ [SavingUnit.Tokens]: savings.tokens_per_week, [SavingUnit.Points]: savings.points_per_week, [SavingUnit.Seconds]: savings.seconds_per_week })[unit];
+
+/** Why there is no prediction, in the order the causes are told apart: no saving figure, a cut read, no earlier runs, a rate that has no points (no fit), else a process that used nothing before. */
+function noPredictionOf(unit: SavingUnit | null, partial: boolean, before: BeforeRates, rate: number | null): NoPrediction {
+  if (unit === null) return NoPrediction.NoSaving;
+  if (partial) return NoPrediction.CutRead;
+  if (!before.has_earlier_runs) return NoPrediction.NoEarlierRuns;
+  return rate === null && unit === SavingUnit.Points ? NoPrediction.NoFit : NoPrediction.NoEarlierRuns;
+}
+
+/**
+ * The predicted drop against the measured change of an applied suggestion, both in the suggestion's unit (`savingUnitOf`).
+ * The measurement is `impactOf`'s (passed in, never recomputed here); the prediction is the weekly saving over the process's
+ * weekly use before the merge, from `before` (the before rates, known before `impactOf`'s first hour has passed). The drop
+ * is not clamped: an estimate above the process's use shows as it is.
+ */
+export function appliedOf(savings: Savings, appliedAt: string, impact: Impact | null, before: BeforeRates, partial = false): AppliedRead {
+  const unit = savingUnitOf(savings);
+  const saved = unit === null ? null : weeklyOf(savings, unit);
+  const rate = unit === null || partial ? null : before[unit];
+  const weekly = rate === null ? 0 : rate * HOURS_PER_WEEK;
+  const predicted = saved === null || weekly <= 0 ? null : saved / weekly;
+  return {
+    applied_at: appliedAt,
+    unit,
+    predicted_drop: predicted,
+    predicted_none: predicted !== null ? null : noPredictionOf(unit, partial, before, rate),
+    measured_change: unit === null ? null : (impact?.[unit].change ?? null),
+    hours_of_data: impact?.hours_of_data ?? null,
+    early_read: impact?.early_read ?? false,
+  };
+}
+
+/** An applied suggestion whose measurement could not be read: only the merge time is known, and the page says the rest is not available. */
+export const unmeasuredApplied = (appliedAt: string): AppliedRead => ({
+  applied_at: appliedAt,
+  unit: null,
+  predicted_drop: null,
+  predicted_none: NoPrediction.Unavailable,
+  measured_change: null,
+  hours_of_data: null,
+  early_read: false,
+});
+
+/** The thread (`threadOf`, so a helper counts under its agent) whose evidence used the most tokens, then the most seconds: "mostly {thread}"; null with no evidence. */
+export function topEvidenceKey(suggestion: Suggestion): string | null {
+  const byKey = new Map<string, { tokens: number; seconds: number }>();
+  for (const row of suggestion.evidence) {
+    const thread = threadOf(row.item_key);
+    const sum = byKey.get(thread) ?? { tokens: 0, seconds: 0 };
+    byKey.set(thread, { tokens: sum.tokens + (row.tokens ?? 0), seconds: sum.seconds + (row.seconds ?? 0) });
+  }
+  const ranked = [...byKey.entries()].sort(([keyA, a], [keyB, b]) => b.tokens - a.tokens || b.seconds - a.seconds || keyA.localeCompare(keyB));
+  return ranked[0]?.[0] ?? null;
 }

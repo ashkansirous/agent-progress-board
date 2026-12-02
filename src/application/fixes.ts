@@ -4,10 +4,15 @@ import type { Costing } from "./usage";
 import {
   APPLIED_CARD_TYPE,
   appliedAtOf,
+  type BeforeRates,
+  beforeRatesOf,
+  secondsOfRun,
   type Fix,
   type FixTarget,
   findingProcessOf,
   impactOf,
+  type Impact,
+  IMPACT_BEFORE_DAYS,
   beforeStartOf,
   isFindingTarget,
   MAX_FIX_TARGETS,
@@ -113,6 +118,26 @@ export async function appliedFindings(repo: FixRepository, findingKeys: string[]
   return applied;
 }
 
+/** The measurement window of an applied suggestion (Slice 72 Decision 8): a fix merged this many days back or less gets a row; the one bound on how many rows are measured per request. */
+export const APPLIED_WINDOW_DAYS = IMPACT_BEFORE_DAYS;
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * The finding keys named by the fixes merged inside the measurement window, each with its latest merge time (Slice 72
+ * Decision 8): the applied rows come from the `fixes` table, not from whether a finding or report card is still open.
+ */
+export async function appliedInWindow(repo: FixRepository, now: Date): Promise<Map<string, string>> {
+  const from = new Date(now.getTime() - APPLIED_WINDOW_DAYS * MS_PER_DAY).toISOString();
+  const applied = new Map<string, string>();
+  for (const fix of await repo.fixesFrom(from)) {
+    if (Date.parse(fix.merged_at) > now.getTime()) continue;
+    for (const target of fix.targets) {
+      if (isFindingTarget(target) && fix.merged_at >= (applied.get(target.finding_key) ?? "")) applied.set(target.finding_key, fix.merged_at);
+    }
+  }
+  return applied;
+}
+
 interface TargetName {
   /** The process the target measures; null for a finding with none (Decision 7). */
   process: string | null;
@@ -185,25 +210,44 @@ async function readRuns(repo: UsageRepository & FixRepository, process: string, 
   return { rows: [...beforeRows, ...sinceRows], dataStart, sinceStart: sinceCut ?? null, partial: beforeCut !== undefined || sinceCut !== undefined };
 }
 
+/**
+ * The one measurement of a process around a merge (Slice 69; Slice 72 measures an applied suggestion with it too): `impactOf`
+ * over the process's runs before and since `mergedAt`. A null process has no runs to read (the fix named a finding with none).
+ */
+export async function measureProcess(
+  repo: ItemRepository & FixRepository & UsageRepository,
+  process: string | null,
+  mergedAt: string,
+  costing: Costing,
+  now: Date,
+): Promise<{ found: Impact | null; partial: boolean; before: BeforeRates }> {
+  const boardStart = await repo.firstStepRunAt();
+  const merged = new Date(mergedAt).toISOString();
+  const read = process === null ? null : await readRuns(repo, process, boardStart, merged, now, mergedAt);
+  const fit = costing.sharedReady ? costing.fit : null;
+  const runs = (read?.rows ?? []).map((row) => ({
+    item_key: row.item_key,
+    ended_at: row.ended_at,
+    tokens: tokensOfModels(row.models),
+    points: pointsOfModels(row.models, fit, costing.base),
+    seconds: secondsOfRun(row.started_at, row.ended_at),
+  }));
+  const input = { merged_at: mergedAt, data_start: read?.dataStart ?? boardStart, since_start: read?.sinceStart ?? null, runs };
+  // The "before" rates do not depend on "now": `beforeRatesOf` gives them inside the first hour too (Slice 72's prediction).
+  return { found: impactOf({ ...input, now: now.toISOString() }), partial: read?.partial ?? false, before: beforeRatesOf(input) };
+}
+
 /** The impact of the newest fix, or null before an hour of data since it (Decision 5); the page, not this, hides it on the 30 day range. */
 async function impactDto(repo: ItemRepository & FixRepository & UsageRepository, finder: CardFinder, fix: Fix, costing: Costing, now: Date): Promise<ConsumptionImpactDto | null> {
   const names = await namesOf(finder, fix);
   // The tile measures the first target that has a process (Decision 10); with none it names the first target and measures nothing.
   const measured = names.find((target) => target.process !== null);
   const process = measured?.process ?? null;
-  const boardStart = await repo.firstStepRunAt();
-  const nowText = now.toISOString();
-  const merged = new Date(fix.merged_at).toISOString();
-  const read = process === null ? null : await readRuns(repo, process, boardStart, merged, now, fix.merged_at);
-  const rows = read?.rows ?? [];
-  const fit = costing.sharedReady ? costing.fit : null;
-  const runs = rows.map((row) => ({ item_key: row.item_key, ended_at: row.ended_at, tokens: tokensOfModels(row.models), points: pointsOfModels(row.models, fit) }));
-  const found = impactOf({ merged_at: fix.merged_at, now: nowText, data_start: read?.dataStart ?? boardStart, since_start: read?.sinceStart ?? null, runs });
+  const { found, partial } = await measureProcess(repo, process, fix.merged_at, costing, now);
   if (found === null) return null;
   // A target with no process was never measured (Decision 7): its rates are unknown, never 0.
   const impact = process === null ? { ...found, tokens: UNKNOWN_RATES, points: UNKNOWN_RATES } : found;
   const top = impact.top_item_key === null ? null : ((await repo.taskInfo([impact.top_item_key]))[0]?.title ?? impact.top_item_key);
-  const partial = read?.partial ?? false;
   return {
     fix_key: fix.key,
     name: (measured ?? names[0])?.name ?? fix.title,

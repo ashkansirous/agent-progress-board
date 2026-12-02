@@ -1,12 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { appliedAtOf, type Fix, type ImpactRun, findingProcessOf, impactOf, pointsOfModels, tokensOfModels } from "../src/domain/impact";
+import { appliedAtOf, beforeRatesOf, type Fix, type ImpactRun, findingProcessOf, impactOf, pointsOfModels, tokensOfModels } from "../src/domain/impact";
 import type { CapCostFit } from "../src/domain/capCost";
 
 const MERGED = "2026-12-01T12:00:00.000Z";
 const HOUR = 3_600_000;
 const at = (hoursFromMerge: number): string => new Date(Date.parse(MERGED) + hoursFromMerge * HOUR).toISOString();
-const run = (hours: number, points: number | null, tokens = 1000, item = "demo-app/session-1"): ImpactRun => ({ item_key: item, ended_at: at(hours), tokens, points });
+const run = (hours: number, points: number | null, tokens = 1000, item = "demo-app/session-1"): ImpactRun => ({ item_key: item, ended_at: at(hours), tokens, points, seconds: null });
 const NOW = at(14);
+
+describe("impactOf seconds (Slice 72)", () => {
+  it("reads the step time per hour before and since, leaving the token result as it was", () => {
+    const timed = (hours: number, seconds: number | null): ImpactRun => ({ ...run(hours, null), seconds });
+    const impact = impactOf({ merged_at: MERGED, now: NOW, data_start: at(-10), runs: [timed(-5, 3600), timed(-1, 3600), timed(5, 3600)] });
+    expect(impact?.seconds.before).toBeCloseTo(720, 9);
+    expect(impact?.seconds.since).toBeCloseTo(3600 / 14, 9);
+    expect(impactOf({ merged_at: MERGED, now: NOW, data_start: at(-10), runs: [timed(-5, null), timed(5, 10)] })?.seconds.before).toBeNull();
+    expect(impact?.tokens.before).toBeCloseTo(200, 9);
+  });
+});
+
+describe("beforeRatesOf (Slice 72 Decision 8)", () => {
+  const runs = [run(-10, 8, 100), run(-100, 8, 200), run(-168.5, 99, 999_999), run(1, 1, 5)];
+
+  it("is the before rate impactOf reads, whatever now is, and has no now of its own", () => {
+    const impact = impactOf({ merged_at: MERGED, now: NOW, data_start: null, runs });
+    const before = beforeRatesOf({ merged_at: MERGED, data_start: null, runs });
+    expect(before).toMatchObject({ has_earlier_runs: true, tokens: impact?.tokens.before, points: impact?.points.before, seconds: impact?.seconds.before });
+    expect(before.tokens).toBeCloseTo(300 / 168, 9);
+  });
+
+  it("tells no earlier runs from a rate that is not known", () => {
+    expect(beforeRatesOf({ merged_at: MERGED, data_start: null, runs: [run(1, 1)] })).toEqual({ has_earlier_runs: false, tokens: null, points: null, seconds: null });
+    expect(beforeRatesOf({ merged_at: MERGED, data_start: null, runs: [run(-5, null)] })).toMatchObject({ has_earlier_runs: true, points: null });
+  });
+});
 
 describe("impactOf", () => {
   it("compares the cost per hour before the merge (7 days) with the cost per hour since", () => {

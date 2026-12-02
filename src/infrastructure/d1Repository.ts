@@ -820,8 +820,8 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
   }
 
   async stepRunsOfProcess(process: string, from: string, to: string): Promise<ProcessStepRun[]> {
-    const { results } = await this.db.prepare(STEP_RUNS_OF_PROCESS).bind(process, from, to, IMPACT_RUN_LIMIT + 1).all<{ item_key: string; models: string; ended_at: string }>();
-    return results.map((row) => ({ item_key: row.item_key, models: parseModels(row.models), ended_at: row.ended_at }));
+    const { results } = await this.db.prepare(STEP_RUNS_OF_PROCESS).bind(process, from, to, IMPACT_RUN_LIMIT + 1).all<{ item_key: string; models: string; started_at: string; ended_at: string }>();
+    return results.map((row) => ({ item_key: row.item_key, models: parseModels(row.models), started_at: row.started_at, ended_at: row.ended_at }));
   }
 
   async firstStepRunAt(): Promise<string | null> {
@@ -855,10 +855,12 @@ interface StepListDbRow {
 }
 
 /**
- * ?1 the report key part (matched as plain text, never a LIKE pattern), ?2 the report age cutoff (Slice 70 Decision 10).
- * Every finding card is read (closed and archived ones only for their keys, so their text is not loaded), and the report
- * cards that are not archived and were created after the cutoff. Deliberately reads archived findings: that is how a
- * suggestion of an archived finding is dropped.
+ * ?1 the report key part (matched as plain text, never a LIKE pattern), ?2 the cutoff (the report cards' creation time,
+ * `ARCHIVE_KEEP_DAYS` back: Slice 72 Decision 8). Every finding card is read (closed and archived ones only for their keys,
+ * so their text is not loaded), and the report cards created after the cutoff, archived ones too. Deliberately reads archived
+ * findings (that is how a suggestion of an archived finding is dropped) and archived report cards (an applied row's text
+ * comes from the newest report that carried the finding, open, done or archived): the named exception to the archive filter,
+ * kept to report cards and bounded by the keep days; the domain still lists only fresh, unarchived reports as open rows.
  */
 const OPEN_FINDING_LIST = OPEN_FINDING_STATUSES.map((status) => `'${status}'`).join(", ");
 const SUGGESTION_CARDS = `SELECT key, project, type, status, archived_at, created_at,
@@ -866,7 +868,7 @@ const SUGGESTION_CARDS = `SELECT key, project, type, status, archived_at, create
          WHEN type = 'unplanned' THEN details_md ELSE NULL END AS details_md
   FROM items
   WHERE type = 'finding'
-    OR (type = 'unplanned' AND archived_at IS NULL AND instr(key, ?1) > 0 AND created_at > ?2)`;
+    OR (type = 'unplanned' AND instr(key, ?1) > 0 AND created_at > ?2)`;
 
 /** ?1 the earliest update, ?2 one project or NULL, ?3 the most items. A new read of items keeps `archived_at IS NULL` (Slice 50).
  * Served by idx_items_updated_at (migrations/0013_items_updated_at.sql); `test/stepLists.test.ts` asserts the plan. */
@@ -884,7 +886,7 @@ const FIXES_FROM = "SELECT key, merged_at, link, title, targets, reported_at FRO
 const FIX_READ_LIMIT = 500;
 
 /** ?1 the process key, ?2 the earliest end, ?3 the end it stops before (excluded), ?4 the most rows. */
-const STEP_RUNS_OF_PROCESS = `SELECT item_key, models, ended_at FROM step_runs
+const STEP_RUNS_OF_PROCESS = `SELECT item_key, models, started_at, ended_at FROM step_runs
   WHERE process_key = ?1 AND ended_at >= ?2 AND ended_at < ?3 ORDER BY ended_at DESC LIMIT ?4`;
 
 interface FixRow extends Omit<Fix, "targets"> {

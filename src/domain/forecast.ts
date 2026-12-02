@@ -165,6 +165,43 @@ function cappedForecast(input: ForecastInput, series: Anchor[], hours: number, r
   };
 }
 
+/** One ticked suggestion's weekly saving in points of the cap and its spread (the half-width of its range); a suggestion without points is never passed. */
+export interface TickedSaving {
+  points_per_week: number;
+  spread: number;
+}
+
+/** The forecast with the ticked suggestions (Slice 72): a dashed line from the last reading and its own band. */
+export interface WithSuggestions {
+  ticked: number;
+  line: ForecastLine;
+  band: { low: number; high: number };
+}
+
+/**
+ * Removes the ticked suggestions' points from the pace's end, each scaled to the hours left over `WINDOW_HOURS` (a week's
+ * saving, spent only over what remains of the week); the band is `BAND_SHARE` of the growth left either side plus the summed
+ * scaled spread. Null with nothing ticked, or no pace to take it from (not ready, or the cap already reached). Page-only: nothing is stored.
+ */
+export function withSuggestions(forecast: Forecast, ticked: readonly TickedSaving[]): WithSuggestions | null {
+  if (!forecast.ready || forecast.pace === null || ticked.length === 0) return null;
+  const { pace } = forecast;
+  const from: Anchor = { at: ms(pace.from.at), percent: pace.from.percent };
+  const resetAt = ms(forecast.resets_at);
+  const left = Math.max(0, hoursBetween(from.at, resetAt));
+  const scale = left / WINDOW_HOURS;
+  const saved = ticked.reduce((sum, t) => sum + t.points_per_week * scale, 0);
+  const spread = ticked.reduce((sum, t) => sum + t.spread * scale, 0);
+  const end = Math.max(from.percent, pace.end_percent - saved);
+  const line = lineFrom(from, left > 0 ? (end - from.percent) / left : 0, resetAt);
+  const growth = end - from.percent;
+  return {
+    ticked: ticked.length,
+    line,
+    band: { low: Math.min(CAP_PERCENT, Math.max(from.percent, end - growth * BAND_SHARE - spread)), high: Math.min(CAP_PERCENT, end + growth * BAND_SHARE + spread) },
+  };
+}
+
 /**
  * The forecast of the current weekly window: used so far, the pace before the latest fix and since it (or one pace with no
  * fix), each projected to the reset. Not ready until `FORECAST_MIN_HOURS` of reports are in the window (Decision 2); the pace

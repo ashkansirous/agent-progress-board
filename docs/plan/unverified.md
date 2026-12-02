@@ -3,6 +3,14 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 66: An empty status table must not close doc-synced items ([slice](slices/66-empty-table-keeps-synced-items.md))
+
+- [session] The next real doc sync of a repo whose table is empty prints the skip line and closes nothing.
+
+### Slice 61: Optimiser detector and discovery follow-ups ([slice](slices/61-optimiser-follow-ups.md))
+
+- [session] A real `--file-findings` run closes an unlisted project's gone cards only after that project's full per-project read.
+
 ### Slice 67: The cap-cost table shows only believable numbers ([slice](slices/67-believable-cap-cost.md))
 
 - [chrome] After item 7's deploy, the live usage page shows Haiku cheaper than Opus, or a dash where the data is too thin. (2026-11-27, items 1 to 6 live with `fitFrom` 2026-11-19 set in `BOARD_CONFIG`: a replay of the live data through the deployed code gave Opus 302.7M tokens per 1%, Sonnet 56.7M, Haiku 18.6M, so Haiku at 16.3x Opus; Fable no row, its only data predates `fitFrom`.)

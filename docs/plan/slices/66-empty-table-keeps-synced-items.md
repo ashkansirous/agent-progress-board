@@ -7,7 +7,7 @@
 **Touches:** `plugin/scripts/sync-docs.mjs` (`scanPlan`, `hasEmptyStatusTable`, the snapshot builder near the
 "status table empty" notice), `plugin/scripts/sync-docs.test.mjs`
 
-*Built 2026-12-02 (PR #236, not merged), not yet verified on a real doc sync.*
+*Built 2026-12-02, merged as PR #236 (877dea6), not yet verified on a real doc sync.*
 
 **Migrations:** none.
 
@@ -58,7 +58,7 @@ check-medium #1, #2. Check-2 had follow-ups only, listed below.
 - Skipped #2 (`reviews/pr-236-high.md`): "plugin/scripts/sync-docs.mjs:936 (and buildSnapshot:669), high. Decision 1 is not implemented." - Decision 1 was rewritten: done rows enter only as they do with open rows today.
 - Skipped #7 (`reviews/pr-236-high.md`): "plugin/scripts/sync-docs.mjs:939, low. `source.list(SLICES_DIR)` is called a second time (`readSliceTexts` already lists it); with gitSource this is an extra `git ls-tree` against the shared 30 s deadline." - a second directory listing per run costs nothing measurable; cosmetic.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - The zero-item snapshot guard is one rule, the skip in `collect` (`isSliceFileName`) in `plugin/scripts/sync-docs.mjs`; a snapshot holding anything is sent (Slice 66: docs/plan/slices/66-empty-table-keeps-synced-items.md).
 

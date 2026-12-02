@@ -2,7 +2,7 @@
 
 *Planned 2026-11-26 by plan-cleanup, moved out of Slice 50.*
 
-*Built 2026-12-02 as PR #238 (code first written by cloud run cse_012UYzYVCvUKZV5MEzn5jMcG, then fixed locally), not merged. Checks at the last fix: lint, typecheck, 1026 vitest and 585 plugin tests passed; the `run-checks` rerun is pending.*
+*Built 2026-12-02 as PR #238 (code first written by cloud run cse_012UYzYVCvUKZV5MEzn5jMcG, then fixed locally), merged as PR #238 (968eb01) at 03:21Z on 2026-12-02. Checks at the last fix: lint, typecheck, 1026 vitest and 585 plugin tests passed; the `run-checks` rerun is pending.*
 
 **Migrations:** none (premise check 2026-12-02: events reuse existing statuses; next free stays 0013).
 
@@ -74,6 +74,6 @@ Each item first re-checks that the finding still holds on `origin/main`, with a 
 - Skipped #4 (`reviews/pr-238-check-medium.md`): "`loadForSync` loads every descendant of every named key with no `in_doc_sync` filter, on every sync, batch, upsert and archive call." - the read is bounded by the item tree (at most 100 checks per slice and 3 levels), so the row count per named key is bounded.
 - Skipped #5 (`reviews/pr-238-check-medium.md`): "The `CASE WHEN excluded.in_doc_sync = 1 ... ELSE items.archived_at END` guard can never take its ELSE branch (`syncParams` always writes `in_doc_sync = 1`), and no test pins it." - kept as a guard for a future plain write; pr-238-high's item 5 test note already says no public call reaches it.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-02)
 
 - The revive rule (does a write un-archive a row, and what `archived_at` the plan expects) is one set of functions in `src/domain/docSync.ts` (`endsArchived`, `isRevived`, `archivedAtAfterWrite`), mirrored by the guard in `SYNC_REVIVE` / `RESTORE_EVENTS`; the agreement tests in `test/archive.test.ts` hold them equal (Slice 58: docs/plan/slices/58-archive-follow-ups.md).

@@ -11,6 +11,17 @@ open: `cardText`/`toolText` in `plugin/scripts/hooks/waiting-card.mjs` already b
 transcript tail holds a pending tool_use, yet the live card of 2026-11-26 said only "Claude needs your permission", so the
 real payload and transcript must be recorded to see why the tool is missing.*
 
+*In progress (wave 2026-12-02), draft PR.*
+
+**Decision (wave coordinator, 2026-12-02, night run):** no real payload can be recorded in a headless night session (it
+has no permission prompts), so item 1 is built from Claude Code's documented Notification hook input (context7):
+`message`, `notification_type`, `transcript_path`, and whatever else the docs list. The builder finds from the docs and
+the code why the card can miss the tool (for example the pending tool_use not yet in the transcript tail when the hook
+runs, or the tool named only in `message`) and makes `needs_you` name the tool and command from every source the docs
+give (the message text first when it names the tool, then the transcript tail). The test fixture is a synthetic
+payload shaped exactly as the docs show, marked so in the test. Recording one real payload stays the `[session]` live
+check in `docs/plan/unverified.md` (Slice 27 block), not a build step.
+
 **Touches:** `plugin/scripts/` (the Notification hook and its transcript reader), `src/mcp/tools.ts` and `src/mcp/schemas.ts`
 (`ask_human`), `src/mcp/instructions.ts` with the mirrored block in `plugin/skills/agent-board/SKILL.md`, their tests
 

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import exampleConfig from "../config/board.example.json" with { type: "json" };
 import type { ConsumptionPageResponse } from "../src/api/consumptionDto";
 import { UsageRange } from "../src/domain/usage";
-import { demoConsumption, DEMO_THREADS, emptyConsumption, MONTH_WINDOWS, tokensText } from "./consumptionFixture";
+import { demoConsumption, demoForecast, DEMO_THREADS, emptyConsumption, MONTH_WINDOWS, tokensText } from "./consumptionFixture";
 import { demoBoard, SERVER_TIME } from "./fixture";
 import { expectLoadingAfterDelay, pausedClock } from "./loadingClock";
 import { demoUsage } from "./usageFixture";
@@ -329,5 +329,96 @@ test.describe("consumption page", () => {
     failing = false;
     await page.getByRole("button", { name: "Retry" }).click();
     await expect(rows(page)).toHaveCount(DEMO_THREADS.length);
+  });
+
+  test("the forecast shows the used line and both pace lines, the cap-reached end label and the sentence (Slice 71)", async ({ page }) => {
+    await openConsumption(page);
+    const card = page.getByTestId("forecast-card");
+    await expect(card.getByRole("heading", { name: "This week’s cap, and where it is heading" })).toBeVisible();
+    await expect(card).toContainText("Resets Tue 17 Nov, 08:00 · estimates, could be 10 to 20% off");
+    for (const name of ["Used so far", "Pace before the fix", "Pace since the fix"]) await expect(card.getByText(name, { exact: true })).toBeVisible();
+    const chartLines = page.getByTestId("forecast-chart");
+    for (const line of ["used", "before", "pace", "band"]) await expect(chartLines.locator(`path[data-line='${line}']`)).toHaveCount(1);
+    await expect(page.getByTestId("forecast-line")).toHaveText(
+      "Used so far: 62%. Before the fix to slice/review this week was heading for the cap by Monday. At the pace since the fix it ends near 74%.",
+    );
+    await expect(chartLines).toHaveAttribute("viewBox", isPhone() ? "0 0 360 220" : "0 0 760 280");
+    await expect(page.getByTestId("forecast-end")).toHaveText(isPhone() ? [] : ["Cap reached Mon 06:00", "74% at this pace"]);
+  });
+
+  test("the forecast colours come from the page palette and the pace lines are dotted", async ({ page }) => {
+    await openConsumption(page);
+    const chartLines = page.getByTestId("forecast-chart");
+    const stroke = (line: string) => chartLines.locator(`path[data-line='${line}']`).evaluate((el) => getComputedStyle(el).stroke);
+    expect(await stroke("used")).toBe(rgbOf(palette().text ?? ""));
+    expect(await stroke("before")).toBe(rgbOf(palette().muted ?? ""));
+    expect(await stroke("pace")).toBe(rgbOf(palette().text ?? ""));
+    await expect(chartLines.locator("path[data-line='pace']")).toHaveAttribute("stroke-dasharray", "2 4");
+    await expect(chartLines.locator("path[data-line='band']")).toHaveAttribute("fill", "var(--findBg)");
+  });
+
+  test("a line that crosses the cap is labelled with when, on the desktop", async ({ page }) => {
+    await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), forecast: demoForecast({ paceSince: 0.6 }) }));
+    await expect(page.getByTestId("forecast-line")).toContainText("At the pace since the fix it reaches the cap Mon 20:00.");
+    if (isPhone()) return;
+    await expect(page.getByTestId("forecast-end")).toHaveText(["Cap reached Mon 20:00", "Cap reached Mon 06:00"]);
+  });
+
+  test("with no fix in the week there is one pace line, At this pace", async ({ page }) => {
+    await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), forecast: demoForecast({ withFix: false }) }));
+    const card = page.getByTestId("forecast-card");
+    await expect(card.getByText("At this pace", { exact: true })).toBeVisible();
+    await expect(card.getByText("Pace before the fix")).toHaveCount(0);
+    await expect(page.getByTestId("forecast-chart").locator("path[data-line='before']")).toHaveCount(0);
+    await expect(page.getByTestId("forecast-line")).toHaveText("Used so far: 88%. At this pace it reaches the cap Mon 06:00.");
+  });
+
+  test("at the cap the card shows only Used so far and when the cap was first reached", async ({ page }) => {
+    const base = demoForecast({ withFix: false });
+    if (!base.ready) throw new Error("expected a ready forecast");
+    const hit = base.used[base.used.length - 1]?.at ?? base.window_start;
+    const capped = { ...base, now_percent: 100, cap_reached_at: hit, fix: null, before: null, pace: null, band: null };
+    await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), forecast: capped }));
+    const chartLines = page.getByTestId("forecast-chart");
+    await expect(chartLines.locator("path[data-line='used']")).toHaveCount(1);
+    for (const line of ["pace", "band", "before"]) await expect(chartLines.locator(`path[data-line='${line}']`)).toHaveCount(0);
+    await expect(page.getByTestId("forecast-end")).toHaveCount(0);
+    await expect(page.getByTestId("forecast-line")).toHaveText(/^Used so far: 100%\. Cap reached \w{3} \d\d:00\.$/);
+  });
+
+  test("under 12 hours of reports the forecast says Too early to forecast, with no chart", async ({ page }) => {
+    await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), forecast: demoForecast({ lastHour: 3, withFix: false }) }));
+    const early = page.getByTestId("forecast-early");
+    await expect(early.getByText("Too early to forecast")).toBeVisible();
+    await expect(early).toContainText("The week started 3 hours ago. The forecast and the suggestions’ effect show after 12 hours of reports.");
+    await expect(page.getByTestId("forecast-chart")).toHaveCount(0);
+  });
+
+  test("the forecast is the current week on every range", async ({ page }) => {
+    await openConsumption(page);
+    await expect(page.getByTestId("forecast-card")).toBeVisible();
+    await rangeButton(page, "30 days").click();
+    await expect(page.getByTestId("forecast-card")).toBeVisible();
+    await rangeButton(page, "24 h").click();
+    await expect(page.getByTestId("forecast-card")).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("forecast-card")).toBeVisible();
+  });
+
+  test("the forecast stays under the empty card when the range has no threads", async ({ page }) => {
+    await openConsumption(page, (url) => (rangeOf(url) === UsageRange.Day ? emptyConsumption(UsageRange.Day) : demoConsumption(rangeOf(url))));
+    await rangeButton(page, "24 h").click();
+    await expect(rows(page)).toHaveCount(0);
+    await expect(page.getByText("No usage in this range")).toBeVisible();
+    await expect(page.getByTestId("forecast-card")).toBeVisible();
+    await rangeButton(page, "This week").click();
+    await expect(page.getByTestId("forecast-card")).toBeVisible();
+  });
+
+  test("no forecast card without a weekly window", async ({ page }) => {
+    await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), forecast: null }));
+    await expect(rows(page)).toHaveCount(DEMO_THREADS.length);
+    await expect(page.getByTestId("forecast-card")).toHaveCount(0);
+    await expect(page.getByTestId("forecast-early")).toHaveCount(0);
   });
 });

@@ -4,6 +4,7 @@ import { offsetForZone, UsageRange } from "../../src/domain/usage";
 import type { Environment } from "./BoardPage";
 import { ConsumptionChart, formatPoints, formatTokens } from "./ConsumptionChart";
 import { capText, ConsumptionTable } from "./ConsumptionTable";
+import { ForecastCard } from "./ForecastCard";
 import { useBoardSnapshot } from "./hooks";
 import { ImpactTile } from "./ImpactTile";
 import { Route } from "./route";
@@ -190,12 +191,22 @@ interface BodyProps {
 function Body({ state, range, retry, measure, onMeasure }: BodyProps) {
   const { t } = useUsageView();
   if (state.data) {
-    if (state.data.threads.length === 0) return <ConsumptionEmptyCard rangeName={t(RANGE_NAMES[range])} />;
+    // The forecast is the current week, whatever the range: it stays below the empty card too (Slice 71, Decision 5).
+    const forecast = state.data.forecast !== null && <ForecastCard forecast={state.data.forecast} nowAt={state.data.server_time} />;
+    if (state.data.threads.length === 0) {
+      return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+          <ConsumptionEmptyCard rangeName={t(RANGE_NAMES[range])} />
+          {forecast}
+        </div>
+      );
+    }
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {state.error && <ConsumptionStaleNote status={state.error.status} onRetry={retry} />}
         <Totals data={state.data} measure={measure} />
         <ThreadsCard data={state.data} measure={measure} onMeasure={onMeasure} />
+        {forecast}
       </div>
     );
   }

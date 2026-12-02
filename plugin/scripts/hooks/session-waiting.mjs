@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process */
+/* global process, setTimeout */
 // Notification hook: the session needs the person. Reports a `waiting_for_me` item
 // `<project>/waiting-<id>` to the board (not the session card's key), only when something is asked (Slice 27):
 // the card carries the question. Fails open: never blocks, always exit 0.
@@ -78,12 +78,29 @@ async function closeStale(input, env, root, options, reason) {
   return { skipped: reason };
 }
 
+const TOOL_RETRIES = 3;
+const TOOL_RETRY_MS = 150;
+
+// The session's last assistant message. A permission prompt can fire before the pending tool_use reaches the
+// transcript, so while it holds none the tail is read again a few times, a short wait apart (Slice 64).
+async function assistantOf(input, options) {
+  let found = lastAssistant(input.transcript_path);
+  const wait = options.toolRetryMs ?? TOOL_RETRY_MS;
+  const readable = typeof input.transcript_path === 'string' && input.transcript_path !== '' && existsSync(input.transcript_path);
+  for (let attempt = 0; readable && attempt < TOOL_RETRIES && input.notification_type === NOTIFICATION.permission && !found.tool && wait > 0; attempt += 1) {
+    await new Promise((done) => setTimeout(done, wait));
+    found = lastAssistant(input.transcript_path);
+    if (process.env.CLAUDE_PLUGIN_DEBUG) process.stderr.write(`session-waiting: tool read retry ${attempt + 1}: ${found.tool ? 'found' : 'none'}\n`);
+  }
+  return found;
+}
+
 export async function run(input, env = process.env, options = {}) {
   const context = sessionContext(input, env);
   if (!context) return { skipped: 'no session or token' };
   const root = stateRoot(env);
   touchSeen(context.id, root);
-  const card = cardText(input.notification_type, input.message, lastAssistant(input.transcript_path));
+  const card = cardText(input.notification_type, input.message, await assistantOf(input, options));
   const goal = readGoal(context.id, root);
   const idle = input.notification_type === NOTIFICATION.idle;
   // An idle prompt never closes an open permission or elicitation card: that prompt still waits for the person.

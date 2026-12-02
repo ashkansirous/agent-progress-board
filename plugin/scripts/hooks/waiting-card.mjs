@@ -365,6 +365,27 @@ export function toolText(tool) {
   return detail ? `${tool.name}: ${clip(maskSecrets(detail.slice(0, MASK_WINDOW)).replace(/\s+/g, ' ').trim(), COMMAND_LIMIT)}` : tool.name;
 }
 
+// The tool a permission notification's own message names ("Claude needs your permission to use Bash"), or ''.
+// Claude Code's documented Notification input has only message, title and notification_type, so the message is
+// the one source of the tool name when the transcript's tail holds no pending tool_use yet (Slice 64).
+const MESSAGE_TOOL = /\bpermission to use\s+([\w.:-]+)/i;
+export function messageTool(rawMessage) {
+  const found = MESSAGE_TOOL.exec(String(rawMessage || '').slice(0, MASK_WINDOW));
+  return found ? found[1].replace(/[.:-]+$/, '') : '';
+}
+
+// A captured word counts as a tool name only when it starts with an upper-case letter or `mcp__` ("the" never does).
+const TOOL_NAME_SHAPE = /^(?:[A-Z]|mcp__)/;
+
+// What a permission card names: the transcript's pending tool_use with its command (it is the call waiting now, since
+// `pending` is false once a tool_result follows it); with none pending, the message's tool name alone when it looks
+// like a tool name; else ''.
+function permissionTool(type, rawMessage, tool) {
+  if (tool && tool.name) return toolText(tool);
+  const named = type === NOTIFICATION.permission ? messageTool(rawMessage) : '';
+  return TOOL_NAME_SHAPE.test(named) ? toolText({ name: named, input: {} }) : '';
+}
+
 // { text, cutStart }: the last MASK_WINDOW characters of a text, from a line start when the cut falls inside a line that
 // has one after it. `cutStart` is true when the text begins where a cut was made: the line before it is gone, so its
 // first line may be the continuation of a command (see maskSecrets).
@@ -401,7 +422,7 @@ export function cardText(type, rawMessage, rawAssistant) {
     const question = questionOf(assistant.text, true);
     return question ? { needsYou: question, afterAnswer: afterAnswerOf(assistant.text, true) } : null;
   }
-  const tool = toolText(assistant.tool);
+  const tool = permissionTool(type, rawMessage, assistant.tool);
   const said = clip(maskSecrets(String(rawMessage || '').slice(0, MASK_WINDOW)), QUESTION_LIMIT) || 'Claude needs your attention';
   if (type === NOTIFICATION.permission && tool) return { needsYou: `Allow ${tool}?`, afterAnswer: '' };
   const question = type === NOTIFICATION.elicitation && endsWithQuestion(assistant.text) ? questionOf(assistant.text, true) : '';

@@ -1,12 +1,28 @@
 ### Slice 59 — Step and sync rule follow-ups from Slice 51's reviews (bug)
 
+*In progress (wave 2026-12-02), draft PR.*
+
 *Planned 2026-11-26 by plan-cleanup, moved out of Slice 51.*
 
 **Product:** agent-progress-board.
 
+**Migrations:** none.
+
+## Decisions (coordinator, wave 2026-12-02)
+
+1. **Item 8:** change it. An `apply_batch` upsert with no checks field reads the stored open checks by the same rule
+   `report_progress` uses (one rule, never a copy), so a done slice with a counted open check is not reopened by it.
+2. **Item 7:** an unknown `waits_on` or state drops only that step's bad field to its default (`work`, `pending`), never
+   the whole list; a blocked step with an empty note gets a default note instead of refusing the report.
+3. **Item 6:** a hook merge needs both `source: "hook"` and the `agent-` id prefix (as today); add a test that a
+   non-hook report with an `agent-plumbing` step keeps it. No new auth path (root CLAUDE.md).
+4. **Item 9:** find the cause from the code of `plugin/scripts/sync-docs.mjs` and the board's sync count; fix it and add a
+   test that `created` never exceeds the items sent. If the cause cannot be found from code, write what was ruled out
+   in this file and leave the check in *Not yet verified*.
+
 *Check 2026-11-26 (plan-cleanup-check): keep open, not started. No commit mentions Slice 59 beyond planning, and `steps.ts` and `docSync.ts` have no commits since Slice 51/55. Item 1 re-read: `ownerBlockedSince` (steps.ts:631) still uses `started_at`. Item 2 re-read: `stepProgress` (steps.ts:641) still returns null for empty steps even with `openChecks`. Items 3-8 not re-proved line by line; no change landed in their files. Item 9: user-says finds nothing the user said on it. No outside waits in this slice.*
 
-**Touches:** `src/domain/steps.ts`, `src/domain/docSync.ts`, `src/infrastructure/d1Repository.ts`, `plugin/scripts/hooks/`, `src/api/board.ts`, `test/`.
+**Touches:** `src/domain/steps.ts`, `src/domain/docSync.ts`, `src/infrastructure/d1Repository.ts`, `plugin/scripts/hooks/`, `plugin/scripts/sync-docs.mjs` and its test, `src/api/board.ts`, `src/application/board.ts`, `src/domain/upsert.ts`, `test/`.
 
 ## Why
 Slice 51 was built and is live; its review rounds left follow-ups that are real but not its own work. Each is quoted from Slice 51's file (From review / G).

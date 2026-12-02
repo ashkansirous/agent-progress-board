@@ -192,6 +192,8 @@ export interface TaskInfo {
 }
 
 export interface SessionWindow {
+  /** The session card's key (Slice 73 item 6): one chat is one session. */
+  key: string;
   environment: string;
   start: string;
   end: string;

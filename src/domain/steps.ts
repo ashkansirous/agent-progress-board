@@ -170,6 +170,8 @@ interface BuildContext {
   explicit: ReadonlySet<string>;
   stamp: (input: StepInput, id: string, state: StepState) => TimeFields;
   kept: (id: string) => Step | undefined;
+  /** True while the stored text is read back: a stored step with no `generated_id` stays without one (written before the mark existed). */
+  reading?: true;
 }
 
 function flatten(steps: readonly Step[]): Step[] {
@@ -255,7 +257,7 @@ function buildStep(input: StepInput, ctx: BuildContext): Step {
   const process = keptProcess(input.process, ctx.kept(id)?.process);
   const counts = keptCounts(input.counts, ctx.kept(id)?.counts);
   const runningCost = keptRunningCost(input, ctx.kept(id));
-  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...stamp, waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), ...(runningCost ? { running_cost: runningCost } : {}), children };
+  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...(input.generated_id === undefined ? {} : { generated_id: input.generated_id }), ...stamp, waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), ...(runningCost ? { running_cost: runningCost } : {}), children };
 }
 
 /**
@@ -296,13 +298,27 @@ function buildSteps(inputs: readonly StepInput[], ctx: BuildContext): Step[] {
 }
 
 /** The tree with an id on every step: the explicit one, else one made from the label path that no id in `taken` has. Walks in order. */
-function placeIds(inputs: readonly StepInput[], parentId: string | null, taken: Set<string>): StepInput[] {
+function placeIds(inputs: readonly StepInput[], parentId: string | null, taken: Set<string>, ctx: BuildContext): StepInput[] {
   return inputs.map((input) => {
     const given = input.id?.trim();
     const id = given || generatedId(parentId, input.label.trim(), taken);
     taken.add(id);
-    return { ...input, id, children: input.children === undefined ? undefined : placeIds(input.children, id, taken) };
+    return { ...input, id, generated_id: generatedMark(input, given, ctx), children: input.children === undefined ? undefined : placeIds(input.children, id, taken, ctx) };
   });
+}
+
+/**
+ * Whether a step's id was made from its label (Slice 73 items 1-3). An id made here is true; a mark the input carries (a server merge, the
+ * stored text) stays; an id a client sent is the stored step's mark when it echoes that step's id back, else false (explicit). A stored step
+ * that has no mark (written before it existed) stays without one while the text is read, so the old id-shape guess still applies to it.
+ */
+function generatedMark(input: StepInput, given: string | undefined, ctx: BuildContext): boolean | undefined {
+  if (!given) return true;
+  if (input.generated_id !== undefined) return input.generated_id;
+  if (ctx.reading) return undefined;
+  const stored = ctx.kept(given);
+  // a client's resend of a step stored with no mark decides it once, by the old shape guess, and writes the answer (review 2 item 6)
+  return stored ? (stored.generated_id ?? hasLabelId(stored)) : false;
 }
 
 /** The ids of the stored children the placed tree keeps (steps that leave `children` out). */
@@ -323,7 +339,7 @@ function keptIds(placed: readonly StepInput[], ctx: BuildContext): string[] {
 function resolveIds(inputs: readonly StepInput[], ctx: BuildContext): StepInput[] {
   const reserved = new Set(ctx.explicit);
   for (;;) {
-    const placed = placeIds(inputs, null, new Set(reserved));
+    const placed = placeIds(inputs, null, new Set(reserved), ctx);
     const fresh = keptIds(placed, ctx).filter((id) => !reserved.has(id));
     if (fresh.length === 0) return placed;
     fresh.forEach((id) => reserved.add(id));
@@ -521,7 +537,9 @@ function isAgentRow(id: string | undefined): boolean {
 
 function sameStep(sent: StepInput, stored: Step): boolean {
   const id = sent.id?.trim();
-  return id ? id === stored.id : sent.label.trim() === stored.label;
+  if (id) return id === stored.id;
+  // an id-less step follows the same restrictions as the label fallback (Slice 73 item 2): a generated stored id, the same owner kind
+  return hasLabelId(stored) && ownerKind(stored.id) === ownerKind(undefined) && sent.label.trim() === stored.label;
 }
 
 /** Who owns a step by its id (Slice 59 Decision 7): a hook's agent row, a mirrored task row, or the session's own step. */
@@ -530,10 +548,12 @@ function ownerKind(id: string | undefined): "agent" | "task" | "own" {
 }
 
 /**
- * Whether a stored step's id was generated from its label (`generatedId`: the label path, maybe with "#n" or a hash tail), not given
- * explicitly (Slice 59 Decision 12). Only such a step may be matched by label.
+ * Whether a stored step's id was generated from its label (`generatedId`), not given explicitly (Slice 59 Decision 12). Only such a step may
+ * be matched by label. Read from the mark recorded when the id was made (Slice 73 item 3), never guessed from the shape of a marked step's
+ * id; only a step stored before the mark existed (no field at all) falls back to the old shape test (Slice 73 item 1).
  */
 function hasLabelId(stored: Step): boolean {
+  if (stored.generated_id !== undefined) return stored.generated_id;
   const id = stored.id.replace(/#\d+$/, "");
   return id === stored.label || id.endsWith(`${ID_SEPARATOR}${stored.label}`) || stored.id.includes(HASH_MARK);
 }
@@ -555,8 +575,8 @@ function storedMatches(stored: readonly Step[], sent: readonly StepInput[]): (St
 }
 
 /** A step the label fallback matched is the stored step: it takes the stored id, so its times, `blocked_at`, cost and process (kept by id) carry over (Slice 59, review 2 #6). */
-function keptId(match: Step | undefined): { id?: string } {
-  return match ? { id: match.id } : {};
+function keptId(match: Step | undefined): { id?: string; generated_id?: boolean } {
+  return match ? { id: match.id, ...(match.generated_id === undefined ? {} : { generated_id: match.generated_id }) } : {};
 }
 
 function isHookOwned(id: string | undefined): boolean {
@@ -713,7 +733,7 @@ export function parseStoredSteps(raw: string | null): Step[] | null {
       return { started_at: started, done_at: done, started_source: sourceOf(started, stored.started_source), done_source: sourceOf(done, stored.done_source), ...(blockedAt ? { blocked_at: blockedAt } : {}) };
     };
     const known = withKnownStates(parsed);
-    const ctx: BuildContext = { explicit: new Set(explicitIds(known)), stamp, kept: () => undefined };
+    const ctx: BuildContext = { explicit: new Set(explicitIds(known)), stamp, kept: () => undefined, reading: true };
     return buildSteps(resolveIds(known, ctx), ctx);
   } catch {
     return null;

@@ -244,7 +244,7 @@ export interface SkippedItem {
  * The keys of the snapshot items that still list a check to do (Slice 51): a check the store has not seen, or one it
  * holds in a counted state (`isCountedCheck`). A check the owner has done, or the docs dropped, no longer keeps a done slice done.
  */
-function slicesWithOpenChecks(
+export function slicesWithOpenChecks(
   items: SnapshotItem[],
   kept: ReadonlySet<string>,
   stored: Map<string, SyncRow>,
@@ -256,7 +256,8 @@ function slicesWithOpenChecks(
   after: ReadonlyMap<string, CheckAfterBatch> | null = null,
 ): Set<string> {
   const heldRow = (check: SnapshotItem) => {
-    const state = after?.get(check.key) ?? stored.get(check.key);
+    // with a batch outlook only `after` counts: a check it dropped (ended, archived, screened out) is not held by its stored row (Slice 73 item 1)
+    const state = after ? after.get(check.key) : stored.get(check.key);
     return state !== undefined && isCountedCheck(state.status);
   };
   const holding = after ? slicesHoldingOpenChecks(after) : new Set<string>();

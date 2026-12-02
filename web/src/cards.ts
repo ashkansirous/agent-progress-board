@@ -1,4 +1,4 @@
-import type { BoardEventDto, BoardItemDto } from "../../src/api/boardDto";
+import type { BoardEventDto, BoardItemDto, BoardResponse } from "../../src/api/boardDto";
 import { EventMarker, HEARTBEAT_NOTE, ItemStatus, ItemType, NEEDS_YOU_NOTE_PREFIX, NOTE_SEPARATOR, STATUS_DROPPED_NOTE } from "../../src/domain/item";
 import { SESSION_AGENT, SESSION_STALE_AFTER_MINUTES } from "../../src/domain/stale";
 import { ownerBlockedSteps } from "../../src/domain/stepTypes";
@@ -280,4 +280,9 @@ export function historyWords(event: BoardEventDto, t: Translate): string {
   if (!note) return t("historyStarted");
   if (note === STATUS_DROPPED_NOTE) return t("historyStatusDropped");
   return note === HEARTBEAT_NOTE ? t("historyLastActivity") : note;
+}
+
+/** The keys of the Worker's Built lists, across the projects. A body without `groups` (an older Worker during a rolling deploy, a stale cached reply) has none. */
+export function builtKeys(groups: BoardResponse["groups"] | undefined): ReadonlySet<string> {
+  return new Set((groups ?? []).flatMap((group) => group.built.map((slice) => slice.key)));
 }

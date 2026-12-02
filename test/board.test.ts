@@ -152,6 +152,15 @@ describe("GET /api/board", () => {
     return (await response.json()) as BoardResponse;
   }
 
+  it("always sends groups, even for an empty board, so the page's Built keys need no no-groups case (Slice 73 item 5)", async () => {
+    const empty = await board();
+    expect(empty.groups).toEqual([]);
+    await callTool("report_progress", { key: "recipe-box/slice-9", project: "recipe-box", type: "slice", title: "Groups", status: "in_progress" });
+    const data = await board();
+    expect(Array.isArray(data.groups)).toBe(true);
+    expect(data.groups.map((group) => group.id)).toContain("recipe-box");
+  });
+
   it("returns open items with details, links and events, and leaves out the source", async () => {
     await callTool("report_progress", {
       key: "recipe-box/slice-4",

@@ -182,13 +182,31 @@ describe("GET /api/consumption", () => {
     await reportChat("demo-app/session-chat1", "done", 42.5);
     const data = await getConsumption("?range=30d");
     const chat = data.threads.find((thread) => thread.kind === ThreadKind.Chat);
-    expect(chat).toMatchObject({ key: "chat:Claude chat", name: "Claude chat", tokens: null, share: null });
+    expect(chat).toMatchObject({ key: "chat:demo-app/session-chat1", name: "A chat", tokens: null, share: null });
     expect(chat?.points).toBeCloseTo(3, 1);
     expect(data.totals.tokens).toBe(43 * MILLION);
-    expect(data.threads.at(-1)?.key).toBe("chat:Claude chat");
-    expect(data.measures[Measure.Tokens].map((line) => line.thread_key)).not.toContain("chat:Claude chat");
-    const line = data.measures[Measure.Points].find((series) => series.thread_key === "chat:Claude chat");
+    expect(data.threads.at(-1)?.key).toBe("chat:demo-app/session-chat1");
+    expect(data.measures[Measure.Tokens].map((line) => line.thread_key)).not.toContain("chat:demo-app/session-chat1");
+    const line = data.measures[Measure.Points].find((series) => series.thread_key === "chat:demo-app/session-chat1");
     expect(line?.values.reduce<number>((sum, value) => sum + (value ?? 0), 0)).toBeCloseTo(chat?.points ?? 0, 6);
+  });
+
+  it("lists two chats of one environment as two threads, the placed points split by how long each worked (Slice 73 item 6)", async () => {
+    await seedWeekWithReset();
+    await readCap(43, 10 * POINTS_PER_MILLION + 6, SECOND_RESET);
+    await reportChat("demo-app/session-chat1", "in_progress", 42);
+    await reportChat("demo-app/session-chat1", "done", 42.5);
+    const before = (await getConsumption("?range=30d")).threads.find((thread) => thread.kind === ThreadKind.Chat);
+    await reportChat("demo-app/session-chat2", "in_progress", 41);
+    await reportChat("demo-app/session-chat2", "done", 41.25);
+    const data = await getConsumption("?range=30d");
+    const chats = data.threads.filter((thread) => thread.kind === ThreadKind.Chat);
+    expect(chats.map((chat) => chat.key)).toEqual(["chat:demo-app/session-chat1", "chat:demo-app/session-chat2"]);
+    expect(chats[0]?.points).toBeGreaterThan(0);
+    expect(chats[1]?.points).toBeGreaterThan(0);
+    expect((chats[0]?.points ?? 0) / (chats[1]?.points ?? 1)).toBeCloseTo(2, 3);
+    expect(before?.key).toBe("chat:demo-app/session-chat1");
+    for (const chat of chats) expect(data.measures[Measure.Points].some((series) => series.thread_key === chat.key)).toBe(true);
   });
 
   it("answers null points everywhere while the estimate is not ready, and tokens as they are", async () => {

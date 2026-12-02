@@ -41,8 +41,11 @@ const BUCKET_UNITS: Record<UsageRange, BucketUnit> = {
 };
 /** Placed growth below this many points is not a chat's cost (the same floor as the Usage page's environments). */
 const NO_PLACED_POINTS = 0.05;
+/** Float noise when the points of the split threads are taken from their environment's total. */
+const POINTS_EPSILON = 1e-9;
 /** A chat thread's key is its environment under this prefix, so it can never equal an agent key (`<project>/session-<id>`). */
 const CHAT_KEY_PREFIX = "chat:";
+const REMAINDER_KEY_PREFIX = "chat-env:";
 const NO_CHART_COLOR: Record<Measure, number | null> = { [Measure.Points]: null, [Measure.Tokens]: null };
 
 function weeklyWindows(cap: CapState): CapEvaluation["windows"] {
@@ -79,16 +82,88 @@ interface ChatThread {
   spans: SessionWindow[];
 }
 
-function chatThreads(costing: Costing, windows: SessionWindow[], config: UsageConfig): ChatThread[] {
+/** The chat thread key of a session card (Slice 73 item 6: one thread per session, Slice 68 Decision 5). */
+function chatKeyOf(sessionKey: string): string {
+  return `${CHAT_KEY_PREFIX}${sessionKey}`;
+}
+
+/** The thread key of an environment's remainder thread: its own prefix, so it never equals a session's key (review 2 item 3). */
+function remainderKeyOf(environment: string): string {
+  return `${REMAINDER_KEY_PREFIX}${environment}`;
+}
+
+/**
+ * One thread per session (Slice 73 item 6). `placeInWindows` places points per environment (its windows merge); each environment's
+ * points are split between its sessions pro rata to how long each worked inside the range (a session with no time in it has no thread). `titles` are the session
+ * cards' titles by key; a session with none reads as its environment's name.
+ */
+export function chatThreads(costing: Pick<Costing, "placed">, windows: SessionWindow[], config: UsageConfig, titles: ReadonlyMap<string, string>, range: { from: string; now: Date }): ChatThread[] {
   return [...costing.placed.entries()]
     .filter(([, points]) => points >= NO_PLACED_POINTS)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([environment, points]) => ({
-      key: `${CHAT_KEY_PREFIX}${environment}`,
-      name: config.environmentLabels[environment] ?? environment,
-      points,
-      spans: windows.filter((w) => environmentIdentity(w.environment) === environmentIdentity(environment)),
-    }));
+    .flatMap(([environment, points]) => {
+      const label = config.environmentLabels[environment] ?? environment;
+      const sessions = windows.filter((w) => environmentIdentity(w.environment) === environmentIdentity(environment)).sort((a, b) => a.key.localeCompare(b.key));
+      // Every session is clipped to the range first: only time inside it is weighed or drawn. A session with no positive overlap has no thread.
+      const inRange = sessions.flatMap((w) => clipToRange(w, range) ?? []);
+      const weights = sessionWeights(inRange);
+      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      const share = (index: number) => (points * (weights[index] ?? 0)) / total;
+      const own = inRange.flatMap((w, index) => (share(index) >= NO_PLACED_POINTS ? [{ key: chatKeyOf(w.key), name: titles.get(w.key) ?? untitledName(label, w.key), points: share(index), spans: [w] }] : []));
+      // A share under the floor folds into one thread of the environment (sessions outside the range have no share): its points still count.
+      const rest = points - own.reduce((sum, chat) => sum + chat.points, 0);
+      if (rest <= POINTS_EPSILON) return own;
+      // a remainder under the floor joins the largest own thread, so no thread under the floor is listed; the environment's total stays equal
+      const largest = own.reduce<ChatThread | null>((best, chat) => (best === null || chat.points > best.points ? chat : best), null);
+      if (largest !== null && rest < NO_PLACED_POINTS) {
+        largest.points += rest;
+        return own;
+      }
+      const owned = new Set(own.map((chat) => chat.key));
+      const folded = inRange.filter((w) => !owned.has(chatKeyOf(w.key)));
+      return [...own, { key: remainderKeyOf(environment), name: label, points: rest, spans: remainderSpans(folded, inRange, environment, range) }];
+    });
+}
+
+/** A session cut to the range, or null when it has no positive time inside it (a zero-length or out-of-range session). */
+function clipToRange(w: SessionWindow, range: { from: string; now: Date }): SessionWindow | null {
+  const start = Math.max(Date.parse(w.start), Date.parse(range.from));
+  const end = Math.min(Date.parse(w.end), range.now.getTime());
+  return end - start > 0 ? { ...w, start: new Date(start).toISOString(), end: new Date(end).toISOString() } : null;
+}
+
+/**
+ * The spans a remainder thread is drawn over (all clipped to the range): the sessions it absorbed, else the in-range sessions,
+ * else the whole range, so its points never pile into the newest bucket.
+ */
+function remainderSpans(folded: SessionWindow[], inRange: SessionWindow[], environment: string, range: { from: string; now: Date }): SessionWindow[] {
+  if (folded.length > 0) return folded;
+  if (inRange.length > 0) return inRange;
+  return [wholeRange(environment, range)];
+}
+
+function wholeRange(environment: string, range: { from: string; now: Date }): SessionWindow {
+  return { key: remainderKeyOf(environment), environment, start: new Date(range.from).toISOString(), end: range.now.toISOString() };
+}
+
+const SESSION_SUFFIX_LENGTH = 6;
+
+/** A session with no card title reads as its environment plus a short id tail, so untitled sessions of one environment differ (review 3 item 3). */
+function untitledName(label: string, sessionKey: string): string {
+  return `${label} ${sessionKey.slice(-SESSION_SUFFIX_LENGTH)}`;
+}
+
+/** How long each session worked, an overlap with other sessions split equally between the sessions that share it (Slice 73 item 6). */
+function sessionWeights(sessions: readonly SessionWindow[]): number[] {
+  const spans = sessions.map((w) => ({ start: Date.parse(w.start), end: Date.parse(w.end) }));
+  const edges = [...new Set(spans.flatMap((s) => [s.start, s.end]).filter(Number.isFinite))].sort((a, b) => a - b);
+  const weights = spans.map(() => 0);
+  for (let i = 0; i + 1 < edges.length; i += 1) {
+    const [a, b] = [edges[i] as number, edges[i + 1] as number];
+    const covering = spans.flatMap((s, index) => (s.start <= a && s.end >= b ? [index] : []));
+    for (const index of covering) weights[index] = (weights[index] ?? 0) + (b - a) / covering.length;
+  }
+  return weights;
 }
 
 /** The chart's two measures; a chat has points (spread over when it worked) and no tokens. */
@@ -201,12 +276,13 @@ export async function readConsumption(repo: UsageRepository & ItemRepository & F
   const ready = costing.sharedReady;
   const offset = offsetForZone(query.timeZone, query.utcOffsetMinutes);
   const buckets = bucketsBetween(Date.parse(from), now.getTime(), offset, BUCKET_UNITS[query.range]);
-  const chats = chatThreads(costing, windows, config);
-  const charts = chartsOf(deltas, buckets, costing, chats);
   const uses = useByThread(deltas);
+  const names = await namesOf(repo, [...uses.map((use) => use.key), ...windows.map((w) => w.key)]);
+  const chats = chatThreads(costing, windows, config, names, { from, now });
+  const charts = chartsOf(deltas, buckets, costing, chats);
   const context: ThreadContext = {
     config,
-    names: await namesOf(repo, uses.map((use) => use.key)),
+    names,
     points: pointsOf(costing, deltas),
     charts,
     totalTokens: uses.reduce((sum, use) => sum + use.tokens, 0),

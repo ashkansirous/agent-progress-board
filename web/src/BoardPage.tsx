@@ -5,7 +5,7 @@ import { ItemType } from "../../src/domain/item";
 import { type BoardState, isFreshData, nextScroll } from "./boardState";
 import { Detail } from "./Detail";
 import { Header } from "./Header";
-import { opensCardDrawer } from "./cards";
+import { builtKeys, opensCardDrawer } from "./cards";
 import { LooseChecksDrawer } from "./LooseChecksDrawer";
 import { itemsByKey, needsYouItems } from "./model";
 import { PhoneNeeds } from "./PhoneNeeds";
@@ -38,10 +38,7 @@ function sliceItems(items: BoardItemDto[]): Map<string, BoardItemDto> {
   return new Map(items.filter((item) => item.type === ItemType.Slice).map((item) => [item.key, item]));
 }
 
-/** The keys of the Worker's Built lists, across the projects. */
-function builtKeys(groups: BoardResponse["groups"] | undefined): ReadonlySet<string> {
-  return new Set((groups ?? []).flatMap((group) => group.built.map((slice) => slice.key)));
-}
+const NO_BUILT: ReadonlySet<string> = new Set();
 
 /** The groups come from the Worker: the page draws them as given and never sorts items into lists itself. */
 function Groups({ data, phone, openers }: { data: BoardResponse; phone: boolean; openers: Openers }) {
@@ -112,10 +109,10 @@ export function useViewValue(props: Pick<PageProps, "state" | "env">): View {
       hours: state.data?.window_hours ?? 0,
       projects: state.config?.projects ?? [],
       slices: sliceItems(state.data?.items ?? []),
-      built: builtKeys(state.data?.groups),
+      built: state.data ? builtKeys(state.data.groups) : NO_BUILT,
     }),
     // The slices follow the data, not only its clock: a refresh with the same server time is not one.
-    [env, state.config, state.data?.window_hours, serverTime, state.data?.items, state.data?.groups],
+    [env, state.config, serverTime, state.data],
   );
 }
 

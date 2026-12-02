@@ -33,6 +33,8 @@ export interface StepRun {
 }
 
 const MAX_WRITER = 120;
+/** Longest cost as JSON text; a bigger one is dropped (20 models fit far under it). */
+export const MAX_COST_JSON = 16_000;
 
 const clean = (value: unknown, max: number): string => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
@@ -102,7 +104,7 @@ function allSteps(steps: readonly Step[]): Step[] {
 /**
  * The rows to store from a report: for each sent `cost` (`costs`: by the step's resolved id, collected by `normalizeSteps`,
  * so a step sent with a label only is included), the facts joined with the step as it was built (`built`, with its times
- * and their sources). A step that is not done, or has no times, or a cost that is malformed, stores nothing and never
+ * and their sources). A step that is not done, or has no times, or a cost that is malformed or has no `seq`, stores nothing and never
  * refuses the report (like a bad time). One row per step, agent and writer.
  */
 export function stepRunsOf(
@@ -121,14 +123,30 @@ export function stepRunsOf(
   return [...runs.values()];
 }
 
-function runOf(itemKey: string, sent: unknown, step: Step | undefined, now: string): StepRun | null {
-  if (!sent || typeof sent !== "object" || !step) return null;
+/**
+ * The facts of a sent cost when it can be stored, else null (Slice 65): an object with valid ids, models, counts and an
+ * explicit `seq` (none is stamped: a stamped one could overtake a later real one, so a cost without it is dropped).
+ */
+function validCost(sent: unknown): (StepCostInput & { models: ModelTokens[]; seq: number }) | null {
+  if (!sent || typeof sent !== "object") return null;
   const cost = sent as StepCostInput;
+  if (JSON.stringify(cost).length > MAX_COST_JSON) return null;
   if (!isIdWithin(cost.writer, MAX_WRITER) || !isIdWithin(cost.agent_id, MAX_AGENT_ID)) return null;
-  if (step.state !== StepState.Done || !step.started_at || !step.done_at || !step.started_source || !step.done_source) return null;
   const models = validModels(cost.models);
-  if (!models || !isCount(cost.peak_context) || !isCount(cost.compactions)) return null;
-  const seq = isCount(cost.seq) ? cost.seq : 0;
+  if (!models || !isCount(cost.peak_context) || !isCount(cost.compactions) || !isCount(cost.seq)) return null;
+  return { ...cost, models, seq: cost.seq };
+}
+
+/** Whether the report's cost will be stored as a row, so a step's `cost_ref` is set only for a row that exists (Slice 65). */
+export function isStorableCost(sent: unknown): boolean {
+  return validCost(sent) !== null;
+}
+
+function runOf(itemKey: string, sent: unknown, step: Step | undefined, now: string): StepRun | null {
+  const cost = validCost(sent);
+  if (!cost || !step) return null;
+  if (step.state !== StepState.Done || !step.started_at || !step.done_at || !step.started_source || !step.done_source) return null;
+  const { models, seq } = cost;
   const { writer, agent_id } = costRefOf(cost);
   return {
     item_key: itemKey,

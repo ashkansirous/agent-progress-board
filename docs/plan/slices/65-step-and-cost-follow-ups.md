@@ -26,18 +26,18 @@ each skip is in the Slice 53 and 54 files (*From review*).
 
 From Slice 53 (`docs/plan/slices/53-task-tools-steps.md`, *From review*):
 
-- [ ] **1.** A whole-list report that drops a parent drops its mirrored task rows (`pr-205-check-2-medium.md` #3):
+- [x] **1.** A whole-list report that drops a parent drops its mirrored task rows (`pr-205-check-2-medium.md` #3):
   re-attach unmatched task rows at top level or under the closest kept ancestor. Test: drop a parent, the task row stays.
-- [ ] **2.** A non-hook report that creates a new item skips `keepMirroredRows` (`pr-205-check-3-medium.md` #1): run it for
+- [x] **2.** A non-hook report that creates a new item skips `keepMirroredRows` (`pr-205-check-3-medium.md` #1): run it for
   non-hook creation in `src/domain/upsert.ts`. Test: a new item from a non-hook report keeps no task rows it did not own.
-- [ ] **3.** A report over 400 steps is refused with the "at most 200 steps" text (`pr-205-check-3-medium.md` #2): word the
+- [x] **3.** A report over 400 steps is refused with the "at most 200 steps" text (`pr-205-check-3-medium.md` #2): word the
   cost-bound refusal on its own.
 
 From Slice 54 (`docs/plan/slices/54-step-cost.md`, *From review*):
 
-- [ ] **4.** A cost with no `seq` is stored with seq 0 and can never be corrected (`pr-207-check-2-medium.md` #1,
+- [x] **4.** A cost with no `seq` is stored with seq 0 and can never be corrected (`pr-207-check-2-medium.md` #1,
   `pr-207-check-3-medium.md` #2): refuse a cost without `seq`, or stamp one. Test both.
-- [ ] **5.** `cost_ref` can point at a row `runOf` did not store, or match another writer's row
+- [x] **5.** `cost_ref` can point at a row `runOf` did not store, or match another writer's row
   (`pr-207-check-2-medium.md` #3, `pr-207-check-3-medium.md` #1 and #3): set `cost_ref` only when the row was stored,
   keyed by writer. Test: a rejected cost leaves no `cost_ref`.
 - [ ] **6.** Smaller ones, one test each where it changes behaviour: stored row times change only when `seq` rises
@@ -60,3 +60,10 @@ From Slice 49 (`docs/plan/slices/49-slice-48-follow-ups.md`, *Follow-ups (check 
 ## Verify
 
 `npm run lint`, `npm run typecheck`, `npm test` green, with a test per item 1-5.
+
+## Not yet verified
+
+- Item 2 was already built (a non-hook report on a new item runs `keepMirroredRows`); a test now pins it.
+- Item 6 done: `readSync` short read, `stealIfStale` re-stat, schema text, cost size bound (`MAX_COST_JSON`). Already built: row columns change only when `seq` rises (`newer`). Left open: `withStepCosts` order before `fitItem`, the newest-1000 step read cut, `tasks.find` first label match.
+- Item 7: the stat-failure part was already built; the rest of the Slice 49 lists is not done (the float mtime compare in two hook tests was made tolerant).
+- Item 8 not done: the failures did not repeat in isolation, so no shared state or wall-clock wait was named.

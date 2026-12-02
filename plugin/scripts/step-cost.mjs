@@ -150,8 +150,9 @@ function readFrom(path, offset, limit) {
     if (size < offset) return { buffer: Buffer.alloc(0), restart: true };
     const length = Math.min(size - offset, limit);
     const buffer = Buffer.alloc(length);
-    readSync(fd, buffer, 0, length, offset);
-    return { buffer, restart: false };
+    const got = readSync(fd, buffer, 0, length, offset);
+    // A short read (the file shrank between the stat and the read) keeps only what was read, so the offset never passes the text.
+    return { buffer: got < length ? buffer.subarray(0, got) : buffer, restart: false };
   } finally {
     closeSync(fd);
   }
@@ -379,7 +380,11 @@ const newToken = () => `${process.pid}-${randomUUID()}`;
 // only one rename succeeds, and the others get ENOENT. The moved file is never renamed back (that could overwrite a lock a third hook made).
 function stealIfStale(file) {
   try {
-    if (Date.now() - statSync(file).mtimeMs <= LOCK_STALE_MS) return;
+    const seen = statSync(file);
+    if (Date.now() - seen.mtimeMs <= LOCK_STALE_MS) return;
+    // Look again just before the rename: a lock another hook made in between is another file and is left alone.
+    const again = statSync(file);
+    if (again.ino !== seen.ino || again.mtimeMs !== seen.mtimeMs) return;
     const moved = `${file}.stale-${newToken()}`;
     renameSync(file, moved);
     rmSync(moved, { force: true });

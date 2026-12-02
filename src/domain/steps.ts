@@ -1,7 +1,7 @@
 import { ItemStatus } from "./item";
 import { DomainError } from "./errors";
 import { type ExpiryRow, isHeartbeatExpired } from "./stale";
-import { costRefOf, validCostRef } from "./stepRuns";
+import { costRefOf, isStorableCost, validCostRef } from "./stepRuns";
 import { type CostRef, leavesOf, ownerBlockedSteps, type Step, type StepInput, type StepProgress, StepState, TimeSource, WaitsOn } from "./stepTypes";
 
 /** Steps in the whole tree, parents and leaves together (Slice 39). */
@@ -133,7 +133,9 @@ function checkSize(steps: readonly StepInput[]): void {
   const walk = (level: readonly StepInput[], depth: number, inTask: boolean): void => {
     if (depth > MAX_STEP_DEPTH && !inTask) fail(`at most ${MAX_STEP_DEPTH} levels of sub-steps`);
     total += level.length;
-    if (total > MAX_STEPS * 2) fail(`at most ${MAX_STEPS} steps in all`);
+    // The report's own steps are bounded by MAX_STEPS in the text of that limit; only the task rows it carries trip the cost bound.
+    if (count + level.filter((step) => !inTask && !isTaskRow(step.id)).length > MAX_STEPS) fail(`at most ${MAX_STEPS} steps in all`);
+    if (total > MAX_STEPS * 2) fail(`at most ${MAX_STEPS * 2} steps in a report, mirrored task rows included`);
     level.forEach((step) => {
       const task = inTask || isTaskRow(step.id);
       if (!task) count += 1;
@@ -256,12 +258,12 @@ function buildStep(input: StepInput, ctx: BuildContext): Step {
 
 /**
  * The cost row a step shows after a report (Slice 54 Decision 7b): none unless it is done; a done step sent with a cost shows that
- * cost's row; else it keeps the reference it already had while it stays done (the stored step, or the one a server merge carried on
+ * cost's row (only a cost that is stored as one, Slice 65); else it keeps the reference it already had while it stays done (the stored step, or the one a server merge carried on
  * the input), so a step reopened and finished again shows nothing until a new cost arrives.
  */
 function costRefOfStep(input: StepInput, stored: Step | undefined): CostRef | null {
   if (input.state !== StepState.Done) return null;
-  if (input.cost) return costRefOf(input.cost);
+  if (input.cost && isStorableCost(input.cost)) return costRefOf(input.cost);
   const carried = validCostRef(input.cost_ref);
   if (carried) return carried;
   return stored?.state === StepState.Done ? validCostRef(stored.cost_ref) : null;
@@ -590,9 +592,25 @@ function keepMirroredStep(sent: StepInput, match: Step | undefined): StepInput {
   return { ...sent, children: keepMirroredLevel(match?.children ?? [], sent.children) };
 }
 
+/** The task rows under a stored step the report dropped (at any depth below it), which a kept ancestor takes over (Slice 65). */
+function orphanedTaskRows(dropped: Step): StepInput[] {
+  return [...storedTaskRows(dropped.children), ...dropped.children.filter((child) => !isTaskRow(child.id)).flatMap(orphanedTaskRows)];
+}
+
 function keepMirroredLevel(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
-  const own = sent.filter((step) => !isTaskRow(step.id)).map((step) => keepMirroredStep(step, stored.find((candidate) => sameStep(step, candidate))));
-  return [...own, ...storedTaskRows(stored)];
+  const matched = new Set<Step>();
+  const own = sent
+    .filter((step) => !isTaskRow(step.id))
+    .map((step) => {
+      const match = stored.find((candidate) => sameStep(step, candidate));
+      if (match) matched.add(match);
+      return keepMirroredStep(step, match);
+    });
+  // A stored step this report no longer lists is dropped; its task rows stay, at this level (the closest kept ancestor).
+  // One a flat resend moved below another step is not dropped: it is placed there by id.
+  const resent = new Set(explicitIds(sent));
+  const orphans = stored.filter((step) => !isTaskRow(step.id) && !matched.has(step) && !resent.has(step.id)).flatMap(orphanedTaskRows);
+  return [...own, ...storedTaskRows(stored), ...orphans];
 }
 
 /**

@@ -111,6 +111,8 @@ export interface Step {
   started_at: string | null;
   /** UTC ISO time the step became done; null otherwise. */
   done_at: string | null;
+  /** UTC ISO time the step entered blocked (Slice 59): stamped by the server, kept while it stays blocked, absent otherwise and on steps stored before it existed. Never touches `started_at`. */
+  blocked_at?: string;
   /** Where `started_at` came from; null while it is null. */
   started_source: TimeSource | null;
   /** Where `done_at` came from; null while it is null. */

@@ -224,6 +224,19 @@ test.describe("active work page", () => {
     await expect(part.locator(".step-link").first()).toHaveAttribute("href", "https://example.com/pr/9");
   });
 
+  test("a blocked step with no note reads the page's own text, and its box says since when it was blocked, not when it started (Slice 59, review 2 #1 #7)", async ({ page }) => {
+    const stuck: Step = {
+      id: "s", label: "Wait for the parser", state: StepState.Blocked, note: null, started_at: "2026-12-02T10:00:00.000Z", done_at: null, started_source: TimeSource.Observed, done_source: null,
+      blocked_at: "2026-12-02T10:30:00.000Z", waits_on: WaitsOn.Work, link: null, children: [],
+    };
+    const tasks = activeTasks().map((task) => (task.key === PART_B ? { ...task, steps: [stuck] } : task));
+    await openActive(page, activeBoard(tasks));
+    const part = card(page, "Part B · Search box");
+    await part.locator(".step-row").first().click();
+    await expect(part.locator(".step-box")).toContainText("No reason given");
+    await expect(part.locator(".step-times")).toHaveText(/^Blocked since \d{2}:\d{2}$/);
+  });
+
   test("a finished step shows its cost line under its label, none when its times were guessed (Slice 54)", async ({ page }) => {
     const costOf = (source: TimeSource): StepCost => ({
       models: [{ model: "model-mid", input_tokens: 10, cache_read_tokens: 299_000, cache_write_tokens: 500, output_tokens: 490 }],

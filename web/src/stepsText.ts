@@ -1,18 +1,30 @@
 import type { BoardItemDto } from "../../src/api/boardDto";
+import { SliceState } from "../../src/domain/boardGroups";
 import { ItemStatus } from "../../src/domain/item";
+import { pillText } from "./planningText";
 import { BreachKind, leavesOf, ownerBlockedSteps, type Step, StepState, TimeSource } from "../../src/domain/stepTypes";
 import { type StringKey, type Translate, translator } from "./strings";
 import { clockTime } from "./time";
 import { isShownCost } from "../../src/domain/stepRuns";
 import { tokenText } from "./usageFormat";
-
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60_000;
 const MINUTES_PER_HOUR = 60;
 const MINUTE_DIGITS = 2;
 
-/** "Done" for a finished task; "N running" for several running leaves; the running leaf's label; "Waiting for the next step" once something is done; else "Starting". */
+/** A slice with open checks and no steps: its bar and count come from the checks alone (Slice 59 item 2). */
+export function isChecksOnly(item: BoardItemDto): boolean {
+  return (item.progress?.open_checks ?? 0) > 0 && (item.steps ?? []).length === 0;
+}
+
+/** A done slice with open checks and no steps is Built (Slice 42), never "Done": its status text is the existing Built pill text (Slice 59, review 2 #2); null for any other item. */
+export function builtStatusText(item: BoardItemDto, t: Translate): string | null {
+  return item.status === ItemStatus.Done && isChecksOnly(item) ? pillText(SliceState.Built, t) : null;
+}
+
+/** "Done" for a finished task; "N running" for several running leaves; the running leaf's label; "Waiting for the next step" once something is done; else "Starting". A checks-only slice names its open checks. */
 export function currentStepText(item: BoardItemDto, t: Translate): string {
+  if (isChecksOnly(item)) return t("stepsChecksLeft", { n: item.progress?.open_checks ?? 0 });
   if (item.status === ItemStatus.Done) return t("stepDone");
   const progress = item.progress;
   if (progress && progress.running > 1) return t("stepsRunning", { n: progress.running });
@@ -196,11 +208,21 @@ export function firstBreach(steps: readonly Step[]): Step | null {
   return findBreach(steps, true) ?? findBreach(steps, false);
 }
 
+/**
+ * "Blocked since": the time the step entered blocked, `blocked_at` (stamped by the server, so it shows no source word),
+ * else `started_at` with its source for a step stored before that field (Slice 59 Decision 5), the same time the card shows.
+ */
+function blockedTimesText(step: Step, t: Translate): string {
+  if (step.blocked_at) return t("stepTimesBlockedStamped", { start: clockTime(step.blocked_at) });
+  if (!step.started_at) return t("stepBlocked");
+  return t("stepTimesBlocked", { start: clockTime(step.started_at), src: sourceWord(step.started_source, t) });
+}
+
 /** The open box's times line, as the mock words it. */
 export function timesText(step: Step, clock: StepClock, t: Translate): string {
   const state = shownState(step, clock.finished);
   if (state === StepState.Pending) return t("stepNotStarted");
-  if (state === StepState.Blocked) return step.started_at ? t("stepTimesBlocked", { start: clockTime(step.started_at), src: sourceWord(step.started_source, t) }) : t("stepBlocked");
+  if (state === StepState.Blocked) return blockedTimesText(step, t);
   if (!step.started_at) return t(state === StepState.Done ? "stepDone" : "stepNow");
   const start = clockTime(step.started_at);
   if (state === StepState.Active) {

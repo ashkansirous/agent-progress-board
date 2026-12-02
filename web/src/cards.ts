@@ -2,7 +2,7 @@ import type { BoardEventDto, BoardItemDto } from "../../src/api/boardDto";
 import { EventMarker, HEARTBEAT_NOTE, ItemStatus, ItemType, NEEDS_YOU_NOTE_PREFIX, NOTE_SEPARATOR, STATUS_DROPPED_NOTE } from "../../src/domain/item";
 import { SESSION_AGENT, SESSION_STALE_AFTER_MINUTES } from "../../src/domain/stale";
 import { ownerBlockedSteps } from "../../src/domain/stepTypes";
-import type { Translate } from "./strings";
+import { type Translate, translator } from "./strings";
 import { isTime, minutesSince } from "./time";
 
 const MINUTES_PER_HOUR = 60;
@@ -45,7 +45,7 @@ export function ownerStepFallback(item: BoardItemDto): string | null {
 /** What a card blocked on the owner asks: each blocked step's label and its note, one line; null when none is. */
 function ownerBlockedText(item: BoardItemDto): string | null {
   if (!item.blocked_on_owner) return null;
-  const lines = ownerBlockedSteps(item.steps).map((step) => (step.note ? `${step.label}: ${step.note}` : step.label));
+  const lines = ownerBlockedSteps(item.steps).map((step) => `${step.label}: ${step.note || translator()("stepNoReason")}`);
   return lines.length > 0 ? lines.join(" · ") : null;
 }
 

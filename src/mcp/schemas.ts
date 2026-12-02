@@ -70,7 +70,7 @@ const stepBase = {
   id: z.string().trim().min(1).max(MAX_STEP_ID).optional().describe("Stable id of the step, kept across reports; made from the label path when left out"),
   label: z.string().trim().min(1).max(MAX_STEP_LABEL),
   state: z.enum(StepState),
-  note: z.string().trim().max(MAX_STEP_NOTE).nullable().optional().describe("Short text shown under the label; a blocked step needs it, saying what it waits on"),
+  note: z.string().trim().max(MAX_STEP_NOTE).nullable().optional().describe("Short text shown under the label; a blocked step should have one, saying what it waits on"),
   waits_on: z.string().max(MAX_STEP_ID).nullable().optional().describe("For a blocked step: work (default, orange) or owner (red, listed under Needs you)"),
   link: z.string().max(MAX_STEP_LINK).nullable().optional().describe("For a blocked step: an optional http or https link to what it waits on"),
   started_at: z.string().max(TIME_TEXT_MAX).nullable().optional().describe("When the step really started (ISO time), when you know it: kept as sent if not in the future; leave out to let the board stamp it (a stamped time shows no duration)"),

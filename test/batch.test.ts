@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBatch } from "../src/application/board";
-import { BatchOp, docHash, MAX_BATCH_ITEMS, type SnapshotItem } from "../src/domain/docSync";
+import { ItemStatus } from "../src/domain/item";
+import { BatchOp, docHash, hasStoredOpenCheck, MAX_BATCH_ITEMS, type SnapshotItem } from "../src/domain/docSync";
 import { D1ItemRepository } from "../src/infrastructure/d1Repository";
 import { callTool, countRows, READ_TOKEN, resetBoard } from "./helpers";
 
@@ -34,6 +35,17 @@ describe("apply_batch", () => {
     at(10);
     await batch([upsert(slice(1, { status: "in_progress", title: "Again" }))]);
     expect((await stored("demo-app/slice-1"))?.status).toBe("in_progress");
+  });
+
+  it("does not count a stored check the same batch archives or closes (Slice 59, review 2 #4)", async () => {
+    for (const end of [archive, close]) {
+      await resetBoard();
+      await batch([upsert(slice(1, { status: "done", checks: [{ key: "demo-app/slice-1/check-1", title: "On the S21" }] }))]);
+      at(5);
+      const reply = await batch([end("demo-app/slice-1/check-1"), upsert(slice(1, { status: "in_progress" }))]);
+      expect(reply.isError, reply.text).toBe(false);
+      expect((await stored("demo-app/slice-1"))?.status).toBe("in_progress");
+    }
   });
 
   it("accepts 200 items and refuses 201, writing nothing for the refused call", async () => {
@@ -196,5 +208,25 @@ describe("list_synced", () => {
   it("can be read with a read token", async () => {
     await batch([upsert(slice(1))]);
     expect((await callTool("list_synced", { project: PROJECT }, READ_TOKEN)).isError).toBe(false);
+  });
+});
+
+describe("the stored open-check rule and the board's OPEN_CHECK_OF (Slice 59 item 8)", () => {
+  const sliceKey = "demo-app/slice-1";
+  const listed = async () => ((await callTool("list_open", { project: PROJECT })).data as { key: string }[]).some((item) => item.key === sliceKey);
+
+  it("agrees for a stored check in every status, archived or not, that the snapshot did not send", async () => {
+    const cases: { status: ItemStatus; archived: boolean }[] = Object.values(ItemStatus).flatMap((status) => [
+      { status, archived: false },
+      { status, archived: true },
+    ]);
+    for (const { status, archived } of cases) {
+      await resetBoard();
+      await batch([upsert(slice(1, { checks: [{ key: `${sliceKey}/check-1`, title: "On the S21" }] }))]);
+      await env.DB.prepare("UPDATE items SET status = ?1, archived_at = ?2 WHERE key = ?3").bind(status, archived ? "2026-11-15T10:00:00.000Z" : null, `${sliceKey}/check-1`).run();
+      await env.DB.prepare("UPDATE items SET status = 'done', done_at = '2020-01-01T00:00:00.000Z' WHERE key = ?1").bind(sliceKey).run();
+      const rows = await new D1ItemRepository(env.DB).loadForSync(PROJECT, [sliceKey]);
+      expect(hasStoredOpenCheck(rows, sliceKey), `${status} archived=${archived}`).toBe(await listed());
+    }
   });
 });

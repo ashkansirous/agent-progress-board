@@ -963,12 +963,13 @@ function reportNotices(snapshot) {
   for (const notice of snapshot.notices) process.stderr.write(notice);
 }
 
-// The result line: `items=` counts the rows the board counts (a slice's parts and checks included, `expanded`), so created never exceeds it (Slice 59 item 9: the first sync printed items=10 created=18 because items counted top-level items only). Each count the board gave, only when it is a number; a reply with none says so. `batches` is how many apply_batch calls went out.
+// The result line: `items=` is the top-level items sent; `rows=` (last) is the rows the board counts, a slice's parts and checks included (`expanded`), so created never exceeds it (Slice 59 item 9: the first sync printed items=10 created=18 because created counts the expanded rows). Each count the board gave, only when it is a number; a reply with none says so. `batches` is how many apply_batch calls went out.
 export function syncLine(snapshot, data, batches) {
   const counts = data && typeof data === 'object' ? data : {};
   const given = ['created', 'updated', 'closed', 'unchanged'].filter((name) => Number.isFinite(counts[name])).map((name) => `${name}=${counts[name]}`);
   const sent = Number.isFinite(batches) ? ` batches=${batches}` : '';
-  return `sync-docs: ${snapshot.project} items=${Number.isFinite(snapshot.expanded) ? snapshot.expanded : snapshot.items.length} ${given.length ? given.join(' ') : 'the board gave no counts'}${sent}`;
+  const rows = Number.isFinite(snapshot.expanded) ? ` rows=${snapshot.expanded}` : '';
+  return `sync-docs: ${snapshot.project} items=${snapshot.items.length} ${given.length ? given.join(' ') : 'the board gave no counts'}${sent}${rows}`;
 }
 
 // Reads the board's list, works out the changes and sends them; the counts are the calls' own plus the items that needed no call.

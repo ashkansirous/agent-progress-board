@@ -113,10 +113,10 @@ describe("blocked steps and reported times through report_progress (Slice 51 A, 
     expect(item.needs_you_at).not.toBeNull();
   });
 
-  it("gives a blocked step with no note a default note instead of refusing the report (Slice 59 item 7)", async () => {
+  it("stores a blocked step with no note, with no note, instead of refusing the report (Slice 59 item 7)", async () => {
     const reply = await callTool("report_progress", { ...base, steps: [{ label: "Approve", state: "blocked" }] });
     expect(reply.isError).not.toBe(true);
-    expect((await itemOf(TASK)).steps![0]).toMatchObject({ label: "Approve", state: "blocked", note: "Blocked" });
+    expect((await itemOf(TASK)).steps![0]).toMatchObject({ label: "Approve", state: "blocked", note: null });
   });
 
   it("keeps the times a late report sends, and an observed end through a later batched report", async () => {

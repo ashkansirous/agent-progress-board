@@ -1177,12 +1177,21 @@ describe('Slice 31: plan sync reads the documents right', () => {
     assert.ok(!syncLine(snapshot, 'text').includes('undefined'));
   });
 
-  test('the result line counts the rows the board counts, so created never exceeds items (Slice 59 item 9)', () => {
-    const slice = { key: `${PROJECT}/slice-1`, parts: [{ letter: 'A' }, { letter: 'B' }], checks: [{ key: `${PROJECT}/slice-1/c1` }] };
-    const snapshot = { project: PROJECT, items: [slice, { key: `${PROJECT}/slice-2` }], expanded: expandedCount(slice) + 1 };
-    assert.ok(snapshot.expanded > snapshot.items.length);
-    const line = syncLine(snapshot, { created: snapshot.expanded });
-    assert.equal(line, `sync-docs: demo-app items=${snapshot.expanded} created=${snapshot.expanded}`);
+  test('items= stays the top-level items sent and rows= (last) is what the board counts, so created never exceeds rows (Slice 59 item 9)', async () => {
+    const planText = '## Status\n\n| # | Slice | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n| 3 | Export | planned | | | docs/plan/slices/03-export.md |\n| 4 | Other | planned | | | |\n';
+    const sliceText = '#### Work\n\n**A. Server**\n- [x] a\n\n**B. Client**\n- [ ] b\n';
+    const unverifiedText = '### Slice 3: x\n\n- first check\n- second check\n';
+    const snapshot = buildSnapshot({ project: PROJECT, planText, unverifiedText, sliceTexts: { 3: sliceText } });
+    assert.ok(snapshot.expanded > snapshot.items.length, 'parts and checks make more rows than items');
+    const { operations } = planOperations(snapshot.items, []);
+    // A fake board that counts as the real one does: one created row for each item, part and check of an upsert.
+    const call = async (_config, _name, { operations: sent }) => ({ ok: true, data: { created: sent.reduce((sum, op) => sum + expandedCount(op.item), 0) } });
+    const sent = await sendChunks({}, PROJECT, chunkOperations(operations), call);
+    assert.ok(sent.totals.created <= snapshot.expanded);
+    assert.equal(sent.totals.created, snapshot.expanded);
+    const line = syncLine({ ...snapshot, project: PROJECT }, sent.totals, sent.sent);
+    assert.ok(line.startsWith(`sync-docs: ${PROJECT} items=${snapshot.items.length} created=${sent.totals.created}`), line);
+    assert.ok(line.endsWith(` rows=${snapshot.expanded}`), line);
   });
 
   test('a park note is a marked line in the slice header: prose, later sections and code fences do not count', () => {

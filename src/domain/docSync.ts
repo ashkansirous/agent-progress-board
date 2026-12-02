@@ -243,6 +243,17 @@ export function keepsDoneForChecks(checks: readonly SnapshotItem[], stored: Read
   });
 }
 
+/**
+ * Whether stored rows hold a counted check under the slice: not archived, type check, `isCountedCheck`. The in-memory twin of
+ * `OPEN_CHECK_OF` in `src/infrastructure/d1Repository.ts`; `test/batch.test.ts` holds the two equal (Slice 59 Decision 8).
+ */
+export function hasStoredOpenCheck(rows: Iterable<Pick<SyncRow, "type" | "parent_key" | "archived_at" | "status">>, sliceKey: string): boolean {
+  for (const row of rows) {
+    if (row.type === ItemType.Check && row.parent_key === sliceKey && !row.archived_at && isCountedCheck(row.status)) return true;
+  }
+  return false;
+}
+
 /** The history note of a sync's status change: a reopen of a done item names the status the plan now gives (Slice 51), so the card can show why. */
 export function changeNote(from: ItemStatus, to: ItemStatus): string {
   return from === ItemStatus.Done && to !== ItemStatus.Done ? `${SYNC_REOPENED_SAYS}${to}` : SYNC_CHANGED_NOTE;

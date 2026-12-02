@@ -3,7 +3,7 @@ import type { BoardItemDto } from "../../src/api/boardDto";
 import { ItemStatus } from "../../src/domain/item";
 import { FollowLink, TileParts } from "./PartsView";
 import { PriorityBadge } from "./PriorityBadge";
-import { breachText, currentStepText, firstBreach, progressText } from "./stepsText";
+import { breachText, builtStatusText, currentStepText, firstBreach, isChecksOnly, progressText } from "./stepsText";
 import { StepBar } from "./stepsView";
 import { statusLabel, useView } from "./view";
 
@@ -19,7 +19,7 @@ function StatusText({ item }: { item: BoardItemDto }) {
   return (
     <span className="status" style={{ color: colours.fg }}>
       {!view.phone && <span className="status-dot" style={dot} />}
-      {statusLabel(item, view)}
+      {builtStatusText(item, view.t) ?? statusLabel(item, view)}
     </span>
   );
 }
@@ -27,16 +27,17 @@ function StatusText({ item }: { item: BoardItemDto }) {
 /** The step now and "{done} of {total} steps · {pct}%" over one bar segment per step; nothing for a task with no list. */
 function TileSteps({ item }: { item: BoardItemDto }) {
   const { t, looks } = useView();
-  if (!item.progress || !item.steps) return null;
+  if (!item.progress) return null;
+  const steps = item.steps ?? []; // a slice with open checks and no steps still shows its bar and count (Slice 59 item 2)
   const type = looks.type(item.type);
-  const over = firstBreach(item.steps);
+  const over = firstBreach(steps);
   return (
     <span className="tile-steps">
       <span className="tile-steps-line">
         <span className="tile-steps-now">{currentStepText(item, t)}</span>
         <span className="tile-steps-count">{progressText(item, t)}</span>
       </span>
-      <StepBar steps={item.steps} variant="tile" finished={item.status === ItemStatus.Done} type={type} />
+      <StepBar steps={steps} variant="tile" finished={item.status === ItemStatus.Done && !isChecksOnly(item)} type={type} />
       {over && <span className="tile-breach">{breachText(over, t)}</span>}
     </span>
   );

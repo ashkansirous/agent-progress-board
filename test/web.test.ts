@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { BoardItemDto, BoardResponse } from "../src/api/boardDto";
 import { ItemStatus, ItemType, Priority } from "../src/domain/item";
 import { boardReducer, INITIAL_STATE, isFreshData, isFreshLoad, nextScroll } from "../web/src/boardState";
-import { type StepState, TimeSource, WaitsOn } from "../src/domain/stepTypes";
+import { StepState, TimeSource, WaitsOn } from "../src/domain/stepTypes";
 import { storedStep } from "./stepFixtures";
 import { groupBoard } from "../src/domain/boardGroups";
 import { activeTasks, projectLabel } from "../web/src/model";
 import { eventKeys, waitingText } from "../web/src/cards";
 import { closeHashFor, hashOfUrl, isDrawerHash, looseChecksHash, looseProjectOf, nextOrigin, openItemHash, openKeyOf, Route, routeOf } from "../web/src/route";
-import { currentStepText, durationText, isOwnerBlocked, leafCounts, progressText, secondLine, shownState, stateText, stepWords, timesText } from "../web/src/stepsText";
+import { currentStepText, durationText, isOwnerBlocked, leafCounts, progressText, secondLine, shownState, builtStatusText, stateText, stepWords, timesText } from "../web/src/stepsText";
 import { translator } from "../web/src/strings";
 import { looksFor, paletteVars } from "../web/src/theme";
 import { ageText, clockTime, hoursSince, isTime, minutesSince, UNKNOWN_TIME } from "../web/src/time";
@@ -280,6 +280,23 @@ describe("active work", () => {
     expect(currentStepText(item({ progress: { ...progress, running: 3 } }), t)).toBe("3 running");
     expect(currentStepText(item({ progress, status: ItemStatus.Done }), t)).toBe("Done");
     expect(progressText(item({ progress }), t)).toBe("1 of 4 steps · 25%");
+  });
+
+  it("a done slice with open checks and no steps never reads Done: it reads Built and names its checks (Slice 59, review 2 #2)", () => {
+    const t = translator();
+    const progress = { done: 0, total: 2, percent: 0, running: 0, blocked: 0, open_checks: 2, current: null };
+    const checksOnly = item({ progress, status: ItemStatus.Done, steps: null });
+    expect(currentStepText(checksOnly, t)).toBe("2 checks to do");
+    expect(builtStatusText(checksOnly, t)).toBe("Built");
+    const withSteps = item({ progress: { ...progress, total: 3, done: 1 }, status: ItemStatus.Done, steps: [storedStep("A", StepState.Done)] });
+    expect(builtStatusText(withSteps, t)).toBeNull();
+  });
+
+  it("a blocked step's open box says since when it was blocked, not when it started (Slice 59, review 2 #1)", () => {
+    const t = translator();
+    const clock = { nowMs: NOW, finished: false };
+    const step = storedStep("B", StepState.Blocked, { started_at: "2026-11-15T10:00:00.000Z", started_source: TimeSource.Observed, blocked_at: "2026-11-15T10:30:00.000Z" });
+    expect(timesText(step, clock, t)).toBe(`Blocked since ${clockTime("2026-11-15T10:30:00.000Z")}`);
   });
 });
 

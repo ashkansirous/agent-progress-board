@@ -1,10 +1,14 @@
 ### Slice 70 — The optimiser estimates tokens saved per week and sends structured suggestions
 
+*In progress (wave 2026-12-02), draft PR.*
+
 *Planned 2026-11-29 (Consumption request, goal 2 and its two gaps). Independent of Slice 68; Slice 72 needs it.*
 
 **Product:** agent-progress-board.
 
-**Touches:** `plugin/scripts/optimiser/detectors.mjs`, `plugin/scripts/optimiser/optimise.mjs`,
+**Migrations:** none
+
+**Touches:** `src/application/consumption.ts` (return the list from `/api/consumption`), `plugin/scripts/fixtures/optimiser/config.json` (new thresholds), `plugin/scripts/optimiser/detectors.mjs`, `plugin/scripts/optimiser/optimise.mjs`,
 `plugin/scripts/optimiser/report.mjs`, the optimiser's tests under `plugin/`, `plugin/skills/process-optimiser/`
 (text only), new `src/domain/suggestions.ts`, `src/application/suggestions.ts`, `src/mcp/schemas.ts` (the report's
 `suggestions` field), `src/api/consumptionDto.ts`, `test/suggestions.test.ts`. Overlaps Slice 61 in
@@ -41,6 +45,15 @@ cards exist, so the page would have nothing to show.
    slice after the trial, Slice 57's *Watch* line), each card carries the same structured block and the page reads
    cards instead; one reader, `suggestionsOf`, handles both.
 6. The board stays read-only: no tool approves or applies a suggestion.
+7. **Where the list lives (wave coordinator, 2026-12-02):** a fenced block ```` ```suggestions-json ```` at the end of
+   the report card's `details_md`, so no new column and no migration; it stays inside the existing `details_md` limit
+   (`MAX_TEXT` in `src/mcp/schemas.ts`): when over, the lowest weekly savings are dropped and the block's `dropped`
+   count says how many. `suggestionsOf` parses it; a block that does not parse gives an empty list, never an error.
+8. **When both sources exist:** finding cards that carry the block win; the newest report card is read only when no
+   open finding card carries one.
+9. **Big-model points saving:** the suggestion carries the run's tokens by model and kind plus `cheaper_model`;
+   `pointsOfSuggestion` gives the points at the current model minus the points at `cheaper_model` (null when either
+   model has no weight). The plugin never computes points (Decision 4).
 
 ## Work items
 

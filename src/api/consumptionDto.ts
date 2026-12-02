@@ -1,6 +1,6 @@
 import type { BoardConfig, SeriesColor } from "../config";
 import type { Forecast } from "../domain/forecast";
-import type { Suggestion } from "../domain/suggestions";
+import type { AppliedRead, Suggestion } from "../domain/suggestions";
 import type { BucketUnit, UsageRange } from "../domain/usage";
 import type { UsageBucketDto } from "./usageDto";
 
@@ -89,6 +89,12 @@ export interface SuggestionDto extends Suggestion {
   points_per_week: number | null;
   /** The range of `points_per_week` across runs; null when there is no token spread. */
   points_spread: { low: number; high: number } | null;
+  /** Set when a merged fix named this suggestion's finding (Slice 72): predicted against measured, by `impactOf`; null otherwise. */
+  applied: AppliedRead | null;
+  /** The title of the thread whose evidence used the most ("mostly {thread}"); null when none can be named. */
+  top_thread: string | null;
+  /** The week of the report these came from, as its card key writes it ("2026-W48"); null when no fresh report card exists. The page builds "week of 23 Nov". */
+  report_week: string | null;
 }
 
 export interface ConsumptionResponse {
@@ -110,8 +116,8 @@ export interface ConsumptionResponse {
   totals: { tokens: number; points: number | null };
   /** Most tokens first, chats after the threads that report tokens. */
   threads: ConsumptionThreadDto[];
-  /** The optimiser's suggestions with their weekly saving in points (Slice 70); empty when none were reported. The Worker always sends it; it is optional only so the page's e2e fixture (outside Slice 70's Touches) needs no change, and the slice that shows it reads `?? []`. */
-  suggestions?: SuggestionDto[];
+  /** The optimiser's suggestions with their weekly saving in points (Slice 70) and, once applied, their measured effect (Slice 72); empty when none were reported. */
+  suggestions: SuggestionDto[];
   measures: Record<Measure, ConsumptionSeriesDto[]>;
   /** The fixes merged inside the range, oldest first (Slice 69). */
   fixes: ConsumptionFixDto[];

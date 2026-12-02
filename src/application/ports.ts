@@ -127,8 +127,8 @@ export interface ItemRepository {
   listBoard(filter: BoardFilter): Promise<BoardRow[]>;
   /**
    * The cards the optimiser's suggestions are read from (Slice 70), only their key, project, type, status, text and creation time:
-   * every open finding card, and the report cards (an unplanned card whose key holds `reportKeyMark`) that are not done or
-   * were done after `cutoff`. Never the steps or events of other cards.
+   * every finding card (the text only of an open one), and the report cards (an unplanned card whose key holds `reportKeyMark`)
+   * created after `cutoff`, archived ones too (Slice 72 Decision 8: an applied row's text). Never the steps or events of other cards.
    */
   suggestionCards(reportKeyMark: string, cutoff: string): Promise<SuggestionCard[]>;
   /** Newest first, all events. */
@@ -235,6 +235,7 @@ export interface UsageRepository {
 export interface ProcessStepRun {
   item_key: string;
   models: ModelTokens[];
+  started_at: string;
   ended_at: string;
 }
 

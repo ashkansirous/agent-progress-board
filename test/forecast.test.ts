@@ -6,7 +6,7 @@ import { reportCap, parseUsageQuery } from "../src/application/usage";
 import { parseConfig } from "../src/config";
 import { D1ItemRepository } from "../src/infrastructure/d1Repository";
 import { resetBoard } from "./helpers";
-import { BAND_SHARE, FORECAST_MIN_HOURS, forecastOf, windowResetMs, type Forecast, type ForecastInput, type ForecastReading } from "../src/domain/forecast";
+import { BAND_SHARE, FORECAST_MIN_HOURS, forecastOf, WINDOW_HOURS, windowResetMs, withSuggestions, type Forecast, type ForecastInput, type ForecastReading } from "../src/domain/forecast";
 
 const MS_PER_HOUR = 3_600_000;
 const START = Date.parse("2026-11-10T08:00:00.000Z");
@@ -141,6 +141,48 @@ describe("forecastOf", () => {
     const forecast = ready(forecastOf(input()));
     expect(forecast.used[0]).toEqual({ at: at(0), percent: 0 });
     expect(forecast.used).toHaveLength(49);
+  });
+});
+
+describe("withSuggestions", () => {
+  const POINTS = 14;
+  const SPREAD = 3;
+  /** 24% at hour 48 and 0.5 an hour: ends at 84% with 120 hours left. */
+  const base = (): Forecast => forecastOf(input());
+
+  it("takes the ticked points, scaled to the hours left over a week, off the end", () => {
+    const forecast = ready(base());
+    const withThem = withSuggestions(forecast, [{ points_per_week: POINTS, spread: 0 }, { points_per_week: POINTS, spread: 0 }]);
+    const left = 120;
+    expect(withThem?.ticked).toBe(2);
+    expect(withThem?.line.end_percent).toBeCloseTo(forecast.pace.end_percent - (2 * POINTS * left) / WINDOW_HOURS, 6);
+    expect(withThem?.line.from).toEqual(forecast.pace.from);
+  });
+
+  it("widens the band by the summed spread scaled the same way, either side of the band share", () => {
+    const forecast = ready(base());
+    const withThem = withSuggestions(forecast, [{ points_per_week: POINTS, spread: SPREAD }, { points_per_week: POINTS, spread: SPREAD }]);
+    const end = withThem?.line.end_percent ?? 0;
+    const growth = end - forecast.now_percent;
+    const spread = (2 * SPREAD * 120) / WINDOW_HOURS;
+    expect(withThem?.band.low).toBeCloseTo(end - growth * BAND_SHARE - spread, 6);
+    expect(withThem?.band.high).toBeCloseTo(end + growth * BAND_SHARE + spread, 6);
+  });
+
+  it("never ends below what is already used, and stops at the cap when it still gets there", () => {
+    const forecast = ready(base());
+    expect(withSuggestions(forecast, [{ points_per_week: 1000, spread: 0 }])?.line.end_percent).toBe(forecast.now_percent);
+    const hot = ready(forecastOf(input({ readings: steady(48, 1) })));
+    const stillOver = withSuggestions(hot, [{ points_per_week: 7, spread: 0 }]);
+    expect(stillOver?.line.cap_reached_at).not.toBeNull();
+    expect(stillOver?.band.high).toBe(100);
+  });
+
+  it("is null with nothing ticked, before the forecast is ready, and once the cap is reached", () => {
+    expect(withSuggestions(base(), [])).toBeNull();
+    expect(withSuggestions(forecastOf(input({ readings: [] })), [{ points_per_week: 1, spread: 0 }])).toBeNull();
+    const capped = forecastOf(input({ readings: [...steady(48, 1), { at: at(60), percent: 100 }], now: at(60) }));
+    expect(withSuggestions(capped, [{ points_per_week: 1, spread: 0 }])).toBeNull();
   });
 });
 

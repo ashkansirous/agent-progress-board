@@ -1,4 +1,5 @@
-import { type ConsumptionPageResponse, type ConsumptionThreadDto, Measure, ThreadKind } from "../src/api/consumptionDto";
+import { type ConsumptionPageResponse, type ConsumptionThreadDto, Measure, type SuggestionDto, ThreadKind } from "../src/api/consumptionDto";
+import { SavingUnit, SuggestionSure } from "../src/domain/suggestions";
 import { configFromRecord, threadSeries } from "../src/config";
 import { type Forecast, forecastOf } from "../src/domain/forecast";
 import { foldTop } from "../src/domain/threads";
@@ -42,6 +43,77 @@ export function demoForecast({ paceSince = 0.3, withFix = true, lastHour = FOREC
     readings: Array.from({ length: lastHour }, (_, i) => ({ at: at(i + 1), percent: percentAt(i + 1) })),
     fix: withFix ? { merged_at: at(FORECAST_FIX_HOUR), name: "slice/review" } : null,
   });
+}
+
+const MILLION = 1_000_000;
+const BY_MODEL = (tokens: number) => [{ model: "model-large", input: tokens, cache_write: 0, cache_read: 0, output: 0 }];
+
+function demoSuggestion(over: Partial<SuggestionDto> & Pick<SuggestionDto, "finding_key" | "title" | "process" | "detector">): SuggestionDto {
+  return {
+    runs: 12,
+    evidence: [
+      { item_key: "demo-app/slice-7", label: "review pass 3", seconds: 960, tokens: 120_000 },
+      { item_key: "demo-app/slice-8", label: "review pass 3", seconds: 720, tokens: 90_000 },
+    ],
+    tokens_per_week: 2.1 * MILLION,
+    by_model: BY_MODEL(2.1 * MILLION),
+    seconds_per_week: null,
+    spread: null,
+    how_sure: SuggestionSure.Fairly,
+    proposal: "In the slice-build skill: skip pass 3 when pass 2 found nothing.",
+    cheaper_model: null,
+    points_per_week: 2.8,
+    points_spread: { low: 2.3, high: 3.3 },
+    applied: null,
+    top_thread: "Night builds · demo-app",
+    report_week: "2026-W48",
+    ...over,
+  };
+}
+
+/** The optimiser's suggestions the Worker would send: two with points, one time-only and one applied (as the mock shows them). */
+export function demoSuggestions(): SuggestionDto[] {
+  return [
+    demoSuggestion({ finding_key: "demo-app/finding-low-yield-a1", title: "Stop review pass 3 when pass 2 found nothing", process: "slice/review", detector: "low-yield" }),
+    demoSuggestion({
+      finding_key: "demo-app/finding-big-model-b2",
+      title: "Use model-mid for plan-sync steps",
+      process: "plan/sync",
+      detector: "big-model",
+      runs: 31,
+      tokens_per_week: 3.9 * MILLION,
+      how_sure: SuggestionSure.Rough,
+      points_per_week: 4.6,
+      points_spread: { low: 3.7, high: 5.5 },
+      proposal: "In the plan-sync script: run on model-mid.",
+      evidence: [{ item_key: "demo-app/slice-9", label: "plan sync", seconds: null, tokens: 120_000 }],
+    }),
+    demoSuggestion({
+      finding_key: "demo-app/finding-duplicate-c3",
+      title: "Run lint once, after the last fix",
+      process: "slice/implement",
+      detector: "duplicate",
+      runs: 8,
+      tokens_per_week: null,
+      by_model: [],
+      seconds_per_week: 1900,
+      points_per_week: null,
+      points_spread: null,
+      proposal: "In the slice-build skill: lint once, after the last fix.",
+      evidence: [{ item_key: "demo-app/slice-3", label: "npm run lint ran 3 times", seconds: 300, tokens: null }],
+    }),
+    demoSuggestion({
+      finding_key: "demo-app/finding-context-bloat-d4",
+      title: "main re-read the whole plan on every prompt",
+      process: "session/main",
+      detector: "context-bloat",
+      runs: 140,
+      points_per_week: 3.1,
+      points_spread: null,
+      top_thread: "main session · demo-app",
+      applied: { applied_at: "2026-11-13T23:10:00.000Z", unit: SavingUnit.Tokens, predicted_drop: 0.7, predicted_none: null, measured_change: -0.74, hours_of_data: 14, early_read: true },
+    }),
+  ];
 }
 
 interface DemoThread {
@@ -138,6 +210,7 @@ export function demoConsumption(range: UsageRange = UsageRange.Window): Consumpt
     points_ready: true,
     totals: { tokens: totalTokens, points: sum(threads.map((thread) => thread.points ?? 0)) },
     threads,
+    suggestions: demoSuggestions(),
     measures: { [Measure.Points]: toDto(pointSeries), [Measure.Tokens]: toDto(tokenSeries) },
     fixes: [],
     impact: null,

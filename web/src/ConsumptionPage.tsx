@@ -1,13 +1,16 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { type ConsumptionPageResponse, Measure } from "../../src/api/consumptionDto";
 import { offsetForZone, UsageRange } from "../../src/domain/usage";
 import type { Environment } from "./BoardPage";
 import { ConsumptionChart, formatPoints, formatTokens } from "./ConsumptionChart";
 import { capText, ConsumptionTable } from "./ConsumptionTable";
+import { withSuggestions } from "../../src/domain/forecast";
 import { ForecastCard } from "./ForecastCard";
 import { useBoardSnapshot } from "./hooks";
 import { ImpactTile } from "./ImpactTile";
 import { Route } from "./route";
+import { SuggestionDrawer } from "./SuggestionDrawer";
+import { SuggestionsColumn, tickedSavings } from "./SuggestionsColumn";
 import { ConsumptionEmptyCard, ConsumptionErrorCard, ConsumptionLoadingCard, ConsumptionStaleNote } from "./StatePanels";
 import type { StringKey } from "./strings";
 import { paletteVars } from "./theme";
@@ -180,24 +183,50 @@ function bucketKey(data: ConsumptionPageResponse): StringKey {
   return BUCKET_KEYS[data.bucket_unit];
 }
 
+/** What the page remembers about the suggestions: which are ticked for the forecast (page state only, never stored) and which one's details are open. */
+export interface SuggestionState {
+  ticked: ReadonlySet<string>;
+  onToggle: (findingKey: string) => void;
+  onOpen: (findingKey: string) => void;
+}
+
+/** The current week's forecast beside the optimiser's suggestions, whatever the range (Slice 71, 72). */
+function WeekRow({ data, picks }: { data: ConsumptionPageResponse; picks: SuggestionState }) {
+  const { t } = useUsageView();
+  const { forecast, suggestions } = data;
+  const withThem = forecast === null ? null : withSuggestions(forecast, tickedSavings(suggestions, picks.ticked));
+  const canTick = forecast !== null && forecast.ready && forecast.pace !== null;
+  return (
+    <section aria-label={t("sugTitle")} style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
+      {forecast !== null && (
+        <div style={{ flex: "999 1 560px", minWidth: 0 }}>
+          <ForecastCard forecast={forecast} nowAt={data.server_time} ticked={withThem} />
+        </div>
+      )}
+      <SuggestionsColumn suggestions={suggestions} ticked={picks.ticked} canTick={canTick} onToggle={picks.onToggle} onOpen={picks.onOpen} />
+    </section>
+  );
+}
+
 interface BodyProps {
   state: ReturnType<typeof useConsumption>["state"];
   range: UsageRange;
   retry: () => void;
   measure: Measure;
   onMeasure: (measure: Measure) => void;
+  picks: SuggestionState;
 }
 
-function Body({ state, range, retry, measure, onMeasure }: BodyProps) {
+function Body({ state, range, retry, measure, onMeasure, picks }: BodyProps) {
   const { t } = useUsageView();
   if (state.data) {
-    // The forecast is the current week, whatever the range: it stays below the empty card too (Slice 71, Decision 5).
-    const forecast = state.data.forecast !== null && <ForecastCard forecast={state.data.forecast} nowAt={state.data.server_time} />;
+    // The forecast is the current week, whatever the range: it stays below the empty card too (Slice 71, Decision 5); the suggestions sit beside it.
+    const week = <WeekRow data={state.data} picks={picks} />;
     if (state.data.threads.length === 0) {
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
           <ConsumptionEmptyCard rangeName={t(RANGE_NAMES[range])} />
-          {forecast}
+          {week}
         </div>
       );
     }
@@ -206,7 +235,7 @@ function Body({ state, range, retry, measure, onMeasure }: BodyProps) {
         {state.error && <ConsumptionStaleNote status={state.error.status} onRetry={retry} />}
         <Totals data={state.data} measure={measure} />
         <ThreadsCard data={state.data} measure={measure} onMeasure={onMeasure} />
-        {forecast}
+        {week}
       </div>
     );
   }
@@ -219,7 +248,26 @@ function Body({ state, range, retry, measure, onMeasure }: BodyProps) {
 export function ConsumptionPage({ env }: { env: Environment }) {
   const [range, setRange] = useState<UsageRange>(UsageRange.Window);
   const [measure, setMeasure] = useState<Measure>(Measure.Points);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useState<string | null>(null);
   const { state, retry } = useConsumption(range);
+  const onToggle = useCallback((key: string) => setTicked((was) => (was.has(key) ? new Set([...was].filter((k) => k !== key)) : new Set([...was, key]))), []);
+  const onOpen = useCallback((key: string) => setOpen(key), []);
+  const onClose = useCallback(() => setOpen(null), []);
+  const listed = state.data?.suggestions;
+  const [seen, setSeen] = useState(listed);
+  if (listed !== seen) {
+    // A suggestion that leaves the list takes its open drawer and its tick with it, so it does not come back on its own (adjusted in render, on a new list only).
+    // An empty list is not pruned: a failed suggestions read gives `[]` (Slice 70 Decision 10), and one transient error must not wipe the ticks; they return with their keys.
+    setSeen(listed);
+    if (listed !== undefined && listed.length > 0) {
+      const keys = new Set(listed.map((suggestion) => suggestion.finding_key));
+      if (open !== null && !keys.has(open)) setOpen(null);
+      if ([...ticked].some((key) => !keys.has(key))) setTicked(new Set([...ticked].filter((key) => keys.has(key))));
+    }
+  }
+  const picks: SuggestionState = { ticked, onToggle, onOpen };
+  const opened = state.data?.suggestions.find((suggestion) => suggestion.finding_key === open) ?? null;
   const activeCount = useBoardSnapshot().data?.working_count;
   const answered = state.data !== null;
   const zone = state.data?.time_zone ?? null;
@@ -231,13 +279,14 @@ export function ConsumptionPage({ env }: { env: Environment }) {
   return (
     <UsageViewProvider value={view}>
       <div className={env.phone ? "app phone" : "app"} style={paletteVars(state.palettes ? { palettes: state.palettes } : null, env.scheme)}>
-        <div className="page usage-page">
+        <div className="page usage-page" inert={opened !== null ? true : undefined}>
           <ViewTabs current={Route.Consumption} t={env.t} activeCount={activeCount} />
           <ConsumptionHeader range={range} onRange={setRange} data={state.data} updatedAt={state.updatedAt} />
           <div className="usage-body" aria-busy={state.loading}>
-            <Body state={state} range={range} retry={retry} measure={measure} onMeasure={setMeasure} />
+            <Body state={state} range={range} retry={retry} measure={measure} onMeasure={setMeasure} picks={picks} />
           </div>
         </div>
+        {opened !== null && <SuggestionDrawer suggestion={opened} onClose={onClose} />}
       </div>
     </UsageViewProvider>
   );

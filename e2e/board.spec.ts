@@ -591,6 +591,20 @@ test.describe("stale tile colours", () => {
 });
 
 test.describe("refresh", () => {
+  test("an item with open checks and no steps shows its progress bar and count on the tile and in the drawer (Slice 59 item 2)", async ({ page }) => {
+    const progress = { done: 0, total: 2, percent: 0, running: 0, blocked: 0, open_checks: 2, current: null };
+    const items = demoBoard().items.map((item) => (item.key === "recipe-box/resize" ? { ...item, steps: null, progress } : item));
+    await page.clock.setFixedTime(new Date(SERVER_TIME));
+    await serveBoard(page, demoBoard(items));
+    await page.goto("/");
+    await expect(project(page, "Recipe Box")).toBeVisible();
+    const tile = tileTitled(page, "Image uploads skip resizing");
+    await expect(tile.locator(".tile-steps-count")).toHaveText("0 of 2 steps · 0%");
+    await expect(tile.locator(".tile-steps-now")).toHaveText("2 checks to do");
+    await tile.click();
+    await expect(page.locator(".steps-section .steps-count")).toHaveText("0 of 2 steps · 0%");
+  });
+
   test("the refresh button loads again", async ({ page }) => {
     await page.clock.setFixedTime(new Date(SERVER_TIME));
     const seen = await serveBoard(page);

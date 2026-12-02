@@ -243,6 +243,55 @@ export function keepsDoneForChecks(checks: readonly SnapshotItem[], stored: Read
   });
 }
 
+/**
+ * Whether stored rows hold a counted check under the slice: not archived, type check, `isCountedCheck`. The in-memory twin of
+ * `OPEN_CHECK_OF` in `src/infrastructure/d1Repository.ts`; `test/batch.test.ts` holds the two equal (Slice 59 Decision 8).
+ */
+export function hasStoredOpenCheck(rows: Iterable<Pick<SyncRow, "type" | "parent_key" | "archived_at" | "status">>, sliceKey: string): boolean {
+  for (const row of rows) {
+    if (row.type === ItemType.Check && row.parent_key === sliceKey && !row.archived_at && isCountedCheck(row.status)) return true;
+  }
+  return false;
+}
+
+/** A check's state after a batch: the slice it sits under and its status. */
+export interface CheckAfterBatch {
+  parent: string | null;
+  status: ItemStatus;
+}
+
+/**
+ * Every check's state after the whole batch (Slice 59 Decision 11): a stored, unarchived check as stored, replaced by the batch's
+ * upsert of it (its status, and its parent when the upsert names one), and gone when the batch closes or archives it. A check the
+ * batch upserts and the store has not seen is added. `applied` are the batch's upserted items (any type: only checks count).
+ */
+export function checksAfterBatch(
+  stored: Iterable<Pick<SyncRow, "key" | "type" | "parent_key" | "archived_at" | "status">>,
+  applied: readonly Pick<SnapshotItem, "key" | "type" | "parent_key" | "status">[],
+  ending: ReadonlySet<string>,
+): Map<string, CheckAfterBatch> {
+  const states = new Map<string, CheckAfterBatch>();
+  for (const row of stored) {
+    if (row.type === ItemType.Check && !row.archived_at) states.set(row.key, { parent: row.parent_key ?? null, status: row.status });
+  }
+  for (const item of applied) {
+    if (item.type !== ItemType.Check) continue;
+    const before = states.get(item.key);
+    states.set(item.key, { parent: item.parent_key === undefined ? (before?.parent ?? null) : item.parent_key, status: item.status });
+  }
+  for (const key of ending) states.delete(key);
+  return states;
+}
+
+/** The slices that hold a counted check (`isCountedCheck`) in these states. */
+export function slicesHoldingOpenChecks(states: ReadonlyMap<string, CheckAfterBatch>): Set<string> {
+  const slices = new Set<string>();
+  for (const state of states.values()) {
+    if (state.parent !== null && isCountedCheck(state.status)) slices.add(state.parent);
+  }
+  return slices;
+}
+
 /** The history note of a sync's status change: a reopen of a done item names the status the plan now gives (Slice 51), so the card can show why. */
 export function changeNote(from: ItemStatus, to: ItemStatus): string {
   return from === ItemStatus.Done && to !== ItemStatus.Done ? `${SYNC_REOPENED_SAYS}${to}` : SYNC_CHANGED_NOTE;

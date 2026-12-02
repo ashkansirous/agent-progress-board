@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import pluginSource from "../plugin/scripts/hooks/background-agents.mjs?raw";
 import { hookStepsInput, keepMirroredRows, normalizeSteps, parseStoredSteps, replaceChildren, TASK_ROW_PREFIX } from "../src/domain/steps";
 import { type Step, type StepInput, StepState, TimeSource } from "../src/domain/stepTypes";
+import { checkReport, type ReportInput } from "../src/domain/upsert";
 
 const T0 = "2026-11-25T10:00:00.000Z";
 const T1 = "2026-11-25T10:05:00.000Z";
@@ -182,5 +183,76 @@ describe("task tools as steps (Slice 53)", () => {
     );
     const batched = only(normalizeSteps([{ id: "s1", label: "Write", state: StepState.Done }], { previous: hookSent, now: T2 }));
     expect([batched.started_at, batched.done_at, batched.started_source, batched.done_source]).toEqual([T0, T1, TimeSource.Observed, TimeSource.Observed]);
+  });
+
+  it("a session step with an agent- id is merged only by a report with source hook: the report path gates it (Slice 59 item 6)", () => {
+    const stored = normalizeSteps([{ id: "agent-plumbing", label: "Plumbing", state: StepState.Active, children: [{ id: "h1", label: "Own", state: StepState.Active }] }]);
+    const report = (source?: string): ReportInput => ({ key: "demo-app/task-1", source, steps: [{ id: "agent-plumbing", label: "Plumbing", state: StepState.Active, children: [{ id: "h2", label: "New", state: StepState.Active }] }] } as ReportInput);
+    const plain = checkReport(report(), { steps: stored }, T1).steps as Step[];
+    expect(plain[0]!.children.map((child) => child.id)).toEqual(["h2"]);
+    const hook = checkReport(report("hook"), { steps: stored }, T1).steps as Step[];
+    expect(hook[0]!.children.map((child) => child.id)).toEqual(["h1"]);
+  });
+
+  it("a hook step sent with an id and a renamed label keeps the stored step's non-agent children (Slice 59 item 3)", () => {
+    const stored = normalizeSteps([{ label: "Build", state: StepState.Active, children: [{ id: "h1", label: "Own child", state: StepState.Active }] }]);
+    const sent: StepInput[] = [{ id: "build-renamed", label: "Build", state: StepState.Active }];
+    const built = only(normalizeSteps(hookStepsInput(stored, sent), { previous: stored }));
+    expect(built.children.map((child) => child.id)).toEqual(["h1"]);
+  });
+
+  it("a label match keeps the stored step's times and blocked_at under its stored id (Slice 59, review 2 #6)", () => {
+    const stored = normalizeSteps([{ label: "Wait", state: StepState.Blocked, note: "Needs the owner" }], { now: "2026-12-02T10:30:00.000Z" });
+    const sent: StepInput[] = [{ id: "b-new", label: "Wait", state: StepState.Blocked, note: "Needs the owner" }];
+    const built = only(normalizeSteps(hookStepsInput(stored, sent), { previous: stored, now: "2026-12-02T11:00:00.000Z" }));
+    expect(built.id).toBe("Wait");
+    expect([built.started_at, built.blocked_at]).toEqual(["2026-12-02T10:30:00.000Z", "2026-12-02T10:30:00.000Z"]);
+  });
+
+  it("the label fallback never crosses owner kinds and takes each stored step once (Slice 59 Decision 7)", () => {
+    const stored = normalizeSteps([
+      { label: "Review", state: StepState.Active, children: [{ id: "c1", label: "Own child", state: StepState.Active }] },
+      { id: "agent-1", label: "Helper", state: StepState.Active, children: [{ id: "h1", label: "Helper own", state: StepState.Active }] },
+    ]);
+    const sent: StepInput[] = [
+      { id: "r1", label: "Review", state: StepState.Active },
+      { id: "agent-7", label: "Review", state: StepState.Active },
+      { id: "x2", label: "Helper", state: StepState.Active },
+      { id: "x3", label: "Helper", state: StepState.Active },
+    ];
+    const built = normalizeSteps(hookStepsInput(stored, sent), { previous: stored })!;
+    const childIds = Object.fromEntries(built.map((step) => [step.id, step.children.map((child) => child.id)]));
+    expect(childIds["agent-7"]).toEqual([]);
+    expect(childIds["x2"]).toEqual([]);
+    expect(childIds["x3"]).toEqual([]);
+    expect(childIds["Review"]).toEqual(["c1"]);
+    const renamed = normalizeSteps(hookStepsInput(stored, [{ id: "y1", label: "Review", state: StepState.Active }, { id: "y2", label: "Review", state: StepState.Active }]), { previous: stored })!;
+    expect(renamed.map((step) => step.children.map((child) => child.id))).toEqual([["c1"], []]);
+  });
+
+  it("a new step with a stored step's label but a new explicit id stays separate, and an id-less stored step's rename keeps its times (Slice 59 Decision 12)", () => {
+    const stored = normalizeSteps(
+      [
+        { id: "a", label: "Run tests", state: StepState.Done, started_at: "2026-12-02T10:00:00Z", done_at: "2026-12-02T10:05:00Z" },
+        { label: "Deploy", state: StepState.Active },
+      ],
+      { now: "2026-12-02T10:30:00.000Z" },
+    );
+    const sent: StepInput[] = [
+      { id: "a", label: "Run tests", state: StepState.Done },
+      { id: "b", label: "Run tests", state: StepState.Active },
+      { id: "deploy-2", label: "Deploy", state: StepState.Active },
+    ];
+    const built = normalizeSteps(hookStepsInput(stored, sent), { previous: stored, now: "2026-12-02T11:00:00.000Z" })!;
+    const b = built.find((step) => step.id === "b")!;
+    expect(b.started_at).not.toBe("2026-12-02T10:00:00.000Z");
+    expect(built.find((step) => step.id === "a")?.done_at).toBe("2026-12-02T10:05:00.000Z");
+    expect(built.map((step) => step.id)).toEqual(["a", "b", "Deploy"]);
+    expect(built.find((step) => step.id === "Deploy")?.started_at).toBe("2026-12-02T10:30:00.000Z");
+  });
+
+  it("a start after the end with no clock stamps the end at the start, a zero-second step (Slice 59 item 5)", () => {
+    const built = only(normalizeSteps([{ id: "a", label: "A", state: StepState.Done, started_at: "2026-11-25T10:30:00Z", started_source: TimeSource.Reported, done_at: "2026-11-25T10:00:00Z", done_source: TimeSource.Reported }]));
+    expect([built.started_at, built.done_at, built.done_source]).toEqual(["2026-11-25T10:30:00.000Z", "2026-11-25T10:30:00.000Z", TimeSource.Stamped]);
   });
 });

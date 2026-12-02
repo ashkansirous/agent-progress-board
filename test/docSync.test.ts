@@ -12,6 +12,7 @@ import {
   type SyncRow,
   validateSnapshot,
 } from "../src/domain/docSync";
+import { isCountedCheck } from "../src/domain/checks";
 import { DOC_SYNC_SOURCE, ItemStatus, ItemType, Priority } from "../src/domain/item";
 
 const T1 = "2026-11-15T10:00:00.000Z";
@@ -226,5 +227,14 @@ describe("keepsDoneForChecks (Slice 51 D, decided from the resulting checks)", (
 
   it("reopens when the slice lists no check", () => {
     expect(keepsDoneForChecks([], none, T3)).toBe(false);
+  });
+});
+
+describe("the keep-done rule and the board's counted checks (Slice 59 item 4)", () => {
+  it("counts a check by the same statuses as isCountedCheck, in every status", () => {
+    for (const status of Object.values(ItemStatus)) {
+      const check: SnapshotItem = { key: "demo-app/slice-1/check-1", project: PROJECT, type: ItemType.Check, title: "On a device", status };
+      expect(keepsDoneForChecks([check], new Map(), T1), status).toBe(isCountedCheck(status));
+    }
   });
 });

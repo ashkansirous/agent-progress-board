@@ -44,7 +44,6 @@ function checkStep(step: StepInput, at: string): void {
   if (step.id !== undefined && (step.id.trim().length < 1 || step.id.trim().length > MAX_STEP_ID)) {
     fail(`${at} id needs 1 to ${MAX_STEP_ID} characters`);
   }
-  checkBlocked(step, at);
 }
 
 /** Whether the text is a process key: lower-case words joined by "/", at most `MAX_PROCESS_KEY` characters. */
@@ -102,10 +101,7 @@ function keptCounts(given: unknown, stored: Record<string, number> | undefined):
   return valid.length > 0 ? Object.fromEntries(valid.slice(0, MAX_STEP_COUNTS)) : null;
 }
 
-/** A blocked step says what it waits on (its note). A bad `waits_on` or `link` never refuses the report: `buildStep` drops it. */
-function checkBlocked(step: StepInput, at: string): void {
-  if (step.state === StepState.Blocked && (step.note ?? "").trim().length < 1) fail(`${at} is blocked: its note must say what it waits on`);
-}
+// A bad `waits_on` or `link` or an empty note on a blocked step never refuses the report: `buildStep` drops the field or stores no note, and the page shows its own text (Slice 59 Decision 2).
 
 function validWaitsOn(value: string | null | undefined): WaitsOn | null {
   return Object.values(WaitsOn).find((known) => known === value) ?? null;
@@ -361,8 +357,8 @@ function fitMirroredRows(tree: Step[]): void {
   }
 }
 
-/** The four time fields of a stored step. */
-type TimeFields = Pick<Step, "started_at" | "done_at" | "started_source" | "done_source">;
+/** The time fields of a stored step (`blocked_at` only while it is blocked and the server knows when). */
+type TimeFields = Pick<Step, "started_at" | "done_at" | "started_source" | "done_source" | "blocked_at">;
 
 interface TimeValue {
   at: string;
@@ -429,12 +425,24 @@ function resolveTimes(input: StepInput, id: string, state: StepState, before: St
   const keptEnd = before?.state === StepState.Done ? storedTime(before.done_at, before.done_source) : null;
   const end = state === StepState.Done ? (betterTime(keptEnd, givenTime(input.done_at, input.done_source, now)) ?? stampedNow(now)) : null;
   const ordered = orderedTimes(start, end, now);
+  const blockedAt = blockedSince(state, before, now);
   return {
     started_at: ordered.start?.at ?? null,
     done_at: ordered.end?.at ?? null,
     started_source: ordered.start?.source ?? null,
     done_source: ordered.end?.source ?? null,
+    ...(blockedAt ? { blocked_at: blockedAt } : {}),
   };
+}
+
+/**
+ * When a step entered blocked (Slice 59 Decision 5): the server's clock at the move from not blocked to blocked, whatever times the
+ * client echoes; kept while it stays blocked; none otherwise. A step stored blocked before this field existed has none (readers fall back to `started_at`).
+ */
+function blockedSince(state: StepState, before: Step | undefined, now: string | null): string | null {
+  if (state !== StepState.Blocked) return null;
+  if (before?.state === StepState.Blocked) return before.blocked_at ?? null;
+  return now;
 }
 
 /** The times of a step after a report, from the stored tree by id and the report's own times (`resolveTimes`). */
@@ -497,6 +505,41 @@ function sameStep(sent: StepInput, stored: Step): boolean {
   return id ? id === stored.id : sent.label.trim() === stored.label;
 }
 
+/** Who owns a step by its id (Slice 59 Decision 7): a hook's agent row, a mirrored task row, or the session's own step. */
+function ownerKind(id: string | undefined): "agent" | "task" | "own" {
+  return isAgentRow(id) ? "agent" : isTaskRow(id) ? "task" : "own";
+}
+
+/**
+ * Whether a stored step's id was generated from its label (`generatedId`: the label path, maybe with "#n" or a hash tail), not given
+ * explicitly (Slice 59 Decision 12). Only such a step may be matched by label.
+ */
+function hasLabelId(stored: Step): boolean {
+  const id = stored.id.replace(/#\d+$/, "");
+  return id === stored.label || id.endsWith(`${ID_SEPARATOR}${stored.label}`) || stored.id.includes(HASH_MARK);
+}
+
+/**
+ * The stored step each sent one stands for, in the sent order (Slice 59 item 3, Decisions 7 and 12): by id first, else (a sent id that is
+ * new while its label is stored) by label, only to a stored step of the same owner kind whose id was made from its label and that no
+ * sent step claims by id or took by label. A stored step with an explicit id is matched by id only, so no id repeats and a new step stays new.
+ */
+function storedMatches(stored: readonly Step[], sent: readonly StepInput[]): (Step | undefined)[] {
+  const byId = sent.map((step) => stored.find((candidate) => sameStep(step, candidate)));
+  const taken = new Set(byId.filter((match): match is Step => match !== undefined));
+  return sent.map((step, index) => {
+    if (byId[index] || !step.id?.trim()) return byId[index];
+    const found = stored.find((candidate) => !taken.has(candidate) && hasLabelId(candidate) && ownerKind(candidate.id) === ownerKind(step.id) && candidate.label === step.label.trim());
+    if (found) taken.add(found);
+    return found;
+  });
+}
+
+/** A step the label fallback matched is the stored step: it takes the stored id, so its times, `blocked_at`, cost and process (kept by id) carry over (Slice 59, review 2 #6). */
+function keptId(match: Step | undefined): { id?: string } {
+  return match ? { id: match.id } : {};
+}
+
 function isHookOwned(id: string | undefined): boolean {
   return isAgentRow(id) || isTaskRow(id);
 }
@@ -506,15 +549,22 @@ function hookStep(sent: StepInput, match: Step | undefined): StepInput {
   const given = sent.children ?? [];
   const givenOwn = given.filter((child) => !isHookOwned(child.id));
   const own: StepInput[] = givenOwn.length > 0 ? hookLevel(match?.children ?? [], givenOwn) : (match?.children ?? []).filter((child) => !isHookOwned(child.id));
-  const rows = given.filter((child) => isAgentRow(child.id)).map((row) => hookAgentRow(row, (match?.children ?? []).find((candidate) => sameStep(row, candidate))));
-  return { ...sent, children: [...own, ...rows, ...given.filter((child) => isTaskRow(child.id)).map(hookTaskRow)] };
+  return { ...sent, ...keptId(match), children: [...own, ...hookRows(match?.children ?? [], given), ...given.filter((child) => isTaskRow(child.id)).map(hookTaskRow)] };
+}
+
+/** The agent rows of a sent level, each with the stored row it stands for. */
+function hookRows(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
+  const rows = sent.filter((step) => isAgentRow(step.id));
+  const matches = storedMatches(stored, rows);
+  return rows.map((row, index) => hookAgentRow(row, matches[index]));
 }
 
 /** One level of a hook report: only the steps sent, the session's own first in order, then the agent rows and the task rows sent. */
 function hookLevel(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
-  const own = sent.filter((step) => !isHookOwned(step.id)).map((step) => hookStep(step, stored.find((candidate) => sameStep(step, candidate))));
-  const rows = sent.filter((step) => isAgentRow(step.id)).map((row) => hookAgentRow(row, stored.find((candidate) => sameStep(row, candidate))));
-  return [...own, ...rows, ...sent.filter((step) => isTaskRow(step.id)).map(hookTaskRow)];
+  const ownSent = sent.filter((step) => !isHookOwned(step.id));
+  const matches = storedMatches(stored, ownSent);
+  const own = ownSent.map((step, index) => hookStep(step, matches[index]));
+  return [...own, ...hookRows(stored, sent), ...sent.filter((step) => isTaskRow(step.id)).map(hookTaskRow)];
 }
 
 /** A task row from a hook: the hook's list is the whole list, so a row sent with no process key has none (it clears a stale stored one). */
@@ -525,7 +575,7 @@ function hookTaskRow(row: StepInput): StepInput {
 /** An agent row from a hook: the helper's own stored children stay, whatever their ids; its task rows are exactly the ones sent (none clears them). */
 function hookAgentRow(row: StepInput, match: Step | undefined): StepInput {
   const helperOwn = (match?.children ?? []).filter((child) => !isTaskRow(child.id));
-  return { ...row, children: [...helperOwn, ...(row.children ?? []).filter((child) => isTaskRow(child.id)).map(hookTaskRow)] };
+  return { ...row, ...keptId(match), children: [...helperOwn, ...(row.children ?? []).filter((child) => isTaskRow(child.id)).map(hookTaskRow)] };
 }
 
 /** The stored task rows of a level, in their order. */
@@ -571,18 +621,19 @@ export function blankToNull(value: string | null | undefined): string | null {
 interface StoredStep extends StepInput {
   started_at?: string | null;
   done_at?: string | null;
+  blocked_at?: string;
   children?: StoredStep[];
 }
 
 function isStoredStep(value: unknown): value is StoredStep {
   if (typeof value !== "object" || value === null) return false;
   const { label, state, note, id, children, started_at, done_at } = value as Record<string, unknown>;
-  const stateOk = Object.values(StepState).includes(state as StepState);
+  const stateOk = typeof state === "string";
   const timeOk = (time: unknown): boolean => time === undefined || time === null || typeof time === "string";
   const childrenOk = children === undefined || (Array.isArray(children) && children.every(isStoredStep));
   const idOk = id === undefined || typeof id === "string";
   const { waits_on, link } = value as Record<string, unknown>;
-  const waitsOk = waits_on === undefined || waits_on === null || Object.values(WaitsOn).includes(waits_on as WaitsOn);
+  const waitsOk = waits_on === undefined || waits_on === null || typeof waits_on === "string";
   const linkOk = link === undefined || link === null || typeof link === "string";
   const { compactions } = value as Record<string, unknown>;
   const compactionsOk = compactions === undefined || compactions === null || typeof compactions === "number";
@@ -594,6 +645,15 @@ export const STORED_STEPS_READ_MAX = MAX_STEPS * 5;
 
 function countStored(steps: readonly StoredStep[]): number {
   return steps.reduce((sum, step) => sum + 1 + countStored(step.children ?? []), 0);
+}
+
+/** A stored step with a state this version does not know reads as pending, and only that field: the list is kept (Slice 59 item 7). */
+function withKnownStates(steps: readonly StoredStep[]): StoredStep[] {
+  return steps.map((step) => ({
+    ...step,
+    state: Object.values(StepState).includes(step.state) ? step.state : StepState.Pending,
+    children: step.children === undefined ? undefined : withKnownStates(step.children),
+  }));
 }
 
 /** Reads the stored steps column; text that does not parse or is not a valid list reads as no steps. An old flat list reads as a tree of depth 1. */
@@ -609,10 +669,12 @@ export function parseStoredSteps(raw: string | null): Step[] | null {
       const done = stored.done_at ?? null;
       const sourceOf = (at: string | null, source: unknown): TimeSource | null =>
         at === null ? null : Object.values(TimeSource).includes(source as TimeSource) ? (source as TimeSource) : TimeSource.Stamped;
-      return { started_at: started, done_at: done, started_source: sourceOf(started, stored.started_source), done_source: sourceOf(done, stored.done_source) };
+      const blockedAt = typeof stored.blocked_at === "string" && stored.state === StepState.Blocked ? stored.blocked_at : null;
+      return { started_at: started, done_at: done, started_source: sourceOf(started, stored.started_source), done_source: sourceOf(done, stored.done_source), ...(blockedAt ? { blocked_at: blockedAt } : {}) };
     };
-    const ctx: BuildContext = { explicit: new Set(explicitIds(parsed)), stamp, kept: () => undefined };
-    return buildSteps(resolveIds(parsed, ctx), ctx);
+    const known = withKnownStates(parsed);
+    const ctx: BuildContext = { explicit: new Set(explicitIds(known)), stamp, kept: () => undefined };
+    return buildSteps(resolveIds(known, ctx), ctx);
   } catch {
     return null;
   }
@@ -627,9 +689,12 @@ export function isBlockedOnOwner(steps: readonly Step[] | null | undefined): boo
   return ownerBlockedSteps(steps).length > 0;
 }
 
-/** When the owner-blocked steps started waiting: the earliest `started_at` among them (the step's report time), or null when none has one. */
+/** When the owner-blocked steps started waiting: the earliest `blocked_at` among them (`started_at` for a step stored before that field), or null when none has one. */
 export function ownerBlockedSince(steps: readonly Step[] | null | undefined): string | null {
-  const times = ownerBlockedSteps(steps).flatMap((step) => (step.started_at ? [step.started_at] : []));
+  const times = ownerBlockedSteps(steps).flatMap((step) => {
+    const at = step.blocked_at ?? step.started_at;
+    return at ? [at] : [];
+  });
   return times.length > 0 ? times.reduce((a, b) => (a <= b ? a : b)) : null;
 }
 
@@ -639,12 +704,12 @@ export function ownerBlockedSince(steps: readonly Step[] | null | undefined): st
  * list is kept. `current` is the running leaf's label when one runs.
  */
 export function stepProgress(steps: Step[] | null | undefined, status: ItemStatus, openChecks = 0): StepProgress | null {
-  if (!steps || steps.length === 0) return null;
-  const leaves = leavesOf(steps);
+  if ((!steps || steps.length === 0) && openChecks === 0) return null;
+  const leaves = leavesOf(steps ?? []);
   const total = leaves.length + openChecks;
   const finished = status === ItemStatus.Done;
   const done = finished ? leaves.length : leaves.filter((step) => step.state === StepState.Done).length;
-  const running = finished ? [] : runningLeaves(steps);
+  const running = finished ? [] : runningLeaves(steps ?? []);
   const percent = Math.round((done / total) * PERCENT);
   return {
     done,

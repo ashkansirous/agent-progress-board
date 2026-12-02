@@ -10,7 +10,7 @@ import { FollowButton } from "./PartsView";
 import { ItemStatus } from "../../src/domain/item";
 import { PriorityBadge } from "./PriorityBadge";
 import { isSafeHttpUrl } from "./safeUrl";
-import { progressText } from "./stepsText";
+import { builtStatusText, isChecksOnly, progressText } from "./stepsText";
 import { CardChecks, ReopenedLine, StepBar, StepRows } from "./stepsView";
 import { clockTime } from "./time";
 import { statusLabel, statusName, useView } from "./view";
@@ -22,7 +22,7 @@ function Fields({ item }: { item: BoardItemDto }) {
     <dl className="fields">
       <dt>{t("fieldStatus")}</dt>
       <dd className="field-status" style={{ color: looks.status(item.status).fg }}>
-        {statusLabel(item, view)}
+        {builtStatusText(item, view.built, t) ?? statusLabel(item, view)}
       </dd>
       <dt>{t("fieldProject")}</dt>
       <dd>{projectLabel(item.project, projects)}</dd>
@@ -42,8 +42,10 @@ function whoLine(item: BoardItemDto): string {
 /** The task's steps: who holds it, "{done} of {total} steps · {pct}%", the bar and the numbered list (no notes). */
 function StepsSection({ item }: { item: BoardItemDto }) {
   const { t, looks } = useView();
-  if (!item.progress || !item.steps) return null;
-  const finished = item.status === ItemStatus.Done;
+  if (!item.progress) return null;
+  const steps = item.steps ?? []; // open checks alone give a bar and count (Slice 59 item 2)
+  const checksOnly = isChecksOnly(item);
+  const finished = item.status === ItemStatus.Done && !checksOnly;
   return (
     <div className="steps-section">
       <h3>{t("stepsHeading")}</h3>
@@ -51,8 +53,8 @@ function StepsSection({ item }: { item: BoardItemDto }) {
         <span className="steps-who">{whoLine(item)}</span>
         <span className="steps-count">{progressText(item, t)}</span>
       </div>
-      <StepBar steps={item.steps} variant="drawer" finished={finished} type={looks.type(item.type)} />
-      <StepRows steps={item.steps} finished={finished} t={t} notes={false} label={t("stepsHeading")} />
+      <StepBar steps={steps} variant="drawer" finished={finished} type={looks.type(item.type)} />
+      {!checksOnly && <StepRows steps={steps} finished={finished} t={t} notes={false} label={t("stepsHeading")} />}
       <CardChecks item={item} />
       <ReopenedLine item={item} />
     </div>

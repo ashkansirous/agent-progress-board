@@ -132,7 +132,7 @@ function StepRow({ step, path, level, isNext, open, clock, notes, t, onToggle }:
       </button>
       {open && (
         <div className="step-box">
-          {step.note && <span>{step.note}</span>}
+          {step.note ? <span>{step.note}</span> : state === StepState.Blocked && <span className="step-no-reason">{t("stepNoReason")}</span>}
           {isSafeHttpUrl(step.link ?? undefined) && (
             <a className="step-link" href={step.link ?? undefined} target="_blank" rel="noreferrer noopener">
               {t("stepLinkLabel")}

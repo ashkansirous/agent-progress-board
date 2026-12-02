@@ -8,6 +8,7 @@ import {
   MAX_STEP_NOTE,
   MAX_STEPS,
   normalizeSteps,
+  ownerBlockedSince,
   parseStoredSteps,
   replaceChildren,
   stepProgress,
@@ -15,7 +16,7 @@ import {
   type WorkingRow,
 } from "../src/domain/steps";
 import { isExpired } from "../src/domain/stale";
-import { type Step, type StepInput, StepState } from "../src/domain/stepTypes";
+import { type Step, type StepInput, StepState, TimeSource, WaitsOn } from "../src/domain/stepTypes";
 import { DomainError } from "../src/domain/upsert";
 import { storedStep } from "./stepFixtures";
 
@@ -142,6 +143,7 @@ describe("step text lengths are checked on the trimmed text", () => {
   });
 });
 
+const T0 = "2026-11-18T12:30:00.000Z";
 const T1 = "2026-11-18T13:00:00.000Z";
 const T2 = "2026-11-18T13:20:00.000Z";
 const T3 = "2026-11-18T13:40:00.000Z";
@@ -278,8 +280,47 @@ describe("the step tree (Slice 39)", () => {
     expect(parseStoredSteps(old)).toEqual([storedStep("A", StepState.Done), storedStep("B", StepState.Active, { note: "now" })]);
     const tree = normalizeSteps(book, { now: T1 })!;
     expect(parseStoredSteps(JSON.stringify(tree))).toEqual(tree);
-    expect(parseStoredSteps(JSON.stringify([{ label: "A", state: "bogus" }]))).toBeNull();
+    expect(parseStoredSteps(JSON.stringify([{ label: "A" }]))).toBeNull();
     expect(parseStoredSteps("[]")).toBeNull();
+  });
+
+  it("reads a stored step with an unknown state or waits_on as its default, and keeps the list (Slice 59 item 7)", () => {
+    const raw = JSON.stringify([{ label: "A", state: "bogus" }, { label: "B", state: "blocked", note: "x", waits_on: "nobody" }]);
+    const read = parseStoredSteps(raw)!;
+    expect(read.map((step) => [step.label, step.state, step.waits_on])).toEqual([["A", StepState.Pending, null], ["B", StepState.Blocked, "work"]]);
+  });
+
+  it("shows progress for a slice with open checks and no steps, and none with neither (Slice 59 item 2)", () => {
+    expect(stepProgress(null, ItemStatus.InProgress, 0)).toBeNull();
+    expect(stepProgress([], ItemStatus.InProgress, 2)).toMatchObject({ done: 0, total: 2, percent: 0, open_checks: 2, running: 0 });
+    expect(stepProgress(null, ItemStatus.Done, 1)).toMatchObject({ done: 0, total: 1, percent: 0, open_checks: 1 });
+  });
+
+  it("stamps a step when it enters blocked, so ownerBlockedSince is the block time (Slice 59 item 1)", () => {
+    const before = normalizeSteps([{ id: "s", label: "S", state: StepState.Active }], { now: T1 })!;
+    const after = normalizeSteps([{ id: "s", label: "S", state: StepState.Blocked, note: "needs you", waits_on: WaitsOn.Owner }], { previous: before, now: T2 })!;
+    expect(after[0]!.started_at).toBe(T1);
+    expect(after[0]!.blocked_at).toBe(T2);
+    expect(ownerBlockedSince(after)).toBe(T2);
+    const again = normalizeSteps([{ id: "s", label: "S", state: StepState.Blocked, note: "needs you", waits_on: WaitsOn.Owner }], { previous: after, now: T3 })!;
+    expect([again[0]!.started_at, again[0]!.blocked_at]).toEqual([T1, T2]);
+    const back = normalizeSteps([{ id: "s", label: "S", state: StepState.Active }], { previous: again, now: T3 })!;
+    expect([back[0]!.started_at, back[0]!.blocked_at]).toEqual([T1, undefined]);
+  });
+
+  it("keeps an observed start and stamps blocked_at from the clock when the report echoes started_at (pr-243-high 2, 3)", () => {
+    const observed = normalizeSteps([{ id: "s", label: "S", state: StepState.Active, started_at: T0, started_source: TimeSource.Observed }], { now: T1 })!;
+    const echoed = normalizeSteps([{ id: "s", label: "S", state: StepState.Blocked, note: "needs you", waits_on: WaitsOn.Owner, started_at: T0 }], { previous: observed, now: T2 })!;
+    expect([echoed[0]!.started_at, echoed[0]!.started_source, echoed[0]!.blocked_at]).toEqual([T0, TimeSource.Observed, T2]);
+    expect(ownerBlockedSince(echoed)).toBe(T2);
+    const stored = parseStoredSteps(JSON.stringify(echoed))!;
+    expect(stored[0]!.blocked_at).toBe(T2);
+  });
+
+  it("reads a step stored blocked before blocked_at existed by its started_at", () => {
+    const old = parseStoredSteps(JSON.stringify([{ id: "s", label: "S", state: "blocked", note: "x", waits_on: "owner", started_at: T1 }]))!;
+    expect(old[0]!.blocked_at).toBeUndefined();
+    expect(ownerBlockedSince(old)).toBe(T1);
   });
 
   it("does not read a stored list far over the write limit, so a legacy row cannot make every board read build it (Slice 47 2b)", () => {

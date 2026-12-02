@@ -43,15 +43,15 @@ export function ownerStepFallback(item: BoardItemDto): string | null {
 }
 
 /** What a card blocked on the owner asks: each blocked step's label and its note, one line; null when none is. */
-function ownerBlockedText(item: BoardItemDto): string | null {
+function ownerBlockedText(item: BoardItemDto, t: Translate): string | null {
   if (!item.blocked_on_owner) return null;
-  const lines = ownerBlockedSteps(item.steps).map((step) => (step.note ? `${step.label}: ${step.note}` : step.label));
+  const lines = ownerBlockedSteps(item.steps).map((step) => `${step.label}: ${step.note || t("stepNoReason")}`);
   return lines.length > 0 ? lines.join(" · ") : null;
 }
 
 /** What a card asks: its own question, else a step blocked on the owner, else (an owner step, or a card with a why) its title; null when it asks nothing. The one reading for the card and its drawer heading. */
-export function cardQuestion(item: BoardItemDto): string | null {
-  return item.needs_you ?? ownerBlockedText(item) ?? ownerStepFallback(item);
+export function cardQuestion(item: BoardItemDto, t: Translate): string | null {
+  return item.needs_you ?? ownerBlockedText(item, t) ?? ownerStepFallback(item);
 }
 
 /** The steps under an owner step's title (the doc sync's `details_md`, Slice 44), or null when it has none or is not an owner step. */

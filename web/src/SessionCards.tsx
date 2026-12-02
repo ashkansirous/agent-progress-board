@@ -79,7 +79,7 @@ export function QuestionCard({ item, onOpen }: CardProps) {
   const session = sessionLabel(item, t);
   const asked = t("askedBy", { session });
   // An owner step's own text is its title, with or without a why (the drawer heading reads it the same way).
-  const question = cardQuestion(item);
+  const question = cardQuestion(item, t);
   const work = item.title !== question ? item.title : null;
   const why = item.why && item.why !== question ? item.why : null;
   const steps = ownerStepDetails(item);

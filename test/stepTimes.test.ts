@@ -107,8 +107,8 @@ describe("which step time wins (Slice 51 F)", () => {
 describe("blocked steps (Slice 51 A)", () => {
   const blocked = (extra: Partial<StepInput> = {}): StepInput => ({ id: "b", label: "B", state: StepState.Blocked, note: "waits on slice 52", ...extra });
 
-  it("needs a note saying what it waits on, defaults to other work and keeps a safe link", () => {
-    expect(() => normalizeSteps([blocked({ note: null })], { now: T3 })).toThrow(/must say what it waits on/);
+  it("stores no note when none is sent, defaults to other work and keeps a safe link", () => {
+    expect(only(normalizeSteps([blocked({ note: null })], { now: T3 })).note).toBeNull();
     const built = only(normalizeSteps([blocked({ link: "https://example.com/pr/1" })], { now: T3 }));
     expect([built.state, built.waits_on, built.link, built.started_source]).toEqual([StepState.Blocked, WaitsOn.Work, "https://example.com/pr/1", TimeSource.Stamped]);
     const dropped = only(normalizeSteps([blocked({ link: "javascript:alert(1)", waits_on: "nobody" as WaitsOn })], { now: T3 }));

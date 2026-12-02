@@ -1,6 +1,6 @@
 ### Slice 68 — Consumption page: what each thread used, by range
 
-*In progress (wave 2026-12-02), draft PR.*
+*Built 2026-12-02 (wave 2026-12-02, PR #242, not merged); not yet checked on the live board.*
 
 **Migrations:** none.
 
@@ -15,13 +15,24 @@ request for the Consumption page"). First of Slices 68 to 72; answers to the ope
 `src/domain/usage.ts` (`BucketUnit`, `bucketsBetween`: a 6-hour unit), `src/application/consumption.ts`,
 `src/api/router.ts` (`GET /api/consumption` behind the Access check), `src/api/consumptionDto.ts`, `src/config.ts`
 (`readSeries`, palette keys), `config/board.example.json`, `test/threads.test.ts`, `test/consumption.test.ts`,
-`e2e/consumption.spec.ts`, `e2e/consumptionFixture.ts`, `web/src/App.tsx` (render the new route).
+`e2e/consumption.spec.ts`, `e2e/consumptionFixture.ts`, `web/src/App.tsx` (render the new route),
+`src/application/usage.ts` (exports only, so the page prices with the Usage page's own fit; widened by the coordinator),
+`e2e/board.spec.ts` (the tab order line; widened by the coordinator).
 
 **Secret order (coordinator, wave 2026-12-02):** the merge reaches the Worker only through the night's batched release, so
 the live `BOARD_CONFIG` must work with both the old and the new code. Before writing the secret, the builder confirms from
 `src/config.ts` that the deployed code ignores palette keys it does not know and that the new code tolerates the old
 secret (a missing new key must not break config parsing for the rest of the page); if either is not so, make the new
 keys optional at read and write that here. The secret is written from the secrets store only after both hold.
+
+**Secret outcome (builder, 2026-12-02): not written.** Check 1 fails: the deployed `readPalettes` (`isPalette` in
+`src/config.ts`) accepts only keys in its own `PALETTE_KEYS`, so a secret holding `otherC`, `goodBg`, `goodBd`, `findBg`,
+`findBd` or `findFg` makes the old Worker log and drop the whole `palettes` block (every colour the secret sets) until the
+release deploys. Check 2 holds: the new code lays the defaults (`config/board.example.json`) under the secret key by key
+and `threadSeries` fills the line colours missing from an old three-colour `usage.series`, both tested in
+`test/consumption.test.ts`. So the secret needs no write for the page to work; if the owner wants the new colours in the
+secret, write it only after the release that carries this slice has deployed, then read the palette back from
+`/api/consumption`.
 
 ## Why
 
@@ -95,4 +106,38 @@ Artboards (docs/design/): `Consumption.dc.html` (light, this week), `Consumption
 - E2E: tab order Board, Active work, Consumption, Usage on every page; the table and chart match the fixture.
 - After deploy: `/api/consumption?range=window` on the live board lists the owner's real threads by name.
 
+## Follow-ups
+
+- Chats are one thread per environment, not per session: `SessionWindow` has no key. Per session (Decision 5) needs a `key`
+  on `SessionWindow` in `src/application/ports.ts` and `SESSION_WINDOWS` / `sessionWindowsFrom` in
+  `src/infrastructure/d1Repository.ts`.
+- The "session label the client sent" name source (Decision 2) does not exist yet: a thread is named by its card title, else
+  its key.
+- The live `BOARD_CONFIG` write waits for the release that carries this slice (the *Secret outcome* above, check 1).
+- From the check pass (`reviews/pr-242-check.md`, all five sent here: check passes converge after the second pass and none is a crash, data-loss, security, privacy or loading finding):
+  - Check #1: "`endLabelsOf` checks each label against earlier ones in placement order, not height order" (`web/src/ConsumptionChart.tsx:136`); fix: sort by y, place each at max(own y, previous + gap), clamp to the plot bottom.
+  - Check #2: "Tooltip hit rectangles are centred on each point" (`web/src/ConsumptionChart.tsx:207`); the first and last hang half a bucket outside the plot; fix: clamp x and width to the plot edges.
+  - Check #3: "On the phone `tickText` keeps only the weekday for the six-hour range" (`web/src/ConsumptionChart.tsx:62`); fix: keep the hour for `SixHours` on phone.
+  - Check #4: "A chat's spans match on `environmentIdentity(w.environment)`" (`src/application/consumption.ts:96`) while the placed key comes from `environmentKey(..., base)`; an unlabelled chat can put all its points in the last bucket; fix: build spans through the same key function, with a test.
+  - Check #5: "`compareRank` puts any thread with an unknown value above every fully known one" (`src/domain/threads.ts:107`); confirm against the spec or rank by known sum and mark unknown buckets.
+
+#### From review
+
+*Review files read: `reviews/pr-242-high.md` 6/6, `reviews/pr-242-medium.md` 7/7, `reviews/pr-242-check.md` 5/5.*
+
+- High pass (`reviews/pr-242-high.md`): applied #2, #3, #4, #5.
+- Skipped #1 (`reviews/pr-242-high.md`): "the header shows the new range with the old range's data for one render" - coordinator's triage: one render of the old data while the new range loads; no wrong value is kept or sent.
+- Skipped #6 (`reviews/pr-242-high.md`): "the only rectangle is full plot width centred on the left edge" - coordinator's triage: the hover area with a single bucket is cosmetic and still opens the tooltip (the same class came back as check #2, now in Follow-ups).
+- Medium pass (`reviews/pr-242-medium.md`): applied #1, #2, #3, #5, #6, #7.
+- Skipped #4 (`reviews/pr-242-medium.md`): "End labels pushed down by END_LABEL_GAP with no lower bound." - end-label placement near the axis is cosmetic; no value is wrong.
+- Check pass (`reviews/pr-242-check.md`): #1 to #5 not fixed here; each is listed under Follow-ups.
+
 ## Not yet verified
+
+- [chrome] The Consumption page on the live board after the batched release: tab order, the three ranges, both measures, the tooltip, and `/api/consumption?range=window` listing the real threads by name.
+- [session] After the batch release deploys, write the new palette keys into the live `BOARD_CONFIG` secret (not written: the deployed code drops the whole `palettes` block on unknown keys), then read the palette back from `/api/consumption`.
+- [chrome] Chat placement per session (a chat is one thread per environment today; see Follow-ups).
+
+#### For CLAUDE.md
+
+- A thread is only `threadOf` in `src/domain/threads.ts` and threads rank only by `compareRank` there; the page never re-ranks (Slice 68: docs/plan/slices/68-consumption-by-thread.md).

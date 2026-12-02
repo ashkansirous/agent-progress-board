@@ -109,6 +109,13 @@ export const PALETTE_KEYS = [
   "probBg",
   "probBd",
   "probFg",
+  // The Consumption page (Slice 68): the "Everything else" line, and the green and teal result and finding cards.
+  "otherC",
+  "goodBg",
+  "goodBd",
+  "findBg",
+  "findBd",
+  "findFg",
 ] as const;
 
 export type Palette = Record<(typeof PALETTE_KEYS)[number], string>;
@@ -260,7 +267,17 @@ export const DEFAULT_SERIES: SeriesColor[] = [
   { light: "#2a78d6", dark: "#3987e5" },
   { light: "#eb6834", dark: "#d95926" },
   { light: "#1baf7a", dark: "#199e70" },
+  { light: "#eda100", dark: "#c98500" },
+  { light: "#e87ba4", dark: "#d55181" },
 ];
+
+/**
+ * The colours of the Consumption page's five lines: the configured series, with any place an older config lacks
+ * filled from the defaults (Slice 68), so a secret written before the canvas grew to five colours never repeats one.
+ */
+export function threadSeries(series: SeriesColor[]): SeriesColor[] {
+  return [...series, ...DEFAULT_SERIES.slice(series.length)];
+}
 
 /**
  * Parses BOARD_CONFIG where it is used (list_open). Never throws: a bad value is logged and the

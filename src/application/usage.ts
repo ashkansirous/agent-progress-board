@@ -199,7 +199,7 @@ function parseOffset(raw: string | null): number {
   return minutes;
 }
 
-interface CapState {
+export interface CapState {
   readings: CapReading[];
   evaluation: CapEvaluation;
   plan: string | null;
@@ -270,19 +270,19 @@ function lastWindowDeltas(cap: CapState, history: UsageDelta[], now: Date): Usag
 }
 
 /** The history the fit reads: as far back as the cap readings are, and never later than the range. */
-function historyStart(from: string, now: Date, config: UsageConfig): string {
+export function historyStart(from: string, now: Date, config: UsageConfig): string {
   const earliest = daysBefore(now, Math.max(MIN_READING_DAYS, config.keepDays));
   return from < earliest ? from : earliest;
 }
 
-async function loadCap(repo: UsageRepository, query: UsageQuery, config: UsageConfig, now: Date): Promise<CapState> {
+export async function loadCap(repo: UsageRepository, query: UsageQuery, config: UsageConfig, now: Date): Promise<CapState> {
   const readings = await repo.capReadingsFrom(daysBefore(now, Math.max(MIN_READING_DAYS, config.keepDays)));
   const evaluation = evaluateAll(readings, config.lowMarkPercent);
   return { readings, evaluation, plan: query.plan ?? newestPlan(evaluation.verdicts) };
 }
 
 /** `window` starts where the plan's current weekly window starts; with no weekly reading, 7 days back. */
-function rangeStart(range: UsageRange, now: Date, cap: CapState): string {
+export function rangeStart(range: UsageRange, now: Date, cap: CapState): string {
   if (range === UsageRange.Window) {
     const windows = cap.evaluation.windows.filter((w) => w.plan === cap.plan && w.windowKind === WEEKLY_WINDOW);
     const current = windows[windows.length - 1];
@@ -301,7 +301,7 @@ export function clampedStart(from: string, now: Date): string {
 }
 
 /** Deltas of the range, only those that fall in the chosen plan's time (no readings: every plan). */
-function rangeDeltas(history: UsageDelta[], cap: CapState, from: string, to: string): UsageDelta[] {
+export function rangeDeltas(history: UsageDelta[], cap: CapState, from: string, to: string): UsageDelta[] {
   return history.filter(({ sample }) => {
     if (sample.recordAt < from || sample.recordAt > to) return false;
     return cap.plan === null || planAt(cap.readings, sample.recordAt) === cap.plan;
@@ -437,7 +437,7 @@ function capLine(cap: CapState, kind: string, from: string): CapLineDto {
 }
 
 /** The fit of the chosen plan, or none while it has too few stretches; the count is kept either way. */
-interface Costing {
+export interface Costing {
   fit: CapCostFit | null;
   /** The shared cap's fit is ready (Slice 67): own-cap model fits may exist while it is not. */
   sharedReady: boolean;
@@ -455,7 +455,7 @@ interface Costing {
  * environment sends no token numbers (a chat, Claude Design), is put against that environment.
  * An environment that does report tokens is fitted like any other and has no window here.
  */
-function placeChatGrowth(costing: Costing, history: UsageDelta[], order: SeriesName[], sessionWindows: SessionWindow[], rangeFrom: string): Costing {
+export function placeChatGrowth(costing: Costing, history: UsageDelta[], order: SeriesName[], sessionWindows: SessionWindow[], rangeFrom: string): Costing {
   if (costing.fit === null || !costing.sharedReady) return costing;
   const reporting = new Set([
     ...history.map(({ sample }) => environmentIdentity(environmentKey(sample.environment, costing.base))),
@@ -473,7 +473,7 @@ function windowsInFilter(windows: SessionWindow[], environment: string | null): 
   return windows.filter((w) => environmentIdentity(w.environment) === wanted);
 }
 
-function fitFor(cap: CapState, history: UsageDelta[], config: UsageConfig, base: string | null): Costing {
+export function fitFor(cap: CapState, history: UsageDelta[], config: UsageConfig, base: string | null): Costing {
   const plan = cap.plan;
   // Slice 67: the fit starts at `fitFrom` (older rows stay stored), and a model with a cap of its own is fitted on that window.
   const start = fromFitStart(cap.evaluation.windows, history, config.capCost.fitFrom);
@@ -498,7 +498,7 @@ function withOwnCaps(fit: CapCostFit | null, config: CapCostConfig, base: string
 }
 
 /** Points of the cap per key; null while the estimate is not ready. */
-function costsBy(deltas: UsageDelta[], costing: Costing, keyOf: (delta: UsageDelta) => string | null): Map<string, number | null> | null {
+export function costsBy(deltas: UsageDelta[], costing: Costing, keyOf: (delta: UsageDelta) => string | null): Map<string, number | null> | null {
   return costing.fit && costing.sharedReady ? costByKey(deltas, costing.fit, costing.base, keyOf) : null;
 }
 

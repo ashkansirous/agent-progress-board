@@ -68,6 +68,9 @@ half works. Cause not checked: likely the tool input is not found in the transcr
 `readTail` 128 KB) or the permission notification carries no tool data. Fix to plan: find where the tool name and
 command come from for a permission prompt, and test it with a recorded real Notification payload. The idle-prompt
 halves of the check were not seen.
+*Live check 2026-12-02: unreachable.* The run was non-interactive (auto mode), so no idle or permission prompt
+fired. Slice 64 (merged 2026-12-02, PR #251) is the fix for the permission half, but the installed plugin `e382fe9`
+predates it; rerun in an interactive session once the plugin carries Slice 64.
 
 ## From review
 

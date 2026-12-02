@@ -151,6 +151,18 @@ Source: [note](../notes/2026-11-22-timeline-spike.md), *Changes Slices 53 to 57 
 - Skipped #4 (`reviews/pr-207-check-3-medium.md`): "Comments and schema text say a cost needs an explicit `id`" - the code resolves ids from the label; wording only; follow-up.
 - Skipped #5 (`reviews/pr-207-check-3-medium.md`): "`cost` is z.unknown with no size bound" - request size is bounded and no stored text grows; follow-up.
 
+#### Follow-ups
+
+1. **A real slice build shows no cost line (live check 2026-12-02: failed).** The installed plugin `e382fe9` contains
+   this slice, and on a card the session's hooks are bound to, the cost works: in a live session (2026-12-02, own task
+   card) a mirrored task row got its cost (Decision 6 (a)), and a helper agent started after the card existed got its
+   cost on its `agent-<id>` row with observed times (183,341 tokens, `get_item`; Decision 6 (c)). But the wave-4 slice
+   cards (71, 65, 64) carry no agent rows and no costs at all, so the check fails as written. Also seen: two agents
+   started a second before the card's first report got rows with `stamped` times and no cost. Likely cause (not
+   proven, code not read): slice cards are reported by the wave runner, not by a session whose hooks bind to them
+   (Slice 41 `mayBindCard`), and an agent started before the bind has no observed start. To do: read how a wave
+   session's hooks bind to the slice card it reports, and rerun on the next real slice build.
+
 #### For CLAUDE.md (lifted 2026-11-25)
 
 - Step cost rows are measured facts, one writer per row (`writer`, `seq`), shown only through a step's `cost_ref`; the rules are in `src/domain/stepRuns.ts` and `costRefOfStep` in `src/domain/steps.ts`; never add a second shown rule (Slice 54: docs/plan/slices/54-step-cost.md).

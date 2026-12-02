@@ -113,6 +113,11 @@ decision, 2026-11-17). If the CLI cannot be pointed at a temp folder, the instal
    *Live check 2026-11-26: failed again.* `installed_plugins.json` still shows `d654e9b` (installed and last updated
    2026-11-18T03:29Z), while `plugin/` on `main` moved on to `8e7c155` (2026-11-26T02:26Z, Slice 57). The Worker
    release of the same night deployed (02:39Z), so the board side is live and only the client is behind.
+   *Live check 2026-12-02: unreachable.* The client did move: `installed_plugins.json` shows `e382fe9` (PR #241, the
+   night's first docs index), last updated 2026-12-02T03:55:45Z. Nothing on this machine says whether auto-update or
+   a scripted `claude plugin update` (for example in the night driver) installed it, and the plugin merges after it
+   (Slices 59, 60, 64, 65, 70, merged 04:00Z to 07:58Z) had not arrived by 08:15Z. To settle: read which step
+   updates the plugin, and read the installed commit back after the next plugin merge with no session restart.
 
 #### For CLAUDE.md (lifted 2026-11-17)
 

@@ -42,10 +42,14 @@ function shownCostOf(step: Step): StepCost | null {
   return step.cost && isShownCost(step.cost) ? step.cost : null;
 }
 
-/** A step's compaction count, one source for every breach: an active step with a running cost on a live card uses it, else the shown cost row, else the hook's count. */
+/**
+ * A step's compaction count, one source for every breach: the shown cost row's, else the hook's count; an active step with a running cost
+ * on a live card takes the larger of that and the running cost's (a count only grows, as `keptCompactions` rules).
+ */
 function compactionsOf(step: Step, live: boolean): number {
-  if (step.state === StepState.Active && live && step.running_cost) return step.running_cost.compactions;
-  return shownCostOf(step)?.compactions ?? step.compactions ?? 0;
+  const recorded = shownCostOf(step)?.compactions ?? step.compactions ?? 0;
+  if (step.state === StepState.Active && live && step.running_cost) return Math.max(recorded, step.running_cost.compactions);
+  return recorded;
 }
 
 /** A step's time breach: it has a minutes budget and ran longer than it (`used` is rounded up to whole minutes); a finished step keeps it. */

@@ -70,6 +70,24 @@ describe("a running step's breach (Slice 62)", () => {
     expect(breachOf({ ...hooked, compactions: 0 }, BUDGETS, NOW)).toMatchObject({ kind: "time", compacted: false });
   });
 
+  it("takes the larger of the running cost's and the hook's count (running 0, hook 3 is compacted); a non-live card ignores the running cost", () => {
+    const slow = { ...running({ total_tokens: 5, peak_context: 10, compactions: 0 }), started_at: "2026-12-02T10:00:00.000Z", compactions: 3 };
+    expect(breachOf(slow, BUDGETS, NOW)).toMatchObject({ kind: "time", compacted: true });
+    const runningOnly = { ...running({ total_tokens: 5, peak_context: 10, compactions: 2 }), started_at: "2026-12-02T10:00:00.000Z", compactions: 0 };
+    expect(breachOf(runningOnly, BUDGETS, NOW)).toMatchObject({ kind: "time", compacted: true });
+    // a non-live card's active step has no breach at all, so its running cost is never read
+    expect(breachOf(runningOnly, BUDGETS, NOW, false)).toBeNull();
+  });
+
+  it("applies the same count to a context or tokens breach when the two counts differ", () => {
+    const hookHigh = { ...running({ total_tokens: 5, peak_context: 160_000, compactions: 0 }), compactions: 3 };
+    expect(breachOf(hookHigh, BUDGETS, NOW)).toMatchObject({ kind: "context", compacted: true });
+    const runningHigh = { ...running({ total_tokens: 5000, peak_context: 10, compactions: 2 }), compactions: 0 };
+    expect(breachOf(runningHigh, BUDGETS, NOW)).toMatchObject({ kind: "tokens", compacted: true });
+    const tokensHookHigh = { ...running({ total_tokens: 5000, peak_context: 10, compactions: 1 }), compactions: 4 };
+    expect(breachOf(tokensHookHigh, BUDGETS, NOW)).toMatchObject({ kind: "tokens", compacted: true });
+  });
+
   it("ignores a running cost once the step is done (the finished run owns the cost)", () => {
     const done = { ...running({ total_tokens: 5, peak_context: 160_000, compactions: 0 }), state: StepState.Done };
     expect(breachOf(done, BUDGETS, NOW)).toBeNull();

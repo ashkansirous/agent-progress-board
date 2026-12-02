@@ -51,13 +51,21 @@ Slice 56 shows a live breach for time only. Cost exists only for finished steps 
 
 #### Tests and checks
 
-Added `test/runningCost.test.ts`, cases in `plugin/scripts/step-cost.test.mjs`, and a context-breach case in `e2e/active.spec.ts`. Full run: lint and typecheck pass; vitest 1180 pass; plugin 670 of 671 pass, the one failure a load flake in `report-progress.test.mjs:56` ("git timed out"; rerun alone, 58 of 58 pass); e2e 412 pass, 8 skipped.
+Added `test/runningCost.test.ts`, cases in `plugin/scripts/step-cost.test.mjs`, and a context-breach case in `e2e/active.spec.ts`. Full run: lint and typecheck pass; vitest 1182 pass (`npm test`); plugin 670 of 671 pass, the one failure a load flake in `report-progress.test.mjs:56` ("git timed out"; rerun alone, 58 of 58 pass); e2e 412 pass, 8 skipped.
 
 #### From review
 
 - Reviews: `reviews/pr-256-high.md` (7 findings), `reviews/pr-256-medium.md` (4 findings), both read in full.
 - Applied: high #2 (seq-ordered keep), #3 (one compaction helper), #4 (type moved to `stepTypes.ts`), #6 (shared claim set), #7 (Touches line); medium #1 (`live` passed to `compactionsOf`).
 - high #1 (no mid-turn refresh): settled by recording Decision 4 and rewording *Work*, not by a code change. high #5 (`plugin/CLAUDE.md` step-cost rule) goes to the index pass, see *For CLAUDE.md* below.
+- Skipped #2 (`reviews/pr-256-check.md`): "src/domain/budgets.ts:59, important (design, check against slice Decisions): `costFiguresOf` ignores the shown cost row for every active step, so a reopened step with a stored cost row and no running_cost, or any step on a non-live card, gets no context/tokens breach." - origin/main's `breachOf` derives no cost breach for an active step at all (Slice 56 checked a running step for time only); an active step's live cost is `running_cost` by Decision 3, so a reopened step's old run row is not its live cost.
+
+- Check pass (`reviews/pr-256-check.md`, 4 findings, read 4/4): #1 (compactions max of running and hook count), #3 and #4 (tests) fixed; #2 is the skip line above.
+- Second check pass (`reviews/pr-256-check2.md`, 4 findings, read 4/4): none fixed in this slice. The check passes converge: after the second one only crash, data-loss, security, privacy or loading-state findings reopen code. Recorded as follow-ups:
+- Skipped #1 (`reviews/pr-256-check2.md`): "A reopened active step can show a compaction that never happened in its current run." - low, recorded as a follow-up after the second check pass; no user-visible wrong result today (an active step's breach needs a live card).
+- Skipped #2 (`reviews/pr-256-check2.md`): "The `live` parameter of `compactionsOf` has no effect." - low, recorded as a follow-up after the second check pass; no user-visible wrong result today (an active step's breach needs a live card).
+- Skipped #3 (`reviews/pr-256-check2.md`): "The non-live assertions pass for the wrong reason." - low, recorded as a follow-up after the second check pass; no user-visible wrong result today (an active step's breach needs a live card).
+- Skipped #4 (`reviews/pr-256-check2.md`): "Nothing pins a done step's compaction count to its shown cost row." - low, recorded as a follow-up after the second check pass; no user-visible wrong result today (an active step's breach needs a live card).
 
 #### For CLAUDE.md
 

@@ -28,7 +28,7 @@ export interface ArchiveRepository {
    * leaves nothing half applied. An already archived row keeps its first time, so the 30 days never restart on a repeat.
    */
   applyBatch(writes: SyncWrite[], closes: SyncRow[], archive: ArchiveRequest, now: string): Promise<BatchApplied>;
-  /** Up to `limit` live top-level doc-sync rows of the project with a key after `afterKey`, by key, with their stored parts and checks. */
+  /** Up to `limit` top-level doc-sync rows (archived ones too, on purpose) of the project with a key after `afterKey`, by key, with their stored parts and checks. */
   syncedPage(project: string, afterKey: string | null, limit: number): Promise<SyncedPage>;
   /**
    * Removes up to `limit` items archived before `cutoff` with their events, in one batch; returns how many items went and

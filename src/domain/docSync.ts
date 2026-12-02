@@ -263,6 +263,8 @@ export function planItem(
   listsChecks = false,
   /** True for `upsert_item` and an `apply_batch` upsert: the caller names the item's content, so an archived key comes back even when nothing else changed. */
   explicit = false,
+  /** True when the row's parent is archived and stays so: an explicit upsert of the child then keeps it archived (the write takes the parent's time), so the plan matches storage. */
+  parentStaysArchived = false,
 ): SyncWrite | null {
   if (!stored) {
     const event = { at: now, status: snap.status, note: SYNC_ADDED_NOTE };
@@ -286,7 +288,7 @@ export function planItem(
     done_at: doneAt(status, stored, now),
     // Only an explicit upsert brings an archived key back (Slice 50); `archived_at` is not a document field, so a sync
     // of an unchanged item leaves it archived, and a sync write of a changed one clears it in storage with the subtree.
-    archived_at: explicit && stored.archived_at ? null : stored.archived_at,
+    archived_at: explicit && stored.archived_at && !parentStaysArchived ? null : stored.archived_at,
   };
   if (!docFieldsDiffer(stored, next)) return null;
   const statusChanged = status !== stored.status;
@@ -319,12 +321,14 @@ export function closeTargets(
   keepPartsOf: Set<string> = new Set(),
   /** Slices whose snapshot item sent no `checks`: their stored checks are left as they are (Slice 14). */
   keepChecksOf: Set<string> = new Set(),
+  /** Keys whose archived subtree is revived by this write: an archived child they hold that the documents dropped is closed with the revive. */
+  revivedParents: Set<string> = new Set(),
 ): SyncRow[] {
   return stored.filter(
     (item) =>
       item.project === project &&
       item.in_doc_sync &&
-      !item.archived_at &&
+      (!item.archived_at || revivedParents.has(item.parent_key ?? "")) &&
       !listed.has(item.key) &&
       !isKeptChild(item, keepPartsOf, keepChecksOf),
   );

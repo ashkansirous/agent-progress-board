@@ -58,7 +58,7 @@ describe("archive_item", () => {
     expect(board.map((row) => row.key)).toEqual(["demo-app/slice-2"]);
     const after = await env.DB.prepare("SELECT * FROM items WHERE key = 'demo-app/slice-1'").first<Record<string, unknown>>();
     expect(after).toEqual({ ...before, archived_at: NOW.toISOString() });
-    expect(await countRows("events")).toBe(eventsBefore + 1);
+    expect(await countRows("events")).toBe(eventsBefore + 3);
     const events = (await callTool("get_item", { key: "demo-app/slice-1", include_archived: true })).data as { events: { note: string | null; at: string }[] };
     expect(events.events[0]).toMatchObject({ note: "archived", at: NOW.toISOString() });
   });
@@ -164,12 +164,12 @@ describe("archive_item", () => {
     expect(await archivedAt("demo-app/slice-1")).toBeNull();
   });
 
-  it("writes one archived history row for each archived root, and none when the key was archived already", async () => {
+  it("writes one archived history row for each archived row, parts and checks too, and none when the key was archived already", async () => {
     await upsert(slice(1, { checks: [{ key: "demo-app/slice-1/check-1", title: "One" }] }));
     await archive("demo-app/slice-1");
     await archive("demo-app/slice-1");
     const rows = await env.DB.prepare("SELECT item_key FROM events WHERE note = 'archived'").all<{ item_key: string }>();
-    expect(rows.results.map((row) => row.item_key)).toEqual(["demo-app/slice-1"]);
+    expect(rows.results.map((row) => row.item_key)).toEqual(["demo-app/slice-1", "demo-app/slice-1/check-1"]);
   });
 
   it("an upsert brings back the subtree with the same time, and a row archived on its own earlier stays archived", async () => {
@@ -273,6 +273,68 @@ describe("archive_item", () => {
     const later = clockAt(new Date(NOW.getTime() + 3 * DAY_MS));
     const result = await markStaleItems(repo(), 120, later);
     expect(result).toEqual({ stale: 0, waitingClosed: 0 });
+  });
+});
+
+describe("archive follow-ups (Slice 58)", () => {
+  const eventsOf = async (note: string) =>
+    (await env.DB.prepare("SELECT item_key, status FROM events WHERE note = ?1 ORDER BY item_key").bind(note).all<{ item_key: string; status: string }>()).results;
+
+  it("a revive writes one restored event per revived row, the key with the status of its write", async () => {
+    await upsert(slice(1, { parts: [{ letter: "A", title: "Work", done: false }], checks: [{ key: "demo-app/slice-1/check-1", title: "One" }] }));
+    await archive("demo-app/slice-1");
+    await upsert(slice(1, { status: "in_progress" }));
+    expect(await eventsOf("restored")).toEqual([
+      { item_key: "demo-app/slice-1", status: "in_progress" },
+      { item_key: "demo-app/slice-1/check-1", status: "open" },
+      { item_key: "demo-app/slice-1/part-A", status: "open" },
+    ]);
+    await upsert(slice(1, { status: "in_progress", title: "Again" }));
+    expect(await eventsOf("restored")).toHaveLength(3);
+  });
+
+  it("walks the chain: a doc-synced grandchild under a closed part and slice refuses the archive for a caller without the sync scope", async () => {
+    await upsert(slice(1, { parts: [{ letter: "A", title: "Work", done: false }] }));
+    await addChild("demo-app/bug-1", "demo-app/slice-1/part-A");
+    await env.DB.prepare("UPDATE items SET in_doc_sync = 1 WHERE key = 'demo-app/bug-1'").run();
+    await env.DB.prepare("UPDATE items SET in_doc_sync = 0 WHERE key = 'demo-app/slice-1/part-A'").run();
+    await env.DB.prepare("UPDATE items SET in_doc_sync = 0 WHERE key = 'demo-app/slice-1'").run();
+    await expect(archiveItem(repo(), { key: "demo-app/slice-1" }, clockAt(NOW), false)).rejects.toThrow(/has items under it that come from the plan documents/);
+    expect(await archivedAt("demo-app/slice-1")).toBeNull();
+  });
+
+  it("an explicit upsert of an archived child under an archived parent changes nothing the second time", async () => {
+    await upsert(slice(1, { checks: [{ key: "demo-app/slice-1/check-1", title: "One" }] }));
+    await archive("demo-app/slice-1");
+    const check = { key: "demo-app/slice-1/check-1", project: PROJECT, type: "check", title: "One", status: "open", parent_key: "demo-app/slice-1" };
+    const run = () => applyBatch(repo(), { project: PROJECT, operations: [{ op: BatchOp.Upsert, item: check as never }] }, clockAt(NOW), true);
+    await run();
+    expect((await run()).results[0]?.outcome).toBe("unchanged");
+    expect(await archivedAt("demo-app/slice-1/check-1")).toBe(NOW.toISOString());
+  });
+
+  it("a revive closes an archived part the documents dropped", async () => {
+    await upsert(slice(1, { parts: [{ letter: "A", title: "Work", done: false }, { letter: "B", title: "More", done: false }] }));
+    await archive("demo-app/slice-1");
+    await applyBatch(repo(), { project: PROJECT, operations: [{ op: BatchOp.Upsert, item: slice(1, { parts: [{ letter: "A", title: "Work", done: false }] }) as never }] }, clockAt(NOW), true);
+    const row = await env.DB.prepare("SELECT status, in_doc_sync, archived_at FROM items WHERE key = 'demo-app/slice-1/part-B'").first<{ status: string; in_doc_sync: number; archived_at: string | null }>();
+    expect(row).toEqual({ status: "done", in_doc_sync: 0, archived_at: null });
+  });
+
+  it("a 200-item batch that revives synced rows stays well under the 1000 statements of one invocation", async () => {
+    const items = Array.from({ length: 200 }, (_, i) => slice(i + 1));
+    await applyBatch(repo(), { project: PROJECT, operations: items.map((item) => ({ op: BatchOp.Upsert, item: item as never })) }, clockAt(NOW), true);
+    await applyBatch(repo(), { project: PROJECT, operations: items.map((item) => ({ op: BatchOp.Archive, key: item.key })) }, clockAt(NOW), true);
+    const statements: number[] = [];
+    const db = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === "batch") return (list: unknown[]) => { statements.push(list.length); return target.batch(list as never); };
+        const value = Reflect.get(target, name) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await applyBatch(new D1ItemRepository(db as D1Database), { project: PROJECT, operations: items.map((item) => ({ op: BatchOp.Upsert, item: { ...item, title: "Back" } as never })) }, clockAt(NOW), true);
+    expect(statements).toEqual([600]); // revive, restored event and upsert per write; no status change, so no sync event
   });
 });
 

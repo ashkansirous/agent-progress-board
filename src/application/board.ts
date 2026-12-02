@@ -414,24 +414,33 @@ function planBatch(
   canSync: boolean,
 ): BatchPlan {
   const { items, skipped } = screenSnapshot(project, groups, byKey);
+  const upsertKeys = new Set(items.map((item) => item.key));
   const first = skipped[0];
   if (first) throw new DomainError("operations", `field operations: ${first.key} is refused: ${first.reason}`);
   const withChecks = slicesWithOpenChecks(groups.map((group) => group.item), new Set(items.map((item) => item.key)), byKey, now);
   const merges = items.map((snap) => ({
     key: snap.key,
     existed: byKey.has(snap.key),
-    write: planItem(byKey.get(snap.key), snap, project, now, withChecks.has(snap.key), true),
+    write: planItem(byKey.get(snap.key), snap, project, now, withChecks.has(snap.key), true, parentStaysArchived(snap, byKey, upsertKeys)),
   }));
   const listed = new Set(items.map((item) => item.key));
   const tops = groups.map((group) => group.item);
   const keepParts = new Set(tops.filter((i) => i.parts === undefined).map((i) => i.key));
   const keepChecks = new Set(tops.filter((i) => i.checks === undefined).map((i) => i.key));
-  const leftOut = closeTargets(childrenOf(tops, byKey), project, listed, keepParts, keepChecks);
+  const revived = new Set(items.filter((snap) => byKey.get(snap.key)?.archived_at).map((snap) => snap.key));
+  const leftOut = closeTargets(childrenOf(tops, byKey), project, listed, keepParts, keepChecks, revived);
   const writes = merges.flatMap((merge) => (merge.write ? [merge.write] : []));
   const closing = closeOperations(project, operations, byKey);
   const closes = [...new Map([...leftOut, ...closing.rows].map((row) => [row.key, row])).values()];
   const archives = archiveOperations(project, operations, byKey, canSync);
   return { operations, merges, writes, closes, closeKeys: closing.keys, ...archives };
+}
+
+/** An archived row whose parent is archived and not itself brought back by this batch stays archived under it. */
+function parentStaysArchived(snap: SnapshotItem, byKey: Map<string, SyncRow>, upserted: Set<string>): boolean {
+  const parentKey = snap.parent_key === undefined ? byKey.get(snap.key)?.parent_key : snap.parent_key;
+  const parent = parentKey ? byKey.get(parentKey) : undefined;
+  return Boolean(parent?.archived_at) && !upserted.has(parent?.key ?? "");
 }
 
 /** The stored doc-sync parts and checks of the slices an upsert names. */

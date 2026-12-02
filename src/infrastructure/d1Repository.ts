@@ -21,6 +21,12 @@ import {
 } from "../application/ports";
 import type { ArchiveRepository, ArchiveRequest, BatchApplied, PurgeCounts, SyncedPage } from "../application/archive";
 import { ARCHIVED_NOTE } from "../domain/archive";
+
+/** Levels below a named key that `loadForSync` loads (slice, part or check, and what hangs under them), archived and closed rows included. */
+const DESCENDANT_LEVELS = 4;
+
+/** The history note of a row an upsert brings back from the archive. */
+const RESTORED_NOTE = "restored";
 import { COUNTED_CHECK_STATUSES } from "../domain/checks";
 import type { CapReading } from "../domain/cap";
 import type { UsageSample } from "../domain/usage";
@@ -263,7 +269,7 @@ const SYNC_UPSERT = `INSERT INTO items (key, project, parent, type, priority, st
   updated_at = excluded.updated_at, done_at = excluded.done_at, in_doc_sync = excluded.in_doc_sync,
   doc_status = excluded.doc_status, doc_status_at = excluded.doc_status_at,
   details_md = excluded.details_md,
-  archived_at = excluded.archived_at
+  archived_at = CASE WHEN excluded.in_doc_sync = 1 THEN excluded.archived_at ELSE items.archived_at END
   WHERE items.updated_at IS ?20 AND items.live_status_at IS ?21`;
 
 /**
@@ -327,8 +333,22 @@ const SYNC_REVIVE = `UPDATE items SET archived_at = NULL WHERE key IN (
   SELECT key FROM sub)`;
 
 /**
- * ?1 project, ?2 the last key of the previous page (null for the first), ?3 limit: the live top-level doc-sync rows by
- * key. A part or check is read with its slice (`SYNCED_CHILDREN`), never listed alone.
+ * ?1 key, ?2 updated_at, ?3 live_status_at (the same guard as SYNC_REVIVE), ?4 now, ?5 the status the write gives the key:
+ * one `restored` history row for every row the revive right after it brings back, written before it while the rows are
+ * still archived. The named key shows the status of its write, a part or check its own.
+ */
+const RESTORE_EVENTS = `INSERT INTO events (item_key, at, status, source, note)
+  SELECT i.key, ?4, CASE WHEN i.key = ?1 THEN ?5 ELSE i.status END, i.source, '${RESTORED_NOTE}' FROM items i WHERE i.key IN (
+  WITH RECURSIVE sub(key, at) AS (
+    SELECT r.key, r.archived_at FROM items r
+      WHERE r.key = ?1 AND r.archived_at IS NOT NULL AND r.updated_at IS ?2 AND r.live_status_at IS ?3
+    UNION SELECT c.key, c.archived_at FROM items c JOIN sub ON c.parent_key = sub.key AND c.archived_at = sub.at)
+  SELECT key FROM sub)`;
+
+/**
+ * ?1 project, ?2 the last key of the previous page (null for the first), ?3 limit: the top-level doc-sync rows by key,
+ * archived ones too on purpose (the plugin leaves an archived item alone while its hash is unchanged). A part or check is
+ * read with its slice (`SYNCED_CHILDREN`), never listed alone.
  */
 const SYNCED_ROWS = `SELECT * FROM items WHERE project = ?1 AND in_doc_sync = 1
   AND type NOT IN ('${ItemType.Part}', '${ItemType.Check}') AND (?2 IS NULL OR key > ?2) ORDER BY key LIMIT ?3`;
@@ -353,13 +373,14 @@ const PURGE_EVENTS = `DELETE FROM events WHERE item_key IN (${PURGE_KEYS})`;
 const PURGE_ITEMS = `DELETE FROM items WHERE key IN (${PURGE_KEYS})`;
 
 /**
- * ?1 now, ?2 a JSON list of keys: one `archived` history row for each named key that the archive update right before it
- * archived (an already archived key kept its first time). Bound by `changes() > 0` like INSERT_EVENT and SYNC_EVENT, so
- * an update that archived nothing adds no row; keep the two statements adjacent.
+ * ?1 now: one `archived` history row for every row the archive update right before it archived, the named keys and the
+ * parts and checks taken with them (an already archived row kept its first time, so it is not `?1`). Bound by
+ * `changes() > 0` like INSERT_EVENT and SYNC_EVENT, so an update that archived nothing adds no row; keep the two
+ * statements adjacent.
  */
 const ARCHIVE_EVENTS = `INSERT INTO events (item_key, at, status, source, note)
   SELECT key, ?1, status, source, '${ARCHIVED_NOTE}' FROM items
-  WHERE archived_at = ?1 AND key IN (SELECT value FROM json_each(?2)) AND changes() > 0`;
+  WHERE archived_at = ?1 AND changes() > 0`;
 
 /**
  * ?1 now, ?2 note (the caller's, else Heartbeat when `changesNothing` found the request changed only the
@@ -638,8 +659,11 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
 
   async loadForSync(project: string, keys: string[]): Promise<SyncRow[]> {
     const { results } = await this.db
-      .prepare(`SELECT * FROM items
-         WHERE (project = ?1 AND in_doc_sync = 1) OR key IN (SELECT value FROM json_each(?2))`)
+      .prepare(`WITH RECURSIVE sub(key, depth) AS (
+           SELECT value, 0 FROM json_each(?2)
+           UNION SELECT c.key, sub.depth + 1 FROM items c JOIN sub ON c.parent_key = sub.key WHERE sub.depth < ${DESCENDANT_LEVELS})
+         SELECT * FROM items
+         WHERE (project = ?1 AND in_doc_sync = 1) OR key IN (SELECT key FROM sub)`)
       .bind(project, JSON.stringify(keys))
       .all<SyncItemRow>();
     return results.map(toSyncRow);
@@ -662,9 +686,13 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     const statements: D1PreparedStatement[] = [];
     const upsertAt = new Map<number, string>();
     const revive = this.db.prepare(SYNC_REVIVE);
+    const restored = this.db.prepare(RESTORE_EVENTS);
     for (const { item, event: change, read } of writes) {
       // The revive runs for every write of an existing key, so an archive that landed after the read is still undone with the write.
-      if (read) statements.push(revive.bind(item.key, read.updated_at, read.live_status_at));
+      if (read) {
+        statements.push(restored.bind(item.key, read.updated_at, read.live_status_at, now, item.status));
+        statements.push(revive.bind(item.key, read.updated_at, read.live_status_at));
+      }
       upsertAt.set(statements.length, item.key);
       statements.push(upsert.bind(...syncParams(item), read?.updated_at ?? null, read?.live_status_at ?? null, item.details_md));
       if (change) statements.push(event.bind(item.key, change.at, change.status, DOC_SYNC_SOURCE, change.note));
@@ -678,7 +706,7 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     const archiveAt = archiveKeys.length > 0 ? statements.length : -1;
     if (archiveKeys.length > 0) {
       const keys = JSON.stringify(archiveKeys);
-      statements.push(this.db.prepare(ARCHIVE_ROWS).bind(now, keys, archive.canSync ? 1 : 0), this.db.prepare(ARCHIVE_EVENTS).bind(now, keys));
+      statements.push(this.db.prepare(ARCHIVE_ROWS).bind(now, keys, archive.canSync ? 1 : 0), this.db.prepare(ARCHIVE_EVENTS).bind(now));
     }
     const results = statements.length > 0 ? await this.db.batch(statements) : [];
     const written = new Set<string>();

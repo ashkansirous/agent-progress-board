@@ -19,10 +19,9 @@ import { Buffer } from 'node:buffer';
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { STEP_LABEL_MAX, safeId, stateRoot } from './report-progress.mjs';
+import { safeId, stateRoot } from './report-progress.mjs';
 import { COST_LOCK_SUFFIX, COST_STATE_INFIX, COST_SUFFIX, readGoal, readStoppedAt, readTasks, writeJson } from './hooks/hook-input.mjs';
-import { sameLabel } from './hooks/task-steps.mjs';
-import { TASK_ID_PREFIX, agentRowId, taskRowId } from './hooks/background-agents.mjs';
+import { TASK_ID_PREFIX, agentRowId, matchTaskIndex, taskRowId } from './hooks/background-agents.mjs';
 
 export { COST_SUFFIX };
 const STATE_INFIX = COST_STATE_INFIX;
@@ -499,11 +498,15 @@ function agentRows(agents, id, root, now) {
 // transcript, with its observed start and stop). Never a row that is not done.
 export function withCosts(steps, id, root, now = Date.now()) {
   const { costs, agents } = readStored(id, root);
-  const tasks = readTasks(id, root).filter((task) => costs[task.taskId]);
+  const tasks = readTasks(id, root);
   const rows = agentRows(agents, id, root, now);
-  if ((tasks.length === 0 && Object.keys(rows).length === 0) || !Array.isArray(steps)) return steps;
-  const taskFor = (step, top) => tasks.find((task) => step.id === taskRowId(task.taskId)
-    || (top && !String(step.id || '').startsWith(TASK_ID_PREFIX) && sameLabel(String(task.subject).slice(0, STEP_LABEL_MAX), step.label)));
+  if ((!tasks.some((task) => costs[task.taskId]) && Object.keys(rows).length === 0) || !Array.isArray(steps)) return steps;
+  const taskFor = (step, top) => {
+    const own = tasks.find((task) => step.id === taskRowId(task.taskId));
+    if (own || !top || String(step.id || '').startsWith(TASK_ID_PREFIX)) return own && costs[own.taskId] ? own : undefined;
+    const at = matchTaskIndex(tasks, step.label); // the one matcher (Slice 60 Decision 5)
+    return at >= 0 && costs[tasks[at].taskId] ? tasks[at] : undefined;
+  };
   const costFor = (step, top) => {
     const row = rows[step.id];
     if (row && step.state === DONE) return { cost: agents[row.agentId], ...observedTimes(row.startedAt, row.doneAt) };

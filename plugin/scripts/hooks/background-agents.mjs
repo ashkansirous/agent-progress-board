@@ -312,12 +312,25 @@ function taskMatchesLabel(task, label) {
   return Boolean(task.process) && sameLabel(clip(`[${task.process}] ${task.subject}`, STEP_LABEL_MAX), label);
 }
 
+function holdsFormerSubject(task, label) {
+  return (task.formerSubjects || []).some((name) => sameLabel(clip(name, STEP_LABEL_MAX), label));
+}
+
+// Two steps (Slice 60 Decision 4): (a) a task whose current subject matches wins; (b) only when none does, a former subject
+// matches, and only when exactly one task holds it (two holders: no match). Returns the index in `tasks`, or -1.
+export function matchTaskIndex(tasks, label) {
+  const current = tasks.findIndex((task) => taskMatchesLabel(task, label));
+  if (current >= 0) return current;
+  const holders = tasks.filter((task) => holdsFormerSubject(task, label));
+  return holders.length === 1 ? tasks.indexOf(holders[0]) : -1;
+}
+
 // The sent steps with the compaction counts put on (every level), and the observed times of a task whose label equals a
 // top-level step's label put on that step (a task matches one step; the rest become steps of their own).
 function overlayRoot(sent, rootTasks, counts) {
   const open = [...rootTasks];
   const mark = (level, top) => level.map((step) => {
-    const at = top ? open.findIndex((task) => taskMatchesLabel(task, step.label)) : -1;
+    const at = top ? matchTaskIndex(open, step.label) : -1;
     const task = at >= 0 ? open.splice(at, 1)[0] : null;
     const count = (counts[stepKey(step)] || 0) + (task ? counts[taskCountKey(task.taskId)] || 0 : 0);
     const children = Array.isArray(step.children) ? mark(step.children, false) : null;

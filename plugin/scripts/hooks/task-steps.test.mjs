@@ -3,10 +3,10 @@
 // Run: node --test "plugin/**/*.test.mjs"
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { TASK_ID_PREFIX as P, mergeSteps, taskRowId } from './background-agents.mjs';
+import { TASK_ID_PREFIX as P, matchTaskIndex, mergeSteps, taskRowId } from './background-agents.mjs';
 import { handle as remind } from './goal-reminder.mjs';
-import { readCompactions, readGoal, readTasks, splitSubject, writeGoal } from './hook-input.mjs';
-import { afterBoardReport, handle, updateTarget } from './task-steps.mjs';
+import { readCompactions, readGoal, readTasks, splitSubject, writeGoal, writeTask } from './hook-input.mjs';
+import { afterBoardReport, handle, record, updateTarget } from './task-steps.mjs';
 import { cleanUpAfterTests, envFor, callsOf, replyOk, startFakeBoard, trackedTemp } from '../test-helpers.mjs';
 
 const NOW = Date.now(); // goal files are aged by the real clock, so the clock under test is the real one
@@ -313,5 +313,91 @@ describe('a [key] prefix in a task subject is the step process (Slice 55)', () =
     board.server.close();
     const tasks = readTasks('sess-1', root);
     assert.deepEqual(tasks.map((task) => [task.subject, task.process]).sort(), [['Build it', 'slice/implement'], ['Run all', 'tests/full']]);
+  });
+});
+
+describe('a TaskUpdate rename and a key-only change reach the card (Slice 60)', () => {
+  test('a changed subject of a known task renames the step', async () => {
+    const { board, root, env, input, created, started } = await setup();
+    await handle(created('t1', 'Old name'), env, T0 - MINUTE);
+    await handle(started('t1'), env, T0 - 2);
+    await handle(input('PostToolUse', { tool_name: 'TaskUpdate', tool_input: { taskId: 't1', status: 'in_progress', subject: 'New name' } }), env, T0);
+    board.server.close();
+    assert.deepEqual(readTasks('sess-1', root).map((task) => [task.subject, task.startedAt]), [['New name', T0 - 2]]);
+  });
+
+  test('a rename with no status renames too and a key change on a named task asks for a report', () => {
+    const root = trackedTemp('ts60-');
+    writeTask('s', { taskId: 't1', subject: 'One', process: '', agentId: '', cardKey: '', createdAt: T0, startedAt: 0, doneAt: 0 }, root);
+    const update = (tool_input) => ({ hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input });
+    assert.equal(record(update({ taskId: 't1', status: 'pending', subject: 'Two' }), 's', root, T0), true);
+    assert.equal(readTasks('s', root)[0].subject, 'Two');
+    assert.equal(record(update({ taskId: 't1', status: 'pending', subject: '[review/pass-2] Two' }), 's', root, T0), true);
+    assert.equal(readTasks('s', root)[0].process, 'review/pass-2');
+    assert.equal(record(update({ taskId: 't1', status: 'pending', subject: '[review/pass-2] Two' }), 's', root, T0), false);
+    assert.equal(record(update({ taskId: 'nope', status: 'pending', subject: '[review/pass-2] X' }), 's', root, T0), false);
+  });
+
+  test('a key-only subject never renames, and a case or space edit is no rename', () => {
+    const root = trackedTemp('ts60b-');
+    writeTask('s', { taskId: 't1', subject: 'Run all', process: '', agentId: '', cardKey: '', createdAt: T0, startedAt: 0, doneAt: 0 }, root);
+    const update = (tool_input) => ({ hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input });
+    assert.equal(record(update({ taskId: 't1', status: 'pending', subject: '[tests/full]' }), 's', root, T0), true); // the key changes
+    assert.deepEqual([readTasks('s', root)[0].subject, readTasks('s', root)[0].process], ['Run all', 'tests/full']);
+    assert.equal(record(update({ taskId: 't1', status: 'pending', subject: 'run  ALL' }), 's', root, T0), false);
+    assert.equal(readTasks('s', root)[0].subject, 'Run all');
+  });
+
+  test('a repeated TaskCreated with a key-only subject never overwrites the real name', () => {
+    const root = trackedTemp('ts60c-');
+    writeTask('s', { taskId: 't1', subject: 'Run all', process: '', agentId: '', cardKey: '', createdAt: T0, startedAt: 0, doneAt: 0 }, root);
+    record({ hook_event_name: 'TaskCreated', task_id: 't1', task_subject: '[tests/full]' }, 's', root, T0);
+    const task = readTasks('s', root)[0];
+    assert.deepEqual([task.subject, task.process, task.formerSubjects || []], ['Run all', 'tests/full', []]);
+  });
+
+  test('after a real rename a reported step with the old label is not a duplicate row', async () => {
+    const { board, env, input, created } = await setup({ steps: [{ id: 's1', label: 'Old name', state: 'active' }] });
+    await handle(created('t1', 'Old name'), env, T0 - MINUTE);
+    await handle(input('PostToolUse', { tool_name: 'TaskUpdate', tool_input: { taskId: 't1', status: 'pending', subject: 'New name' } }), env, T0);
+    const batched = { session_id: 'sess-1', hook_event_name: 'PostToolUse', tool_name: BOARD_TOOL, tool_input: { key: CARD, status: 'in_progress', steps: [{ id: 's1', label: 'Old name', state: 'active' }] } };
+    remind(batched, env, T0 + MINUTE);
+    await afterBoardReport(batched, env, T0 + MINUTE);
+    board.server.close();
+    const calls = callsOf(board).filter((call) => call.tool === 'report_progress');
+    assert.equal(calls[calls.length - 1].args.steps.length, 1);
+  });
+
+  test('a rename that also changes the key in one update on a started task sends once with both', () => {
+    const root = trackedTemp('ts60c-');
+    writeTask('s', { taskId: 't1', subject: 'One', process: 'a/b', agentId: '', cardKey: '', createdAt: T0, startedAt: T0, doneAt: 0 }, root);
+    const update = (tool_input) => ({ hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input });
+    assert.equal(record(update({ taskId: 't1', status: 'in_progress', subject: '[c/d] Two' }), 's', root, T0), true);
+    const task = readTasks('s', root)[0];
+    assert.deepEqual([task.subject, task.process, task.formerSubjects], ['Two', 'c/d', ['One']]);
+  });
+
+  test('a repeated TaskCreated with a new name renames, and only the last 5 former names are kept', () => {
+    const root = trackedTemp('ts60d-');
+    const created = (task_subject) => ({ hook_event_name: 'TaskCreated', task_id: 't1', task_subject });
+    for (const name of ['N0', 'N1', 'N2', 'N3', 'N4', 'N5', 'N6']) record(created(name), 's', root, T0);
+    const task = readTasks('s', root)[0];
+    assert.equal(task.subject, 'N6');
+    assert.deepEqual(task.formerSubjects, ['N1', 'N2', 'N3', 'N4', 'N5']);
+  });
+
+  test('a reported step takes the task whose current name matches before one that only used to', () => {
+    const task = (taskId, subject, formerSubjects = []) => ({ taskId, subject, formerSubjects, process: '' });
+    const renamed = task('a', 'Run unit tests', ['Run tests']);
+    const current = task('b', 'Run tests');
+    assert.equal(matchTaskIndex([renamed, current], 'Run tests'), 1);
+  });
+
+  test('a former name matches only when exactly one task holds it', () => {
+    const task = (taskId, subject, formerSubjects = []) => ({ taskId, subject, formerSubjects, process: '' });
+    const one = task('a', 'Run unit tests', ['Run tests']);
+    const two = task('b', 'Run all', ['Run tests']);
+    assert.equal(matchTaskIndex([one, task('c', 'Other')], 'run  tests'), 0);
+    assert.equal(matchTaskIndex([one, two], 'Run tests'), -1);
   });
 });

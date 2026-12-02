@@ -250,6 +250,18 @@ describe('the cost goes on the step', () => {
     board.server.close();
   });
 
+  test('a renamed task: a step still reported under the old name keeps its cost and times (Slice 60 Decision 5)', async () => {
+    const { board, root, env, transcript, input } = await session();
+    writeFileSync(transcript, MAIN);
+    refreshCosts(input(), env, NOW);
+    writeTask('sess-1', { ...TASKS[0], subject: 'Compose text', formerSubjects: ['Write text'] }, root);
+    const [marked] = withCosts([{ label: 'Write text', state: 'done' }], 'sess-1', root);
+    assert.equal(marked.cost.peak_context, 3002);
+    assert.equal(marked.started_at, new Date(TASKS[0].startedAt).toISOString());
+    assert.equal(marked.done_at, new Date(TASKS[0].doneAt).toISOString());
+    board.server.close();
+  });
+
   test('completing a step sends its cost with the step, on the TaskCompleted hook', async () => {
     const { board, env, transcript, input } = await session();
     writeFileSync(join(transcript, '..', 'main.jsonl'), MAIN);

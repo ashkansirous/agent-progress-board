@@ -93,9 +93,10 @@ function keptProcess(given: unknown, stored: string | undefined): string | null 
   return isProcessKey(text) ? text : null;
 }
 
-/** The counts after a report (Decision 6): left out or invalid keeps the stored ones; only null clears; stored entries that do not fit are left out. */
+/** The counts after a report (Decision 6, Slice 60): left out, invalid or an empty `{}` keeps the stored ones; only null clears; stored entries that do not fit are left out. */
 function keptCounts(given: unknown, stored: Record<string, number> | undefined): Record<string, number> | null {
-  const source = given === undefined || badCounts(given) ? stored : given;
+  const empty = typeof given === "object" && given !== null && Object.keys(given).length === 0;
+  const source = given === undefined || empty || badCounts(given) ? stored : given;
   if (!source || typeof source !== "object") return null;
   const valid = Object.entries(source).filter(([name, value]) => COUNT_NAME_PATTERN.test(name) && name.length <= MAX_COUNT_NAME && isCountValue(value));
   return valid.length > 0 ? Object.fromEntries(valid.slice(0, MAX_STEP_COUNTS)) : null;

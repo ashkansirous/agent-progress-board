@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { TASK_ID_PREFIX as P, mergeSteps, taskRowId } from './background-agents.mjs';
 import { handle as remind } from './goal-reminder.mjs';
-import { readCompactions, readGoal, readTasks, splitSubject, writeGoal } from './hook-input.mjs';
-import { afterBoardReport, handle, updateTarget } from './task-steps.mjs';
+import { readCompactions, readGoal, readTasks, splitSubject, writeGoal, writeTask } from './hook-input.mjs';
+import { afterBoardReport, handle, record, updateTarget } from './task-steps.mjs';
 import { cleanUpAfterTests, envFor, callsOf, replyOk, startFakeBoard, trackedTemp } from '../test-helpers.mjs';
 
 const NOW = Date.now(); // goal files are aged by the real clock, so the clock under test is the real one
@@ -314,4 +314,28 @@ describe('a [key] prefix in a task subject is the step process (Slice 55)', () =
     const tasks = readTasks('sess-1', root);
     assert.deepEqual(tasks.map((task) => [task.subject, task.process]).sort(), [['Build it', 'slice/implement'], ['Run all', 'tests/full']]);
   });
+});
+
+describe('a TaskUpdate rename and a key-only change reach the card (Slice 60)', () => {
+  test('a changed subject of a known task renames the step', async () => {
+    const { board, root, env, input, created, started } = await setup();
+    await handle(created('t1', 'Old name'), env, T0 - MINUTE);
+    await handle(started('t1'), env, T0 - 2);
+    await handle(input('PostToolUse', { tool_name: 'TaskUpdate', tool_input: { taskId: 't1', status: 'in_progress', subject: 'New name' } }), env, T0);
+    board.server.close();
+    assert.deepEqual(readTasks('sess-1', root).map((task) => [task.subject, task.startedAt]), [['New name', T0 - 2]]);
+  });
+
+  test('a rename with no status renames too and a key change on a named task asks for a report', () => {
+    const root = trackedTemp('ts60-');
+    writeTask('s', { taskId: 't1', subject: 'One', process: '', agentId: '', cardKey: '', createdAt: T0, startedAt: 0, doneAt: 0 }, root);
+    const update = (tool_input) => ({ hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input });
+    assert.equal(record(update({ taskId: 't1', status: 'pending', subject: 'Two' }), 's', root, T0), true);
+    assert.equal(readTasks('s', root)[0].subject, 'Two');
+    assert.equal(record(update({ taskId: 't1', status: 'pending', subject: '[review/pass-2] Two' }), 's', root, T0), true);
+    assert.equal(readTasks('s', root)[0].process, 'review/pass-2');
+    assert.equal(record(update({ taskId: 't1', status: 'pending', subject: '[review/pass-2] Two' }), 's', root, T0), false);
+    assert.equal(record(update({ taskId: 'nope', status: 'pending', subject: '[review/pass-2] X' }), 's', root, T0), false);
+  });
+
 });

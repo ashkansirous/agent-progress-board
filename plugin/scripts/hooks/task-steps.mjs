@@ -77,20 +77,31 @@ function recordCompleted(input, id, root, now) {
   return Boolean(known.subject); // a task with no name is no step, so nothing is sent until it has one
 }
 
-/** A TaskUpdate that is not a start: a valid [key] prefix still stores the key, whatever the status (Decision 6); nothing is sent. */
+/** A TaskUpdate that is not a start: a valid [key] prefix still stores the key, whatever the status (Decision 6). A changed key on a named task is sent (Slice 60 Decision 1): its row keeps its state, only `process` changes. */
 function storeKeyOnly(input, id, root, now, { taskId, sentKey }) {
   if (!sentKey) return false;
   const seen = readTask(id, taskId, root) || blankTask(taskId, '', agentOf(input), now, openCardKey(id, root, now)); // no name: creation gives it later
-  if (seen.process !== sentKey) writeTask(id, { ...seen, process: sentKey }, root);
-  return false;
+  if (seen.process === sentKey) return false;
+  writeTask(id, { ...seen, process: sentKey }, root);
+  return Boolean(seen.subject); // a task with no name is no step yet
+}
+
+// A TaskUpdate whose subject differs from the known task's renames it (Slice 60); true when the name changed. The caller re-reads the task.
+function renameKnown(id, taskId, root, name) {
+  const known = readTask(id, taskId, root);
+  if (!known || !known.subject || !name.trim() || known.subject === name) return false;
+  writeTask(id, { ...known, subject: name }, root);
+  return true;
 }
 
 function recordUpdate(input, id, root, now) {
   const { taskId, status, subject } = updateTarget(input.tool_input);
   if (!taskId) return false;
   if (status === DELETED) return deleteTask(id, taskId, root);
-  const sentKey = splitSubject(subject).process;
-  if (status !== IN_PROGRESS) return storeKeyOnly(input, id, root, now, { taskId, sentKey });
+  const sent = splitSubject(subject);
+  const sentKey = sent.process;
+  const renamed = renameKnown(id, taskId, root, sent.subject);
+  if (status !== IN_PROGRESS) return storeKeyOnly(input, id, root, now, { taskId, sentKey }) || renamed;
   const seen = readTask(id, taskId, root) || blankTask(taskId, subject, agentOf(input), now, openCardKey(id, root, now));
   const known = sentKey ? { ...seen, process: sentKey } : seen; // only a subject with a valid [key] prefix changes the key (Decision 6)
   if (!known.subject) return false; // no name
@@ -99,7 +110,7 @@ function recordUpdate(input, id, root, now) {
     return true;
   }
   if (known.startedAt) { // already started: the first start is the one seen
-    if (known.process === seen.process) return false;
+    if (known.process === seen.process) return renamed;
     writeTask(id, known, root);
     return true;
   }

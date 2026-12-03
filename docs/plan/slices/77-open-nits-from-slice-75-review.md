@@ -1,6 +1,6 @@
 # Slice 77 — Open nits F1-F9 from Slice 75 review (low)
 
-*Built 2026-12-03, PR #272, not merged. The nits come from the Follow-ups block of [Slice 75](75-review-follow-ups-29-44-60-65-69-70.md).*
+*Built 2026-12-03, merged as PR #272 (89b972c). The nits come from the Follow-ups block of [Slice 75](75-review-follow-ups-29-44-60-65-69-70.md).*
 
 **Product:** Shared (board and plugin)
 
@@ -43,7 +43,7 @@ Each item gets a test where behaviour changes.
 - Skipped #4 (`reviews/slice-77-check.md`): "plugin/scripts/optimiser/detectors.mjs:132, nit. Fan-out saving.seconds can now be fractional while other detectors send whole seconds; check report.mjs and the point conversion tolerate non-integers." - nit, unconfirmed by the reviewer; saving seconds are only summed and formatted, no integer is required.
 - Skipped #5 (`reviews/slice-77-check.md`): "plugin/scripts/optimiser/detectors.test.mjs:63, nit. Test titled "a median that is a half second" uses 10 s and 11 s (median 10.5), so it checks round-half-up, not a sub-second median." - test naming and row-builder style only; the assertions are correct.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-03: skipped, history only; no agent gets it wrong without it)
 
 - Migration 0017 drops `idx_items_updated_at`; `STEP_LISTS_SINCE` reads `idx_items_steps_updated` (`src/infrastructure/d1Repository.ts`, `test/stepLists.test.ts`) (Slice 77: docs/plan/slices/77-open-nits-from-slice-75-review.md).
 

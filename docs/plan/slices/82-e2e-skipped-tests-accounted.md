@@ -1,6 +1,6 @@
 # Slice 82 — Account for the 8 skipped e2e tests
 
-*In progress (wave 2026-12-03), draft PR.*
+*Built 2026-12-03, merged as PR #288 (353a719). Docs only; no test changed.*
 
 **Product:** Board (tests)
 

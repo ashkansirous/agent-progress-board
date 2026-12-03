@@ -9,7 +9,7 @@ import { setTimeout } from 'node:timers';
 import { fileURLToPath } from 'node:url';
 import { AGENT_FRESH_MS, agentTime, mergeSteps, placeAgents, modifiedAt, readBackgroundAgents, subagentsDir, liveAgentIds } from './background-agents.mjs';
 import { cardUpdate, closeAnsweredWaiting, handle as remind, REMINDER_TEXT } from './goal-reminder.mjs';
-import { SENDER_LOG_LINES, addStoppedAgent, hasMarker, listMarkers, logSender, readGoal, readStdinText, readStoppedAt, removeGoal, removeStoppedAgent, touchSeen, updateGoal, writeGoal, writeJson, writeMarker, writePrompt } from './hook-input.mjs';
+import { HOOK_TIMEOUT_MS, SENDER_LOG_LINES,addStoppedAgent, hasMarker, listMarkers, logSender, readGoal, readStdinText, readStoppedAt, removeGoal, removeStoppedAgent, touchSeen, updateGoal, writeGoal, writeJson, writeMarker, writePrompt } from './hook-input.mjs';
 import { DEAD_SESSION_MS, closeDeadWaiting, markWaitingDone, pruneAgents, run as runDoneHook, startContext } from './session-done.mjs';
 
 import { execFileSync } from 'node:child_process';
@@ -1023,6 +1023,25 @@ describe('hook processes', () => {
     board.server.close();
     assert.equal(second.code, 0);
     assert.equal(JSON.parse(second.stdout).hookSpecificOutput.additionalContext, REMINDER_TEXT);
+  });
+
+  test('a board that never answers is cut off by the hook timeout: both hooks exit 0 in time (Slice 83)', async () => {
+    const hung = await startFakeBoard(() => {});
+    try {
+      const root = folder();
+      const env = envFor(hung.url, root);
+      writeGoal('sess-1', { key: CARD, steps: [] }, root, Date.now());
+      const done = await runNode(DONE_HOOK, [], env, JSON.stringify({ session_id: 'sess-1', cwd: process.cwd(), hook_event_name: 'Stop' }));
+      const waiting = await runNode(WAITING_HOOK, [], env, JSON.stringify({ session_id: 'sess-2', cwd: process.cwd(), message: 'm' }));
+      assert.ok(hung.requests.length >= 2, 'both hooks reached the board');
+      for (const result of [done, waiting]) {
+        assert.equal(result.code, 0);
+        assert.ok(result.ms < HOOK_TIMEOUT_MS * 3 + 4000, `took ${result.ms} ms`); // a few sequential calls at the hook timeout, plus start-up slack
+      }
+    } finally {
+      hung.server.closeAllConnections();
+      hung.server.close();
+    }
   });
 
   test('the hooks keep state under CLAUDE_PLUGIN_DATA, never the plugin folder', async () => {

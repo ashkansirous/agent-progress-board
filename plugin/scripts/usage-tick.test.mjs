@@ -13,10 +13,10 @@ import { join } from 'node:path';
 import { after, before, beforeEach, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { writeGoal, writeIdentity } from './hooks/hook-input.mjs';
-import { envFor, runNode } from './test-helpers.mjs';
+import { envFor, runNode, startFakeBoard } from './test-helpers.mjs';
 import { readPlanCapEnabled, reportUsageEnabled, resolveEnvironment } from './report-progress.mjs';
 import { listRecordFiles } from './usage-report.mjs';
-import { GATE_FILE, LOCK_FILE, LOCK_STALE_MS, SEND_BATCH_SIZE, STATE_FILE, TASK_MAX_AGE_MS, TICK_GAP_MS, acquireLock, claudeDirOf, pendingReports, readTask, requestTick, runTick } from './usage-tick.mjs';
+import { GATE_FILE, LOCK_FILE, LOCK_STALE_MS, SEND_BATCH_SIZE, SEND_TIMEOUT_MS,STATE_FILE, TASK_MAX_AGE_MS, TICK_GAP_MS, acquireLock, claudeDirOf, pendingReports, readTask, requestTick, runTick } from './usage-tick.mjs';
 
 const TEST_TOKEN = 'test-token-not-real';
 const OPUS = 'claude-opus-test';
@@ -469,6 +469,45 @@ describe('the hook entry (requestTick)', () => {
       assert.equal(result.code, 0);
       assert.deepEqual(reports.map((r) => [r.args.environment, r.args.output_tokens]), [['cloud', 9]]);
     } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('a board that never answers is cut off by the send timeout and the child still exits 0 (Slice 83)', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'usage-tick-hung-home-'));
+    const hung = createServer(() => {});
+    await new Promise((resolve) => hung.listen(0, '127.0.0.1', resolve));
+    try {
+      const dir = join(home, '.claude', 'projects', 'repo');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'hung1.jsonl'), recordLine(OPUS, { output_tokens: 9 }, new Date().toISOString()));
+      mkdirSync(join(home, 'state'), { recursive: true });
+      const childEnv = envFor(`http://127.0.0.1:${hung.address().port}`, join(home, 'state'), { HOME: home, USERPROFILE: home, AGENT_BOARD_ENV: 'cloud' });
+      for (const name of ['CLAUDE_CONFIG_DIR', 'AGENT_BOARD_CLAUDE_DIR', 'AGENT_BOARD_USAGE', 'CLAUDE_PLUGIN_OPTION_REPORT_USAGE', 'CLAUDE_PLUGIN_OPTION_READ_PLAN_CAP', 'CLAUDE_PLUGIN_OPTION_ENVIRONMENT']) delete childEnv[name];
+      const script = fileURLToPath(new URL('./usage-tick.mjs', import.meta.url));
+      const result = await runNode(script, ['--run'], childEnv);
+      assert.equal(result.code, 0);
+      assert.ok(result.ms < SEND_TIMEOUT_MS * 3 + 4000, `took ${result.ms} ms`); // a few sequential sends at the send timeout, plus start-up slack
+    } finally {
+      hung.closeAllConnections();
+      hung.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('a module that cannot load ends a direct run quietly: exit 0, nothing sent (Slice 83)', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'usage-tick-noload-'));
+    const board = await startFakeBoard();
+    try {
+      const copy = join(home, 'scripts');
+      cpSync(fileURLToPath(new URL('.', import.meta.url)), copy, { recursive: true, filter: (from) => !from.endsWith('.test.mjs') });
+      rmSync(join(copy, 'cap-reading.mjs'));
+      mkdirSync(join(home, 'state'), { recursive: true });
+      const result = await runNode(join(copy, 'usage-tick.mjs'), ['--run'], envFor(board.url, join(home, 'state'), { HOME: home, USERPROFILE: home, AGENT_BOARD_ENV: 'cloud' }));
+      assert.equal(result.code, 0);
+      assert.equal(board.requests.length, 0);
+    } finally {
+      board.server.close();
       rmSync(home, { recursive: true, force: true });
     }
   });

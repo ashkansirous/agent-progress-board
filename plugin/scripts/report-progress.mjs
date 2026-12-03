@@ -870,7 +870,10 @@ export async function main(argv, env = process.env) {
 
 const invokedDirectly = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (invokedDirectly) {
+  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83)
   main(process.argv.slice(2))
     .catch((error) => process.stderr.write(`report-progress: skipped (${error && error.name})\n`))
-    .finally(() => process.exit(0));
+    .finally(() => {
+      process.exitCode = 0; // Slice 83: no process.exit after a fetch (libuv assertion under load on Windows); let the loop drain
+    });
 }

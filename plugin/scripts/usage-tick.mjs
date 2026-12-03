@@ -57,6 +57,7 @@ let labelOfState;
 let metaDescriptionOf;
 let metaKindOf;
 let scanFile;
+let LOAD_FAILED = false;
 if (!HOOK_CALL) {
   try {
     ({ sendCapReading } = await import('./cap-reading.mjs'));
@@ -64,8 +65,10 @@ if (!HOOK_CALL) {
     ({ agentKindOf, emptyFileState, labelOfState, listRecordFiles, metaDescriptionOf, metaKindOf, scanFile } = await import('./usage-report.mjs'));
   } catch (error) {
     logSkipped(error); // fails open for a direct run: a module that cannot load ends it quietly
-    if (isInvokedDirectly()) process.exit(0);
-    throw error; // an importer would otherwise run with undefined functions
+    if (isInvokedDirectly()) {
+      process.exitCode = 0; // no process.exit (Slice 83); the run below is skipped, nothing keeps the loop open
+      LOAD_FAILED = true;
+    } else throw error; // an importer would otherwise run with undefined functions
   }
 }
 
@@ -673,10 +676,13 @@ function isInvokedDirectly() {
 }
 
 const invokedDirectly = isInvokedDirectly();
-if (invokedDirectly) {
+if (invokedDirectly && !LOAD_FAILED) {
   const background = process.argv.includes(RUN_FLAG);
+  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83)
   Promise.resolve()
     .then(() => (background ? runTick({ force: process.argv.includes(FORCE_FLAG) }) : requestTick({ force: process.argv.includes(FORCE_FLAG) })))
     .catch(logSkipped)
-    .finally(() => process.exit(0));
+    .finally(() => {
+      process.exitCode = 0; // Slice 83: no process.exit after a fetch (libuv assertion under load on Windows); let the loop drain
+    });
 }

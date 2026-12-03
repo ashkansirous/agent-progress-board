@@ -1,6 +1,6 @@
 # Slice 83 — Plugin scripts end without process.exit after a fetch
 
-*Planned.*
+*In progress (wave 2026-12-03), draft PR.*
 
 **Product:** Shared (plugin)
 

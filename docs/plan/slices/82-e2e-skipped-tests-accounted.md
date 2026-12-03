@@ -15,3 +15,10 @@
 - [ ] Each skip that stays carries a comment naming why (platform, a slice, a known bug).
 
 **Verify:** `npm run test:e2e` summary: every remaining skip has a comment, and the count in this file matches the run.
+
+**Accounted (2026-12-03):** `npm run test:e2e` = 428 passed, 8 skipped. All 8 are project-conditional skips (a layout that only
+exists on the other project), each with its reason in the `test.skip` call, and each reason still holds:
+`consumption.spec.ts:223` (phone only) and `:231` (desktop only), `projects.spec.ts:69` and `:93` (desktop: the phone's
+questions sit above the projects), `usage.spec.ts:371` (desktop: the phone carries the default base only), `:398`, `:408`,
+`:421` (phone only: the kinds card is the phone layout). Each runs on the project it applies to, so none hides an unverified
+behaviour; no test changed and `unverified.md` needs no line.

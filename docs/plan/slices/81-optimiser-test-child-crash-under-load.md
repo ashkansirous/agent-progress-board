@@ -1,6 +1,6 @@
 # Slice 81 — Optimiser script test: a child node process crashes under load (exit 3221226505)
 
-*Built 2026-12-03, not merged. Proven by 0 crashes in 96 runs of the 8-parallel-loop repro; no device involved.*
+*Built 2026-12-03, merged as PR #287 (81e2241). Proven by 0 crashes in 96 runs of the 8-parallel-loop repro; no device involved.*
 
 **Product:** Shared (plugin)
 
@@ -11,7 +11,7 @@
 **Work:**
 - [x] Reproduced: 8 parallel loops of the one test gave about 8% crashes (4 of 48, then more), no e2e needed. The child's stderr: `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file src\win\async.c, line 76` (a libuv assertion, hence 0xC0000409). The test's failure message now carries the exit code and stderr.
 - [x] Cause: the script (`optimise.mjs`) called `process.exit` 100 ms after `main` ended, while fetch's handles were still closing; under load 100 ms is not enough. Fix: no `process.exit`, set `process.exitCode` and let the loop drain. After the fix 0 crashes in 96 runs of the same loop.
-- [x] The earlier one-off vitest and `active.spec` failures: not shown to share this cause (they do not spawn this script; the other `process.exit(0)` scripts in `plugin/scripts/` use the same pattern and are left as found). Follow-up: a new planned slice, numbered in the index pass (the same fetch-then-`process.exit(0)` pattern in `plugin/scripts/report-progress.mjs`, `report-fix.mjs`, `usage-tick.mjs`, `hooks/session-done.mjs`, `hooks/session-waiting.mjs`).
+- [x] The earlier one-off vitest and `active.spec` failures: not shown to share this cause (they do not spawn this script; the other `process.exit(0)` scripts in `plugin/scripts/` use the same pattern and are left as found). Follow-up: [Slice 83](83-plugin-scripts-no-exit-after-fetch.md) (the same fetch-then-`process.exit(0)` pattern in `plugin/scripts/report-progress.mjs`, `report-fix.mjs`, `usage-tick.mjs`, `hooks/session-done.mjs`, `hooks/session-waiting.mjs`).
 
 **Changed while building:** `plugin/scripts/optimiser/optimise.mjs` now sets `process.exitCode` and lets the loop drain, instead of `process.exit` after 100 ms (libuv `UV_HANDLE_CLOSING` assertion, exit 3221226505, about 8% of runs under 8 parallel loops, 0 in 96 after). The failure message of the test at `optimise.test.mjs:335` shows the exit code and stderr.
 
@@ -31,10 +31,10 @@
 - Skipped #2 (`reviews/slice-81-medium.md`): "the catch can itself reject" - reconstructed: nit, very unlikely, not acted on.
 - Skipped #3 (`reviews/slice-81-medium.md`): "no guard against re-adding process.exit" - reconstructed: nit, not acted on.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-03)
 
 - Plugin scripts end by setting `process.exitCode`, never `process.exit` after a fetch: on Windows an exit while fetch's handles close trips a libuv assertion (exit 3221226505). `plugin/scripts/optimiser/optimise.mjs` is the fixed one (Slice 81: docs/plan/slices/81-optimiser-test-child-crash-under-load.md).
 
 #### Not yet verified
 
-- None beyond the 96-run repro; the other plugin scripts still call `process.exit` (follow-up slice above).
+- None beyond the 96-run repro; the other plugin scripts still call `process.exit` (follow-up: Slice 83).

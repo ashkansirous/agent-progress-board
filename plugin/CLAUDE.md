@@ -60,3 +60,4 @@ Rules for the Claude Code plugin in this folder, moved from the root CLAUDE.md.
 - Every step-label-to-task tie in the plugin hooks goes through `matchTaskIndex` (`plugin/scripts/hooks/background-agents.mjs`) and subject changes through `withName`; never a second compare (Slice 60: docs/plan/slices/60-process-key-follow-ups.md).
 - Card tool only `permissionTool` (`waiting-card.mjs`) (Slice 64: docs/plan/slices/64-permission-card-names-tool.md).
 - `projectSlug` (`report-progress.mjs`) is null only on a timeout; never guess one (Slice 65: docs/plan/slices/65-step-and-cost-follow-ups.md).
+- Plugin scripts end by setting `process.exitCode`, never `process.exit` after a fetch: on Windows an exit while fetch's handles close trips a libuv assertion (exit 3221226505). `scripts/optimiser/optimise.mjs` is fixed; the other scripts are Slice 83 (Slice 81: docs/plan/slices/81-optimiser-test-child-crash-under-load.md).

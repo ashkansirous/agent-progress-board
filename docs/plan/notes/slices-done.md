@@ -83,3 +83,5 @@ Rows moved out of `plan.md`'s status table once built.
 | 78 | Close the stealIfStale race in the step-cost lock | built (merged 2026-12-03; race narrowed, not fully closed) | #276 | | [78](../slices/78-close-steal-if-stale-race.md) |
 | 79 | removeCostFiles leaves .stale- files | built (merged 2026-12-03; plugin-only) | #278 | | [79](../slices/79-remove-cost-files-stale-leftovers.md) |
 | 80 | Reuse one translator in the step breach check | built (merged 2026-12-03; web page only) | #282 | | [80](../slices/80-reuse-one-translator-in-breach-check.md) |
+| 81 | Optimiser script test: a child node process crashes under load | built (merged 2026-12-03; plugin script only) | #287 | | [81](../slices/81-optimiser-test-child-crash-under-load.md) |
+| 82 | Account for the 8 skipped e2e tests | built (merged 2026-12-03; docs only) | #288 | | [82](../slices/82-e2e-skipped-tests-accounted.md) |

@@ -3,14 +3,14 @@
 // Run: node --test "plugin/**/*.test.mjs"
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { appendFileSync, existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { taskRowId } from './hooks/background-agents.mjs';
 import { addStoppedAgent, readGoal, removeGoal, writeGoal, writeTask } from './hooks/hook-input.mjs';
 import { run } from './hooks/session-done.mjs';
 import { handle } from './hooks/task-steps.mjs';
-import { applyBytes, applyText, computeCosts, parseLine, readCosts, refreshCosts, settle, syncState, withCosts, writerOf } from './step-cost.mjs';
+import { applyBytes, applyText, computeCosts, parseLine, readCosts, refreshCosts, settle, syncState, takeLock, withCosts, writerOf } from './step-cost.mjs';
 import { callsOf, cleanUpAfterTests, envFor, replyOk, startFakeBoard, trackedTemp } from './test-helpers.mjs';
 
 cleanUpAfterTests();
@@ -503,6 +503,59 @@ describe('one writer, and files that do not pile up', () => {
     utimesSync(lock, dead, dead);
     assert.equal(refreshCosts(input(), env, NOW), true, 'a 16 s old lock is a killed hook\'s');
     assert.equal(existsSync(lock), false);
+    assert.deepEqual(readdirSync(root).filter((name) => name.includes('.stale-')), []);
+    board.server.close();
+  });
+
+  test('a lock replaced between the staleness checks and the rename is put back, never stolen (Slice 78)', async () => {
+    const { board, root } = await session();
+    const lock = join(root, 'sess-1.cost.lock');
+    writeFileSync(lock, 'dead-hooks-token');
+    const dead = new Date(Date.now() - 60 * 1000);
+    utimesSync(lock, dead, dead);
+    let calls = 0;
+    const replace = () => {
+      calls += 1;
+      rmSync(lock);
+      writeFileSync(lock, 'live-hooks-token');
+    };
+    assert.equal(takeLock(lock, replace), '', 'the waiting hook does not get a lock a live hook just made');
+    assert.equal(calls, 1);
+    assert.equal(readFileSync(lock, 'utf8'), 'live-hooks-token', 'the fresh lock is still there with its owner\'s token');
+    assert.deepEqual(readdirSync(root).filter((name) => name.includes('.stale-')), [], 'the moved file is removed');
+    board.server.close();
+  });
+
+  test('a put-back that meets a newer lock leaves it alone (Slice 78 review #4)', async () => {
+    const { board, root } = await session();
+    const lock = join(root, 'sess-1.cost.lock');
+    writeFileSync(lock, 'dead-hooks-token');
+    const dead = new Date(Date.now() - 60 * 1000);
+    utimesSync(lock, dead, dead);
+    const replace = () => {
+      rmSync(lock);
+      writeFileSync(lock, 'live-hooks-token');
+      return () => writeFileSync(lock, 'newer-hooks-token');
+    };
+    assert.equal(takeLock(lock, replace), '');
+    assert.equal(readFileSync(lock, 'utf8'), 'newer-hooks-token', 'the newer lock stands, the moved one is dropped');
+    assert.deepEqual(readdirSync(root).filter((name) => name.includes('.stale-')), []);
+    board.server.close();
+  });
+
+  test('a moved lock with an empty token is dropped, never put back (Slice 78 review #3)', async () => {
+    const { board, root } = await session();
+    const lock = join(root, 'sess-1.cost.lock');
+    writeFileSync(lock, 'dead-hooks-token');
+    const dead = new Date(Date.now() - 60 * 1000);
+    utimesSync(lock, dead, dead);
+    const replace = () => {
+      rmSync(lock);
+      writeFileSync(lock, '');
+    };
+    const token = takeLock(lock, replace);
+    assert.notEqual(token, '', 'with no empty lock put back, the waiting hook gets the lock on its next try');
+    assert.equal(readFileSync(lock, 'utf8'), token, 'the lock holds the new owner\'s token, not an empty one');
     assert.deepEqual(readdirSync(root).filter((name) => name.includes('.stale-')), []);
     board.server.close();
   });

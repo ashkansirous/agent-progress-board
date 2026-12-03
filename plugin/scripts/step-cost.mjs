@@ -24,7 +24,7 @@ import { safeId, stateRoot } from './report-progress.mjs';
 import { COST_LOCK_SUFFIX, COST_STATE_INFIX, COST_SUFFIX, readGoal, readStoppedAt, readTasks, writeJson } from './hooks/hook-input.mjs';
 import { TASK_ID_PREFIX, agentRowId, matchTaskIndex, taskRowId } from './hooks/background-agents.mjs';
 
-export { COST_SUFFIX };
+export { COST_SUFFIX, takeLock };
 const STATE_INFIX = COST_STATE_INFIX;
 const OBSERVED = 'observed';
 const DONE = 'done';
@@ -391,22 +391,46 @@ const newToken = () => `${process.pid}-${randomUUID()}`;
 
 // A lock is stale only when its holder is dead (Decision 12): every hook that takes it has a timeout far below LOCK_STALE_MS, so an older
 // lock belongs to a killed process. It is stolen by renaming it to a unique name and deleting that: of several hooks that find it stale
-// only one rename succeeds, and the others get ENOENT. The moved file is never renamed back (that could overwrite a lock a third hook made).
-function stealIfStale(file) {
+// only one rename succeeds, and the others get ENOENT. The checks before the rename cannot close the gap to it (a hook may replace the lock
+// in between, Slice 78), so the moved file is checked again: its owner token and mtime are read from the file actually moved. A lock that
+// turns out fresh is put back create-exclusive (never over a lock a third hook made since: then the moved one is dropped, as that hook's wins).
+// `between` is a test seam, called after the checks and before the rename; production passes none.
+function stealIfStale(file, between) {
   try {
     const seen = statSync(file);
     if (Date.now() - seen.mtimeMs <= LOCK_STALE_MS) return;
-    // Look again just before the rename: a lock another hook made in between is another file and is left alone.
     const again = statSync(file);
     if (again.ino !== seen.ino || again.mtimeMs !== seen.mtimeMs) return;
+    const afterMove = between ? between() : undefined;
     const moved = `${file}.stale-${newToken()}`;
     renameSync(file, moved);
-    rmSync(moved, { force: true });
+    if (typeof afterMove === 'function') afterMove();
+    try {
+      if (Date.now() - statSync(moved).mtimeMs <= LOCK_STALE_MS) putBack(moved, file);
+    } finally {
+      rmSync(moved, { force: true });
+    }
   } catch { /* gone already, or another hook won the steal: the next try decides */ }
 }
 
+// Restores a fresh lock this hook moved by mistake, with its owner's token, create-exclusive: EEXIST (a newer lock) leaves that lock alone.
+// An empty token is a lock its holder had created but not yet written to (the holder's write went into the moved file): it is dropped, never put back.
+function putBack(moved, file) {
+  const token = readFileSync(moved, 'utf8');
+  if (token === '') return;
+  try {
+    const fd = openSync(file, 'wx');
+    try {
+      writeSync(fd, token);
+    } finally {
+      closeSync(fd);
+    }
+  } catch { /* another hook made a lock meanwhile: it stands */ }
+}
+
 // The token written into the lock file once made (create-exclusive), or '' when another hook still holds it after LOCK_WAIT_MS.
-function takeLock(file) {
+// `between` is passed to stealIfStale in tests only.
+function takeLock(file, between) {
   const deadline = Date.now() + LOCK_WAIT_MS;
   const token = newToken();
   mkdirSync(dirname(file), { recursive: true });
@@ -421,7 +445,7 @@ function takeLock(file) {
       return token;
     } catch (error) {
       if (!['EEXIST', 'EPERM', 'EBUSY', 'EACCES'].includes(error && error.code)) return '';
-      stealIfStale(file);
+      stealIfStale(file, between);
     }
     if (Date.now() >= deadline) return '';
     pause(LOCK_RETRY_MS);

@@ -100,6 +100,32 @@ describe("report_fix", () => {
     expect(reply.data).toMatchObject({ stored: true, applied: [OTHER_FINDING], not_marked: [FINDING] });
   });
 
+  it("a reopened finding that was applied by the same link gets no second \"Applied by\" line (Slice 75)", async () => {
+    await seedFinding(FINDING);
+    await callTool("report_fix", FIX);
+    const applied = await card(FINDING);
+    await callTool("report_progress", { key: FINDING, status: "open" });
+    await env.DB.prepare("UPDATE items SET details_md = ?2 WHERE key = ?1").bind(FINDING, applied?.details_md).run();
+    await callTool("report_fix", FIX);
+    const lines = ((await card(FINDING))?.details_md ?? "").split("\n").filter((line) => line.startsWith("Applied by"));
+    expect(lines).toEqual([`Applied by ${PR}`]);
+  });
+
+  it("an archived finding, even a done one, is not marked and not reported applied (Slice 75)", async () => {
+    await seedFinding(FINDING, "done");
+    await env.DB.prepare("UPDATE items SET archived_at = ?2 WHERE key = ?1").bind(FINDING, MERGED).run();
+    const reply = await callTool("report_fix", { ...FIX, targets: [{ finding_key: FINDING }] });
+    expect(reply.data).toMatchObject({ applied: [], not_marked: [FINDING] });
+  });
+
+  it("a retry of a stored fix is not refused for its own skewed merge time (Slice 75)", async () => {
+    await seedFinding(FINDING);
+    await callTool("report_fix", FIX);
+    const again = await callTool("report_fix", { ...FIX, merged_at: "2099-01-01T00:00:00Z" });
+    expect(again.isError).toBeFalsy();
+    expect(again.data).toMatchObject({ stored: false, merged_at: MERGED });
+  });
+
   it("refuses a future merge time, a bad process key and an empty target list, and the read token", async () => {
     const future = await callTool("report_fix", { ...FIX, merged_at: "2099-01-01T00:00:00Z" });
     expect(future.isError).toBe(true);

@@ -211,7 +211,7 @@ export function impactOf(input: ImpactInput): Impact | null {
   const rateSinceHours = input.since_start == null ? sinceHours : (now - Math.max(merged, Date.parse(input.since_start))) / MS_PER_HOUR;
   return {
     hours_of_data: sinceHours,
-    early_read: sinceHours < EARLY_READ_HOURS,
+    early_read: sinceHours < EARLY_READ_HOURS || (before.length > 0 && beforeHours < EARLY_READ_HOURS),
     has_earlier_runs: before.length > 0 && beforeHours > 0,
     has_runs_since: since.length > 0,
     tokens: ratesOf(before.map((run) => run.tokens), beforeHours, since.map((run) => run.tokens), rateSinceHours),

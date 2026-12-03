@@ -49,16 +49,27 @@ function addressAsText(text: string): string {
   return resolveBoardAddress(text, window.location.origin).map((part) => part.text).join("");
 }
 
-/** The board pages a card's text names (`<board address>/#/setup`), as links for the row under the card. */
-function addressLinks(texts: Array<string | null>): CardLink[] {
-  const urls = texts.flatMap((text) => resolveBoardAddress(text ?? "", window.location.origin).flatMap((part) => (part.href ? [part.href] : [])));
-  return [...new Set(urls)].map((url) => ({ label: url.slice(window.location.origin.length) || url, url, sameTab: true }));
-}
-
-/** One link per address: a step's own link is not listed twice when the item also carries it. */
-function dedupeLinks(links: CardLink[]): CardLink[] {
+/**
+ * The links row under a card, built once in order, each address once: the board pages the card's text names
+ * (`<board address>/#/setup`, same tab), the addresses of the owner step's text (its board pages are read as the first kind,
+ * so the scan skips them), then the item's own links.
+ */
+function cardLinks(texts: Array<string | null>, steps: string | null, own: CardLink[]): CardLink[] {
+  const origin = window.location.origin;
+  const links: CardLink[] = [];
   const seen = new Set<string>();
-  return links.filter((link) => !seen.has(link.url) && seen.add(link.url));
+  const add = (link: CardLink) => {
+    if (!seen.has(link.url)) {
+      seen.add(link.url);
+      links.push(link);
+    }
+  };
+  for (const text of texts) {
+    for (const part of resolveBoardAddress(text ?? "", origin)) if (part.href) add({ label: part.href.slice(origin.length) || part.href, url: part.href, sameTab: true });
+  }
+  for (const url of stepUrls(steps ? fillBoardAddress(withoutBoardPages(steps), origin) : "")) if (isSafeHttpUrl(url)) add({ label: url, url });
+  for (const link of own) if (isSafeHttpUrl(link.url)) add(link);
+  return links;
 }
 
 interface CardLink {
@@ -83,8 +94,7 @@ export function QuestionCard({ item, onOpen }: CardProps) {
   const work = item.title !== question ? item.title : null;
   const why = item.why && item.why !== question ? item.why : null;
   const steps = ownerStepDetails(item);
-  const stepLinks: CardLink[] = stepUrls(steps ? fillBoardAddress(withoutBoardPages(steps), window.location.origin) : "").filter(isSafeHttpUrl).map((url) => ({ label: url, url }));
-  const links: CardLink[] = dedupeLinks([...addressLinks([work, question, why, item.after_answer, steps]), ...stepLinks, ...item.links.filter((link) => isSafeHttpUrl(link.url))]);
+  const links = cardLinks([work, question, why, item.after_answer, steps], steps, item.links);
   // The whole card opens the drawer (a tap on its padding too); the button keeps the keyboard and the screen reader
   // path, and a link inside the card follows its own address.
   const openFromPadding = (event: MouseEvent<HTMLDivElement>) => {

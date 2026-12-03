@@ -1437,6 +1437,17 @@ describe('Slice 29: background-agent state', () => {
     assert.deepEqual([stoppedIds(root), callsOf(board).map((call) => call.tool)], [['a1'], ['mark_done']]);
   });
 
+  test('Slice 75: a record written past the 3 s slack after the stop is a resume and drops its stop file', async () => {
+    const board = await startFakeBoard(replyOk);
+    const root = folder();
+    withCard(root);
+    const transcript = sessionWithAgents([{ id: 'a1', description: 'Translate texts', ageMs: MINUTE }]);
+    addStoppedAgent('sess-1', 'a1', root, NOW - MINUTE - 3500);
+    await runDone(stopInput(transcript, 'Stop'), envFor(board.url, root), {}, NOW);
+    board.server.close();
+    assert.deepEqual(stoppedIds(root), []);
+  });
+
   test('agent ids that differ only in punctuation keep separate stop files, and removing the goal removes them', () => {
     const root = folder();
     addStoppedAgent('sess-1', 'a.b', root, NOW);

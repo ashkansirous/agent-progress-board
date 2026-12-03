@@ -172,7 +172,7 @@ export interface StepInput {
   cost?: unknown;
   /** The step's process key (Slice 55); left out keeps the stored one, null clears it. */
   process?: unknown;
-  /** The step's named counts (Slice 55); left out keeps the stored ones, null clears them. */
+  /** The step's named counts (Slice 55); left out or an empty object keeps the stored ones, null clears them. */
   counts?: unknown;
   /** Carried from a stored step by the server's own merges; a client's value is dropped by the schema. */
   cost_ref?: CostRef;

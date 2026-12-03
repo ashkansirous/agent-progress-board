@@ -141,4 +141,11 @@ describe("pointsOfModels and tokensOfModels", () => {
     expect(pointsOfModels([used("m-unknown")], fit)).toBeNull();
     expect(pointsOfModels([used("m-fitted")], null)).toBeNull();
   });
+
+  it("is early while the before window holds under 24 hours of data, even when 24 hours have passed since the merge (Slice 75)", () => {
+    const young = impactOf({ merged_at: MERGED, now: at(30), data_start: at(-3), runs: [run(-2, 1), run(5, 1)] });
+    expect(young?.early_read).toBe(true);
+    const full = impactOf({ merged_at: MERGED, now: at(30), data_start: null, runs: [run(-2, 1), run(5, 1)] });
+    expect(full?.early_read).toBe(false);
+  });
 });

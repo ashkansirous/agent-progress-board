@@ -100,15 +100,18 @@ function withoutStatus(body) {
   return rest;
 }
 
-// The session's background agents. An agent that is working again after its stop was resumed: its stop file is deleted
-// (only its own), so a later stop writes a new time.
+// The session's background agents: a read only (Slice 75).
 function currentAgents(input, id, root, now) {
+  return readBackgroundAgents(input, now, readStoppedAt(id, root));
+}
+
+// An agent that is working again after its stop was resumed: its stop file is deleted (only its own), so a later stop
+// writes a new time. Its own step, apart from the read above (Slice 75).
+function forgetResumedStops(agents, id, root) {
   const stopped = readStoppedAt(id, root);
-  const agents = readBackgroundAgents(input, now, stopped);
   for (const agent of agents) {
     if (agent.state === AGENT_STATE.active && Object.hasOwn(stopped, agent.id)) removeStoppedAgent(id, agent.id, root);
   }
-  return agents;
 }
 
 // Stop: close the card, or keep it open with the agents as steps.
@@ -254,6 +257,7 @@ async function startCard(input, env, goal, root, now, options) {
 // An agent that has stopped (SubagentStop) gets no plain row: it is not running, whatever its files say (Slice 47 4a).
 function knownAgents(input, id, root, parents, starts, now) {
   const listed = currentAgents(input, id, root, now);
+  forgetResumedStops(listed, id, root);
   if (!subagentsDir(input)) return listed;
   const stopped = readStoppedAt(id, root);
   const missing = Object.keys(parents).filter((agentId) => !listed.some((agent) => agent.id === agentId)

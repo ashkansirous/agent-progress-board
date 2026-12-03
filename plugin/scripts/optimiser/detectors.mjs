@@ -129,7 +129,7 @@ export function detectFanOut(rows, config, project = '') {
         items: worst.length, largest_group: worst[0].siblings, redone_runs: redone, total_seconds: roundOrNull(sumOrNull(seconds)), median_seconds: roundOrNull(typical),
       }, saving(typical === null ? null : Math.round(redone * typical), null),
       'Redo only the siblings a change touches; keep the others from the last run instead of rebuilding every one after each change.',
-      worst.flatMap((group) => group.again).map((row) => unit(secondsOf(row), null, null))),
+      worst.flatMap((group) => group.again).map(() => unit(typical, null, null))), // the same median as the headline, one value for both (Slice 75)
     );
   }
   return found;

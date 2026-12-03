@@ -81,7 +81,7 @@ const stepBase = {
   done_source: z.enum(TimeSource).nullable().optional().describe("Where done_at came from: reported (default) or observed (only a hook that saw it happen)"),
   compactions: z.number().int().min(0).max(MAX_STEP_COMPACTIONS).nullable().optional().describe("Times the context was compacted while the step ran; a hook counts them, the stored count only grows"),
   process: looseField.optional().describe(`The kind of step as a key of lower-case words joined by "/" (for example slice/implement), at most ${MAX_PROCESS_KEY} characters; the same key for the same kind of step, so runs compare; left out or invalid keeps the stored one, null or "" clears it`),
-  counts: looseField.optional().describe(`Up to ${MAX_STEP_COUNTS} named whole numbers the step produced (for example findings, fixed, skipped); name = lower-case letters, digits or _; left out or invalid keeps the stored ones, null clears them`),
+  counts: looseField.optional().describe(`Up to ${MAX_STEP_COUNTS} named whole numbers the step produced (for example findings, fixed, skipped); name = lower-case letters, digits or _; left out, an empty object or invalid keeps the stored ones, null clears them`),
   cost: stepCost,
 };
 

@@ -377,6 +377,16 @@ describe('a TaskUpdate rename and a key-only change reach the card (Slice 60)', 
     assert.deepEqual([task.subject, task.process, task.formerSubjects], ['Two', 'c/d', ['One']]);
   });
 
+  test('Slice 75 (Slice 60 check-2 #4): a case-only rename keeps the old spelling and no former name', () => {
+    const root = trackedTemp('ts75-');
+    const created = (task_subject) => ({ hook_event_name: 'TaskCreated', task_id: 't1', task_subject });
+    record(created('Run tests'), 's', root, T0);
+    record(created('run  TESTS'), 's', root, T0);
+    const task = readTasks('s', root)[0];
+    assert.equal(task.subject, 'Run tests');
+    assert.deepEqual(task.formerSubjects || [], []);
+  });
+
   test('a repeated TaskCreated with a new name renames, and only the last 5 former names are kept', () => {
     const root = trackedTemp('ts60d-');
     const created = (task_subject) => ({ hook_event_name: 'TaskCreated', task_id: 't1', task_subject });

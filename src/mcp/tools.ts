@@ -409,7 +409,7 @@ async function reportWithNotice(ctx: ToolContext, args: Parameters<typeof report
   const item = await reportProgress(ctx.repo, args, ctx.clock);
   const bad = badFieldSteps(args.steps ?? undefined);
   if (bad.length === 0) return item;
-  return new Truncated(item, `process or counts dropped: ${bad.map((label) => `"${label}"`).join(", ")} sent a process that is not a key (lower-case words joined by "/", at most ${MAX_PROCESS_KEY} characters) or counts that do not fit (at most ${MAX_STEP_COUNTS} lower-case names with whole numbers); the stored values were kept (null clears them)`);
+  return new Truncated(item, `process or counts dropped: ${bad.map((label) => `"${label}"`).join(", ")} sent a process that is not a key (lower-case words joined by "/", at most ${MAX_PROCESS_KEY} characters) or counts that do not fit (at most ${MAX_STEP_COUNTS} lower-case names with whole numbers); the stored values were kept (null clears them; an empty object keeps the counts)`);
 }
 
 function registerMarkDone(server: McpServer, ctx: ToolContext): void {

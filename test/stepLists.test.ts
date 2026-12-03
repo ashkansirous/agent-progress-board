@@ -5,10 +5,10 @@ import { StepState } from "../src/domain/stepTypes";
 import { STEP_LISTS_SINCE } from "../src/infrastructure/d1Repository";
 
 describe("the step-list read's index (Slice 60)", () => {
-  it("plans: STEP_LISTS_SINCE seeks idx_items_updated_at by the since time", async () => {
+  it("plans: STEP_LISTS_SINCE seeks idx_items_steps_updated by the since time", async () => {
     const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${STEP_LISTS_SINCE}`).bind("2026-01-01T00:00:00.000Z", null, 1001).all<{ detail: string }>();
     const lines = results.map((row) => row.detail);
-    expect(lines.join("\n")).toMatch(/SEARCH items USING INDEX idx_items_updated_at \(updated_at>/);
+    expect(lines.join("\n")).toMatch(/SEARCH items USING INDEX idx_items_steps_updated \(updated_at>/);
   });
 });
 

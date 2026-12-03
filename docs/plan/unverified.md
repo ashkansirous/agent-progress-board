@@ -3,6 +3,10 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 75: Review follow-ups still open in Slices 29, 44, 60, 65, 69, 70 ([slice](slices/75-review-follow-ups-29-44-60-65-69-70.md))
+
+- [session] Item 4: run `npm test` and `npm run test:e2e` under load, a few times; not run here, and no cause is named for the one vitest case and two `active.spec` cases that failed once.
+
 ### Slice 76: Steady plugin tests and sync-docs reads under load ([slice](slices/76-steady-plugin-tests-and-sync-docs-reads.md))
 
 - [session] The cause of items 2 and 3 was not reproduced under load, and the "20 passes in a row beside a second full `npm test`" check has not been run (only 3 reruns each of the three touched test files, alone).

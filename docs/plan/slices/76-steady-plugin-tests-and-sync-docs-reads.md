@@ -1,6 +1,6 @@
 # Slice 76 — Steady plugin tests and sync-docs reads under load
 
-*Built 2026-12-03, PR #269, not merged. Checks green: lint, typecheck, `npm test` (vitest 1254, node 689 pass); the three touched plugin test files passed 3 reruns each.*
+*Built 2026-12-03, merged as PR #269 (8bc63eb). Checks green: lint, typecheck, `npm test` (vitest 1254, node 689 pass); the three touched plugin test files passed 3 reruns each.*
 
 **Product:** agent-progress-board.
 

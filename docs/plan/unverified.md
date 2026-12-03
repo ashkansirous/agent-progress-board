@@ -3,6 +3,10 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 76: Steady plugin tests and sync-docs reads under load ([slice](slices/76-steady-plugin-tests-and-sync-docs-reads.md))
+
+- [session] The cause of items 2 and 3 was not reproduced under load, and the "20 passes in a row beside a second full `npm test`" check has not been run (only 3 reruns each of the three touched test files, alone).
+
 ### Slice 74: Consumption threads say what they were: task, role and helpers ([slice](slices/74-threads-say-what-they-were.md))
 
 - [chrome] After the release, `/api/consumption?range=window` lists no thread named `<project>/session-...`, and each thread has a role (check run by the live-checks run).

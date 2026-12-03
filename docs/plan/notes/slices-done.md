@@ -77,3 +77,4 @@ Rows moved out of `plan.md`'s status table once built.
 | 72 | The optimiser's suggestions on the Consumption page, with their effect on the week | built (merged 2026-12-02; live checks open) | #255 | | [72](../slices/72-suggestions-in-the-page.md) |
 | 73 | Slice 59 check-pass follow-ups | built (merged 2026-12-02; live check open) | #259 | | [73](../slices/73-slice-59-check-pass-follow-ups.md) |
 | 74 | Consumption threads say what they were: task, role and helpers | built (merged 2026-12-02, release pending batch; live checks open) | #263 | | [74](../slices/74-threads-say-what-they-were.md) |
+| 76 | Steady plugin tests and sync-docs reads under load | built (merged 2026-12-03; live check open) | #269 | | [76](../slices/76-steady-plugin-tests-and-sync-docs-reads.md) |

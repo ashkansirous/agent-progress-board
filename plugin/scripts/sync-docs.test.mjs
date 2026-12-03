@@ -11,7 +11,7 @@ import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sliceKey } from './report-progress.mjs';
-import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, chunkOperations, collect, docHash, expandedCount, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
+import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, chunkOperations, collect, docHash, expandedCount, failureReason, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const SCRIPT = join(here, 'sync-docs.mjs');
@@ -1157,6 +1157,43 @@ describe('Slice 31: plan sync reads the documents right', () => {
     const source = gitSource(FIXTURE, 'HEAD', 0);
     assert.throws(() => source.read('plan.md'), (error) => error instanceof SourceError && error.path === 'plan.md');
     assert.throws(() => source.list('docs'), SourceError);
+  });
+
+  test('the stderr line names which failure it was: deadline, call timeout or git error (Slice 76 item 3)', () => {
+    const source = gitSource(FIXTURE, 'HEAD', 0);
+    assert.throws(() => source.read('plan.md'), (error) => failureReason(error.cause) === 'deadline');
+    assert.equal(failureReason(Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' })), 'call timeout');
+    assert.equal(failureReason(Object.assign(new Error('x'), { status: 128 })), 'git error status 128');
+  });
+
+  test('gitSource retries a timed-out or spawn-failed git call once, never a git error, and throws on a second failure (Slice 76 item 3)', () => {
+    const failing = (...errors) => {
+      const calls = [];
+      const exec = () => {
+        calls.push(1);
+        const next = errors[calls.length - 1];
+        if (next) throw next;
+        return 'ok';
+      };
+      return { calls, exec };
+    };
+    const timeout = () => Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    const spawnFail = () => Object.assign(new Error('spawnSync git EAGAIN'), { code: 'EAGAIN' });
+    const gitError = () => Object.assign(new Error('x'), { status: 128 });
+    for (const first of [timeout(), spawnFail()]) {
+      const once = failing(first);
+      assert.equal(gitSource(FIXTURE, 'HEAD', 30000, once.exec).list('docs').length, 1);
+      assert.equal(once.calls.length, 2);
+    }
+    const twice = failing(timeout(), timeout());
+    assert.throws(() => gitSource(FIXTURE, 'HEAD', 30000, twice.exec).list('docs'), SourceError);
+    assert.equal(twice.calls.length, 2);
+    const plain = failing(gitError());
+    assert.throws(() => gitSource(FIXTURE, 'HEAD', 30000, plain.exec).list('docs'), SourceError);
+    assert.equal(plain.calls.length, 1);
+    const late = failing(timeout());
+    assert.throws(() => gitSource(FIXTURE, 'HEAD', 200, (...args) => { const end = Date.now() + 250; while (Date.now() < end); return late.exec(...args); }).list('docs'), SourceError);
+    assert.equal(late.calls.length, 1);
   });
 
   test('a dry run of 201 items prints all of them, with no cap line', async () => {

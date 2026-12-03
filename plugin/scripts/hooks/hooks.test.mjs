@@ -10,11 +10,18 @@ import { fileURLToPath } from 'node:url';
 import { AGENT_FRESH_MS, agentTime, mergeSteps, placeAgents, modifiedAt, readBackgroundAgents, subagentsDir, liveAgentIds } from './background-agents.mjs';
 import { cardUpdate, closeAnsweredWaiting, handle as remind, REMINDER_TEXT } from './goal-reminder.mjs';
 import { SENDER_LOG_LINES, addStoppedAgent, hasMarker, listMarkers, logSender, readGoal, readStdinText, readStoppedAt, removeGoal, removeStoppedAgent, touchSeen, updateGoal, writeGoal, writeJson, writeMarker, writePrompt } from './hook-input.mjs';
-import { DEAD_SESSION_MS, closeDeadWaiting, markWaitingDone, pruneAgents, run as runDone, startContext } from './session-done.mjs';
+import { DEAD_SESSION_MS, closeDeadWaiting, markWaitingDone, pruneAgents, run as runDoneHook, startContext } from './session-done.mjs';
+
 import { execFileSync } from 'node:child_process';
-import { branchOf, run as runWaiting, titleOf, usableCwd } from './session-waiting.mjs';
+import { branchOf, run as runWaitingHook, titleOf, usableCwd } from './session-waiting.mjs';
 import { cleanUpAfterTests, envFor, callsOf, replyOk, runNode, startFakeBoard, trackedTemp } from '../test-helpers.mjs';
 import { markOrchestrator, orchestratorFilePath } from '../report-progress.mjs';
+
+// A loaded host (parallel suites) can hold a fake board's answer past the hook's real 2 s timeout; the tests pass a
+// longer one in their own options. The real HOOK_TIMEOUT_MS is not changed (Slice 76 item 2).
+const TEST_CALL_TIMEOUT_MS = 20000;
+const runDone = (input, env, options, now) => runDoneHook(input, env, { timeoutMs: TEST_CALL_TIMEOUT_MS, ...options }, now);
+const runWaiting = (input, env, options) => runWaitingHook(input, env, { timeoutMs: TEST_CALL_TIMEOUT_MS, ...options });
 
 const HOOKS = fileURLToPath(new URL('.', import.meta.url));
 const WAITING_HOOK = join(HOOKS, 'session-waiting.mjs');
@@ -1502,9 +1509,9 @@ describe('Slice 29: background-agent state', () => {
     const root = folder();
     const env = envFor(board.url, root);
     await runWaiting({ session_id: 'sess-w', cwd: process.cwd(), message: 'Claude needs your permission' }, env);
-    await markWaitingDone({ session_id: 'sess-w', cwd: process.cwd() }, env, root, {});
+    await markWaitingDone({ session_id: 'sess-w', cwd: process.cwd() }, env, root, { timeoutMs: TEST_CALL_TIMEOUT_MS });
     writeMarker({ session_id: 'sess-dead' }, 'demo-app/session-sess-dead', root);
-    await closeDeadWaiting(env, root, 'other', Date.now() + DEAD_SESSION_MS * 3, {});
+    await closeDeadWaiting(env, root, 'other', Date.now() + DEAD_SESSION_MS * 3, { timeoutMs: TEST_CALL_TIMEOUT_MS });
     board.server.close();
     const log = readFileSync(join(root, 'senders.log'), 'utf8');
     assert.match(log, /session-waiting:report_progress sess-w /);

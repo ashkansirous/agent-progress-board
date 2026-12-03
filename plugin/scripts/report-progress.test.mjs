@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  activeTaskCard, buildArguments, callTool, isOrchestrator, keepStep, loadStepList, parseArgs, parseCounts, parseLinks, parseReportedTime, parseStepLabels, projectSlug, readTaskFile,
+  activeTaskCard, buildArguments, callTool, gitTimeoutOf, isOrchestrator, keepStep, loadStepList, parseArgs, parseCounts, parseLinks, parseReportedTime, parseStepLabels, projectSlug, readTaskFile,
   readTouchesFile, resolveConfig, resolveEnvironment, sliceKey, slugify, stateRoot, stepStates, taskFilePath,
 } from './report-progress.mjs';
 import { TEST_TOKEN, cleanUpAfterTests, envFor, replyOk, runNode, startFakeBoard, trackedTemp } from './test-helpers.mjs';
@@ -65,12 +65,18 @@ describe('keys and config', () => {
       const sep = process.platform === 'win32' ? ';' : ':';
       const env = envFor(board.url, join(root, 'state'), { PATH: `${fake}${sep}${process.env.PATH}` });
       delete env.AGENT_BOARD_PROJECT;
+      env.AGENT_BOARD_GIT_TIMEOUT_MS = '10000'; // backstop only: the fake git exits at once, so no load can turn it into a timeout (Slice 76 item 1)
       const result = await runNode(SCRIPT, ['--key', 'x/task-1', '--status', 'in_progress', '--title', 't'], env);
       assert.equal(result.code, 0);
       assert.doesNotMatch(result.stderr, /project not found/);
     } finally {
       board.server.close();
     }
+  });
+
+  test('gitTimeoutOf: the CLI override applies, anything unusable keeps the 2000 ms default', () => {
+    assert.equal(gitTimeoutOf({ AGENT_BOARD_GIT_TIMEOUT_MS: '30000' }), 30000);
+    for (const bad of [undefined, '', '0', '-5', 'soon']) assert.equal(gitTimeoutOf({ AGENT_BOARD_GIT_TIMEOUT_MS: bad }), 2000);
   });
 
   test('resolveConfig: the plugin options win, the plain variables follow, /mcp is added once, no default address', () => {

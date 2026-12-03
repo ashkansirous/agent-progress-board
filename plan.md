@@ -34,6 +34,7 @@ Notes:
 
 - [Feedback loop 2026-12-02-0136](docs/plan/notes/2026-12-02-0136-feedback-loop.md): what the audit of night 2026-12-02-0136 found (ClaudeSkills Slice 47 planned).
 - [Feedback loop 2026-12-03-1053](docs/plan/notes/2026-12-03-1053-feedback-loop.md): what the audit of night 2026-12-03-1053 (and the cut-short night 2026-12-02-0136) found.
+- [Feedback loop 2026-12-03-1836](docs/plan/notes/2026-12-03-1836-feedback-loop.md): what the audit of night 2026-12-03-1836 found (ClaudeSkills Slice 68 items 9-25).
 - [Feedback loop 2026-11-17 night 2023](docs/plan/notes/2026-11-17-2023-feedback-loop.md): what the audit of the sixth night found.
 - [Feedback loop 2026-11-17 night 1826](docs/plan/notes/2026-11-17-1826-feedback-loop.md): what the audit of the fifth night found.
 - [Feedback loop 2026-11-25-1729](docs/plan/notes/2026-11-25-1729-feedback-loop.md): what the audit of night 2026-11-25-1729 found (Slices 64, 65 planned).

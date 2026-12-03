@@ -79,7 +79,7 @@ From Slice 49 (`docs/plan/slices/49-slice-48-follow-ups.md`, *Follow-ups (check 
 
 ## Not yet verified
 
-- [session] Item 8a: run the full suite (`npm test`, `npm run test:e2e`) under load a few times; the one vitest case and the two `active.spec` cases that failed once did not repeat in isolation and no cause is named.
+- [x] [session] Item 8a: run the full suite (`npm test`, `npm run test:e2e`) under load a few times; the one vitest case and the two `active.spec` cases that failed once did not repeat in isolation and no cause is named. Live check 2026-12-03 (final): passed. 3 rounds, each beside a second full `npm test`: `npm test` (vitest 1263, node 703) and `npm run test:e2e` (428 passed, 8 skipped) all green; the once-failing cases did not repeat. Removed from unverified.md.
 - [session] Item 5 and the `projectSlug` change in a real Claude Code session: a hook report files under the real project, and a forced git timeout skips the report instead of filing under the folder name.
 - [session] Item 4: a real plugin copy's Stop hook sends `seq` on every cost, so no step loses its cost to the refusal.
 - [moved 2026-12-03 to Outstanding work, no longer here] 6a: whether a step whose run is older than an item's newest 1000 should show a mark; needs a reply field and page design.

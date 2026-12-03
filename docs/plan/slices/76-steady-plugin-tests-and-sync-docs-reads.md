@@ -24,7 +24,7 @@ The three tests/reads pass 20 times in a row while a second full `npm test` runs
 
 #### Not yet verified
 
-- [session] The cause of items 2 and 3 was not reproduced under load (the longer test timeouts and the one retry rest on the likely cause), and the "20 passes in a row beside a second full `npm test`" check has not been run (only 3 reruns each of the three touched test files, alone).
+- [x] [session] The cause of items 2 and 3 was not reproduced under load (the longer test timeouts and the one retry rest on the likely cause), and the "20 passes in a row beside a second full `npm test`" check has not been run. Live check 2026-12-03 (final): passed. The three touched plugin test files passed 20 of 20 runs in a row (330 tests each) while five full `npm test` runs overlapped them (all green); no sync-docs "could not read" line appeared. The Done-when check is met; the flakes did not reproduce, so their cause stays unproven. Removed from unverified.md.
 
 #### Changed while building
 

@@ -2,7 +2,9 @@
 
 *Built 2026-12-03, merged as PR #290 (merge commit c2eaecc, 2026-12-03). Lint, typecheck, vitest (61 files, 1263 tests) and the node plugin tests (707 pass) were green after two fix rounds.*
 
-*Plan cleanup check 2026-12-03: keep open, nothing built. origin/main (de7abf2) still has `.finally(() => process.exit(0))` at `report-progress.mjs:875`, `report-fix.mjs:116`, `usage-tick.mjs:681` (plus a direct-run guard at `:67`), `hooks/session-done.mjs:429`, `hooks/session-waiting.mjs:132`. Only `optimise.mjs` was fixed (Slice 81). All four work items are open and are this slice's own work; no outside waits.*
+*Plan cleanup check 2026-12-03 night (23:xx, supersedes the note below): close. All four work items are built and ticked; origin/main 3656c7d has no `process.exit` after a fetch in the five scripts (`git grep process.exit origin/main -- plugin`: only `session-identity.mjs:26`, no fetch, noted below, and test stubs). No outside waits. `plugin/CLAUDE.md:63` still says "the other scripts are Slice 83" (stale, for the index pass to fix).*
+
+*Earlier note (superseded, it was written before the build; ignore): keep open, nothing built. origin/main (de7abf2) still has `.finally(() => process.exit(0))` at `report-progress.mjs:875`, `report-fix.mjs:116`, `usage-tick.mjs:681` (plus a direct-run guard at `:67`), `hooks/session-done.mjs:429`, `hooks/session-waiting.mjs:132`. Only `optimise.mjs` was fixed (Slice 81). All four work items are open and are this slice's own work; no outside waits.*
 
 **Product:** Shared (plugin)
 

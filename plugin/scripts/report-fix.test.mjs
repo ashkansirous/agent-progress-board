@@ -4,8 +4,11 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { fixKeyOf, main, pullOf, targetsOf } from './report-fix.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TEST_TOKEN, callsOf, cleanUpAfterTests, envFor, runNode, startFakeBoard } from './test-helpers.mjs';
+import { TIMEOUT_MS } from './report-progress.mjs';
+import { TEST_TOKEN, callsOf, cleanUpAfterTests, envFor, runNode, startFakeBoard, trackedTemp } from './test-helpers.mjs';
 
 cleanUpAfterTests();
 
@@ -95,10 +98,36 @@ describe('main', () => {
 });
 
 describe('command line (Slice 83)', () => {
-  test('the child process ends with exit 0 and no process.exit, with the board unreachable', async () => {
-    const script = fileURLToPath(new URL('./report-fix.mjs', import.meta.url));
-    const result = await runNode(script, [PR], envFor('http://127.0.0.1:1', process.cwd(), { AGENT_BOARD_GH: process.execPath }));
+  const script = fileURLToPath(new URL('./report-fix.mjs', import.meta.url));
+
+  // `gh` is node itself, preloaded with a stub that answers `pr view` with a merged pull request; the script's own node run is left alone.
+  function stubbedGh(url) {
+    const folder = trackedTemp('report-fix-gh-');
+    const stub = join(folder, 'gh-stub.cjs');
+    const reply = JSON.stringify({ mergedAt: '2026-12-01T10:00:00Z', title: 'Stop pass 3', url: PR, body: 'Fix for: slice/review' });
+    writeFileSync(stub, `if (require('node:path').basename(process.argv[1]) === 'pr') { process.stdout.write(${JSON.stringify(reply)}); process.exit(0); }\n`);
+    return envFor(url, trackedTemp('report-fix-state-'), { AGENT_BOARD_GH: process.execPath, NODE_OPTIONS: `--require "${stub.replaceAll('\\', '/')}"` });
+  }
+
+  test('with a merged pull request it reaches the board, then the child ends with exit 0', async () => {
+    const board = await startFakeBoard();
+    const result = await runNode(script, [PR], stubbedGh(board.url));
+    board.server.close();
     assert.equal(result.code, 0);
+    assert.deepEqual(callsOf(board).map((call) => call.tool), ['report_fix']);
     assert.equal(`${result.stdout}${result.stderr}`.includes(TEST_TOKEN), false);
+  });
+
+  test('a board that never answers is cut off by the request timeout and the child still exits 0', async () => {
+    const hung = await startFakeBoard(() => {});
+    try {
+      const result = await runNode(script, [PR], stubbedGh(hung.url));
+      assert.equal(hung.requests.length, 1);
+      assert.equal(result.code, 0);
+      assert.ok(result.ms < TIMEOUT_MS + 3000, `took ${result.ms} ms`); // the script's request timeout plus start-up slack
+    } finally {
+      hung.server.closeAllConnections();
+      hung.server.close();
+    }
   });
 });

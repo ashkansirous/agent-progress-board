@@ -678,6 +678,7 @@ function isInvokedDirectly() {
 const invokedDirectly = isInvokedDirectly();
 if (invokedDirectly && !LOAD_FAILED) {
   const background = process.argv.includes(RUN_FLAG);
+  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83)
   Promise.resolve()
     .then(() => (background ? runTick({ force: process.argv.includes(FORCE_FLAG) }) : requestTick({ force: process.argv.includes(FORCE_FLAG) })))
     .catch(logSkipped)

@@ -259,6 +259,16 @@ describe('report-progress CLI', () => {
     assert.ok(!result.stderr.includes(TEST_TOKEN));
   });
 
+  test('an exception thrown after the report settled still exits 0 (Slice 83)', async () => {
+    const board = await startFakeBoard(replyOk);
+    const preload = join(trackedTemp('late-throw-'), 'late-throw.cjs');
+    writeFileSync(preload, "setTimeout(() => { throw new Error('late socket error'); }, 500);\n"); // a ref'd timer keeps the loop open past the report
+    const env = envFor(board.url, stateFolder(), { NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` });
+    const result = await runNode(SCRIPT, ['--key', 'x/task-1', '--status', 'in_progress', '--title', 't'], env);
+    board.server.close();
+    assert.equal(result.code, 0);
+  });
+
   test('HTTP 500 and a tool error exit 0', async () => {
     const failing = await startFakeBoard((_, res) => { res.writeHead(500); res.end('boom'); });
     const toolError = await startFakeBoard((_, res) => {

@@ -127,6 +127,7 @@ export async function run(input, env = process.env, options = {}) {
 
 const invokedDirectly = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (invokedDirectly) {
+  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83)
   run(parseInput(readStdinText()))
     .catch(() => {})
     .finally(() => {

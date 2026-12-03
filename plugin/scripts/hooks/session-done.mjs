@@ -424,6 +424,7 @@ if (invokedDirectly) {
       if (out) process.stdout.write(out);
     } catch { /* fail open */ }
   }
+  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83)
   run(hookInput)
     .catch(() => {})
     .finally(() => {

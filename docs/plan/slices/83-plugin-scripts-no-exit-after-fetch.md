@@ -1,6 +1,6 @@
 # Slice 83 — Plugin scripts end without process.exit after a fetch
 
-*In progress (wave 2026-12-03), draft PR.*
+*Built 2026-12-03 (PR #290, not merged). Lint, typecheck, vitest (61 files, 1263 tests) and the node plugin tests (707 pass) were green after two fix rounds.*
 
 **Product:** Shared (plugin)
 
@@ -9,9 +9,20 @@
 **Found:** Slice 81 high review, finding 1: the same fetch-then-`process.exit(0)` pattern that crashed the optimiser script (libuv assertion, exit 3221226505, under load on Windows) is still in these five scripts, so under load they can break their fail-open exit 0.
 
 **Work:**
-- [ ] Replace each `.finally(() => process.exit(0))` with setting `process.exitCode = 0` and letting the loop drain, as Slice 81 did in `plugin/scripts/optimiser/optimise.mjs`.
-- [ ] Keep the fail-open contract: exit 0, swallow errors, short timeout.
-- [ ] Check that a hung request cannot hold the process past its timeout (no ref'd handle outlives the abort timeout).
-- [ ] A test per script that its child process exits 0.
+- [x] Replace each `.finally(() => process.exit(0))` with setting `process.exitCode = 0` and letting the loop drain, as Slice 81 did in `plugin/scripts/optimiser/optimise.mjs`.
+- [x] Keep the fail-open contract: exit 0, swallow errors, short timeout.
+- [x] Check that a hung request cannot hold the process past its timeout (no ref'd handle outlives the abort timeout). Hung-board child-process tests exist for all five scripts.
+- [x] A test per script that its child process exits 0: `report-progress.test.mjs` and `hooks.test.mjs` (local fake board, request received), `usage-tick.test.mjs` (cloud-home test, report received), `report-fix.test.mjs` (stubbed `gh`, local fake board, `report_fix` received).
 
 **Verify:** the five scripts' tests pass; no `process.exit(` remains in their direct-invocation blocks.
+
+*Changed while building:* the `report-fix` child-process test first used `process.execPath` as `gh`, so it never reached a fetch; it now uses a stubbed `gh` and a local fake board and asserts the `report_fix` request. Hung-board child-process tests were added for all five scripts.
+
+*From review:*
+- review read: D:/agent-progress-board-worktrees/reviews/slice-83-high.md findings 6/6 "The new child-process test never reaches a fetch, so it passes with the old"
+- review read: D:/agent-progress-board-worktrees/reviews/slice-83-medium.md findings 4/4 "Hooks now rely on the event loop draining."
+- High #1, #3, #5 and medium #1, #3: fixed (marked Fixed in each file's Outcome).
+- High #2 (uncaught exception after `exitCode = 0` could exit non-zero): fixed. Each of the five direct-invocation blocks sets `uncaughtException` / `unhandledRejection` handlers that set `process.exitCode = 0`; `report-progress.test.mjs` has a child test with a late throw (fails without the fix).
+- High #4 (usage-tick load-failure branch untested): fixed as a test gap: `usage-tick.test.mjs` runs a copy of the scripts without `cap-reading.mjs` with `--run` and asserts exit 0 and nothing sent.
+- Skipped #4 (`reviews/slice-83-medium.md`): "The gh stub is a node `--require` preload via NODE_OPTIONS, keyed on argv[1] basename 'pr', and itself uses process.exit(0)." - a single-file stub cannot be `AGENT_BOARD_GH` on Windows (`execFile` cannot run a `.cmd`), so the preload is the portable form; paths are quoted and the stub lives in a temp folder.
+- High #6 (`session-identity.mjs` keeps `process.exit(0)`, no fetch, pre-existing, "No change needed in this slice") and medium #2 (reviewer: "likely not a defect", no action): no code change; the reviewer's own text says none is needed.

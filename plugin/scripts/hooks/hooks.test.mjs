@@ -1457,6 +1457,19 @@ describe('Slice 29: background-agent state', () => {
     assert.equal(existsSync(join(root, 'sess-1.stopped')), false);
   });
 
+  test('Slice 79: removing the goal also removes a leftover .stale- cost lock, and keeps unrelated files', () => {
+    const root = folder();
+    writeFileSync(join(root, 'sess-1.cost.lock'), 'x');
+    writeFileSync(join(root, 'sess-1.cost.lock.stale-abc'), 'x');
+    writeFileSync(join(root, 'sess-10.cost.lock.stale-abc'), 'x');
+    writeFileSync(join(root, 'unrelated.txt'), 'x');
+    removeGoal('sess-1', root);
+    assert.equal(existsSync(join(root, 'sess-1.cost.lock')), false);
+    assert.equal(existsSync(join(root, 'sess-1.cost.lock.stale-abc')), false);
+    assert.equal(existsSync(join(root, 'sess-10.cost.lock.stale-abc')), true);
+    assert.equal(existsSync(join(root, 'unrelated.txt')), true);
+  });
+
   test('Slice 45 (Slice 29 follow-ups): the stop folder goes with an aged-out goal file and with its last resumed agent', () => {
     const root = folder();
     writeGoal('sess-7', { key: 'demo-app/session-sess-7', project: 'demo-app', title: 't' }, root, NOW);

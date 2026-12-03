@@ -1,5 +1,7 @@
 # Slice 85 — Plugin scripts: tests that prove Slices 83 and 84 (low)
 
+*In progress (wave 2026-12-03), draft PR.*
+
 **Product:** Shared (plugin)
 
 **Touches:** `plugin/scripts/usage-tick.mjs` (start-up handlers), `plugin/scripts/hooks/hooks.test.mjs`, `plugin/scripts/report-fix.test.mjs`, `plugin/scripts/usage-tick.test.mjs`, `plugin/scripts/step-cost.test.mjs`.

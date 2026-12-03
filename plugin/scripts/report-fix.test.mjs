@@ -131,3 +131,15 @@ describe('command line (Slice 83)', () => {
     }
   });
 });
+
+describe('late throw (Slice 85)', () => {
+  test('an exception thrown after the report settled still exits 0 (Slice 83)', async () => {
+    const board = await startFakeBoard();
+    const preload = join(trackedTemp('late-throw-'), 'late-throw.cjs');
+    writeFileSync(preload, "setTimeout(() => { throw new Error('late socket error'); }, 500);\n"); // a ref'd timer keeps the loop open past the report
+    const env = envFor(board.url, trackedTemp('fix-state-'), { NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` });
+    const result = await runNode(fileURLToPath(new URL('./report-fix.mjs', import.meta.url)), [PR], env);
+    board.server.close();
+    assert.equal(result.code, 0);
+  });
+});

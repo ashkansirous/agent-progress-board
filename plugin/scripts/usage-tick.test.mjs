@@ -11,7 +11,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, mock, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { writeGoal, writeIdentity } from './hooks/hook-input.mjs';
 import { envFor, runNode, startFakeBoard } from './test-helpers.mjs';
 import { readPlanCapEnabled, reportUsageEnabled, resolveEnvironment } from './report-progress.mjs';
@@ -1050,6 +1050,43 @@ describe('Slice 45 (Slice 30 follow-ups): a module that cannot load', () => {
       assert.equal(direct.code, 0, direct.stderr);
     } finally {
       rmSync(temp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('late and start-up throws (Slice 85)', () => {
+  const script = fileURLToPath(new URL('./usage-tick.mjs', import.meta.url));
+  const throwingChild = async (args, delayMs) => {
+    const board = await startFakeBoard();
+    const folder = mkdtempSync(join(tmpdir(), 'usage-tick-throw-'));
+    try {
+      const preload = join(folder, 'throw.cjs');
+      writeFileSync(preload, `setTimeout(() => { throw new Error('async error'); }, ${delayMs});\n`); // a ref'd timer
+      const childEnv = envFor(board.url, join(folder, 'state'), { HOME: folder, USERPROFILE: folder, NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` });
+      return await runNode(script, args, childEnv);
+    } finally {
+      board.server.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  };
+
+  test('an exception thrown after the run settled still exits 0 (Slice 83)', async () => {
+    assert.equal((await throwingChild(['--run'], 500)).code, 0);
+  });
+
+  test('an exception thrown while the start-up imports load still exits 0 (Slice 85)', async () => {
+    const board = await startFakeBoard();
+    const folder = mkdtempSync(join(tmpdir(), 'usage-tick-startup-'));
+    try {
+      // A loader hook holds the cap-reading import for 400 ms; a timer throws 100 ms in, while the script is still at its start-up awaits.
+      const preload = join(folder, 'startup-throw.mjs');
+      const hook = "export async function load(url, context, next) { if (url.endsWith('/cap-reading.mjs')) await new Promise((resolve) => setTimeout(resolve, 400)); return next(url, context); }";
+      writeFileSync(preload, `import { register } from 'node:module';\nregister('data:text/javascript,' + encodeURIComponent(${JSON.stringify(hook)}));\nsetTimeout(() => { throw new Error('start-up error'); }, 100);\n`);
+      const childEnv = envFor(board.url, join(folder, 'state'), { HOME: folder, USERPROFILE: folder, NODE_OPTIONS: `--import ${pathToFileURL(preload).href}` });
+      assert.equal((await runNode(script, ['--run'], childEnv)).code, 0);
+    } finally {
+      board.server.close();
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 });

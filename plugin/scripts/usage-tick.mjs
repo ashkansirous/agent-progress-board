@@ -46,6 +46,9 @@ import { TASK_MAX_AGE_MS, TASK_STATUS, callTool, sendCardReport, projectSlug, re
 const RUN_FLAG = '--run';
 export const LOG_FILE = 'usage-tick.log'; // before the module loads below: a failed load writes it
 const HOOK_CALL = isInvokedDirectly() && !process.argv.includes(RUN_FLAG);
+if (isInvokedDirectly()) {
+  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83); first, so an error during the start-up awaits is covered too (Slice 85)
+}
 let sendCapReading;
 let readGoal;
 let readIdentity;
@@ -678,7 +681,6 @@ function isInvokedDirectly() {
 const invokedDirectly = isInvokedDirectly();
 if (invokedDirectly && !LOAD_FAILED) {
   const background = process.argv.includes(RUN_FLAG);
-  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83)
   Promise.resolve()
     .then(() => (background ? runTick({ force: process.argv.includes(FORCE_FLAG) }) : requestTick({ force: process.argv.includes(FORCE_FLAG) })))
     .catch(logSkipped)

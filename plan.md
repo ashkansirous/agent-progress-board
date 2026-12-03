@@ -23,6 +23,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
 | 81 | Optimiser script test: a child node process crashes under load | planned | | | [81](docs/plan/slices/81-optimiser-test-child-crash-under-load.md) |
+| 82 | Account for the 8 skipped e2e tests | planned | | | [82](docs/plan/slices/82-e2e-skipped-tests-accounted.md) |
 
 Notes:
 
@@ -35,6 +36,7 @@ Notes:
 - [Feedback loop 2026-12-02-0136](docs/plan/notes/2026-12-02-0136-feedback-loop.md): what the audit of night 2026-12-02-0136 found (ClaudeSkills Slice 47 planned).
 - [Feedback loop 2026-12-03-1053](docs/plan/notes/2026-12-03-1053-feedback-loop.md): what the audit of night 2026-12-03-1053 (and the cut-short night 2026-12-02-0136) found.
 - [Feedback loop 2026-12-03-1836](docs/plan/notes/2026-12-03-1836-feedback-loop.md): what the audit of night 2026-12-03-1836 found (ClaudeSkills Slice 68 items 9-25).
+- [Feedback loop 2026-12-03-2033](docs/plan/notes/2026-12-03-2033-feedback-loop.md): what the audit of night 2026-12-03-2033 found (Slice 82; ClaudeSkills Slice 68 items 35-40).
 - [Feedback loop 2026-11-17 night 2023](docs/plan/notes/2026-11-17-2023-feedback-loop.md): what the audit of the sixth night found.
 - [Feedback loop 2026-11-17 night 1826](docs/plan/notes/2026-11-17-1826-feedback-loop.md): what the audit of the fifth night found.
 - [Feedback loop 2026-11-25-1729](docs/plan/notes/2026-11-25-1729-feedback-loop.md): what the audit of night 2026-11-25-1729 found (Slices 64, 65 planned).

@@ -1,6 +1,6 @@
 # Slice 80 — Reuse one translator in the step breach check
 
-*Planned 2026-12-03, not started.*
+*In progress (wave 2026-12-03), draft PR.*
 
 **Product:** Shared (agent-progress-board)
 

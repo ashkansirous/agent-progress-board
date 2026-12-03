@@ -28,8 +28,8 @@ Each item gets a test where behaviour changes.
 
 #### From review
 
-- review read: `reviews/slice-77-high.md` findings 5/5 "Fan-out median is rounded to whole seconds before multiplying by the redone count." (2 fixed: #1, #2; 3 skipped: #3, #4, #5)
-- review read: `reviews/slice-77-medium.md` findings 4/4 "The fan-out saving is `redone * typical` with no rounding" (1 fixed: #1; 3 skipped: #2, #3, #4)
+- review read: `reviews/slice-77-high.md` findings 5/5 "Fan-out median is rounded to whole seconds before multiplying by the redone count." (2 fixed: #1, #2; 3 left open: #3, #4, #5)
+- review read: `reviews/slice-77-medium.md` findings 4/4 "The fan-out saving is `redone * typical` with no rounding" (1 fixed: #1; 3 left open: #2, #3, #4)
 
 - Skipped #3 (`reviews/slice-77-high.md`): "`early_read` has two causes (little time since merge, or a short before window), but the page prints `hours_of_data` (since-merge hours) next to ", an early read"." - the mock wins: the page copy stays ", an early read"; the ambiguity is accepted.
 - Skipped #4 (`reviews/slice-77-high.md`): "`appliedDetails` replaces any first line starting with "Applied by " (a text prefix, not a stored marker)." - accepted risk: the prefix is the code's own marker and a finding card's details are written by the optimiser, never starting with that wording.

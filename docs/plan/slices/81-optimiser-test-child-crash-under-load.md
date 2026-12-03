@@ -1,6 +1,6 @@
 # Slice 81 — Optimiser script test: a child node process crashes under load (exit 3221226505)
 
-*Planned 2026-12-03, not built.*
+*In progress (wave 2026-12-03), draft PR.*
 
 **Product:** Shared (plugin)
 

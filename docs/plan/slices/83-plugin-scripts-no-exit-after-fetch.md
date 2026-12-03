@@ -1,6 +1,6 @@
 # Slice 83 — Plugin scripts end without process.exit after a fetch
 
-*Built 2026-12-03 (PR #290, not merged). Lint, typecheck, vitest (61 files, 1263 tests) and the node plugin tests (707 pass) were green after two fix rounds.*
+*Built 2026-12-03, merged as PR #290 (merge commit c2eaecc, 2026-12-03). Lint, typecheck, vitest (61 files, 1263 tests) and the node plugin tests (707 pass) were green after two fix rounds.*
 
 *Plan cleanup check 2026-12-03: keep open, nothing built. origin/main (de7abf2) still has `.finally(() => process.exit(0))` at `report-progress.mjs:875`, `report-fix.mjs:116`, `usage-tick.mjs:681` (plus a direct-run guard at `:67`), `hooks/session-done.mjs:429`, `hooks/session-waiting.mjs:132`. Only `optimise.mjs` was fixed (Slice 81). All four work items are open and are this slice's own work; no outside waits.*
 

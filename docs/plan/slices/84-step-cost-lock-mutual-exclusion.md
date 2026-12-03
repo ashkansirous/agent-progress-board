@@ -1,6 +1,6 @@
 # Slice 84 — Step-cost lock: close the gap Slice 78 left (low)
 
-*Built 2026-12-03 (wave 2026-12-03), PR #293, not merged. Lint, typecheck, `npm test` and the plugin node tests pass.*
+*Built 2026-12-03 (wave 2026-12-03), merged as PR #293 (merge commit ad0543c, 2026-12-03). Lint, typecheck, `npm test` and the plugin node tests pass.*
 
 **Product:** Shared (plugin)
 

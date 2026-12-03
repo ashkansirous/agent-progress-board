@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process, setTimeout */
+/* global process */
 // The process optimiser's script (Slice 57): reads a week of finished steps from the board (`query_runs`), runs the
 // detectors on each project's rows and writes the weekly report card. Dry run by default: no finding card is filed
 // unless --file-findings is given (Decision 10). Fails open like every plugin client: a missing board address or token,
@@ -20,7 +20,6 @@ export const DEFAULT_DAYS = 7;
 export const RUN_LIMIT = 1000; // the board's largest `query_runs` page
 const MS_PER_DAY = 86_400_000;
 const SENDER = 'optimiser';
-const EXIT_DELAY_MS = 100;
 const EXIT_INVALID_ARGUMENT = 2;
 const SWITCHES = ['file-findings'];
 
@@ -269,14 +268,12 @@ export async function main(argv, env = process.env) {
 
 const invokedDirectly = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (invokedDirectly) {
-  let exitCode = 0;
+  // Slice 81: never call process.exit here. On Windows an exit while fetch's handles are closing trips the libuv assertion
+  // `!(handle->flags & UV_HANDLE_CLOSING)` (exit code 0xC0000409), and no fixed delay is safe under load. Set the exit code
+  // and let the event loop drain; idle keep-alive sockets do not hold the process open.
   main(process.argv.slice(2))
     .then((code) => {
-      exitCode = code;
+      process.exitCode = code;
     })
-    .catch((error) => LOG(`skipped (${error && error.name})`))
-    .finally(() => {
-      // Exit on the next turn, not inside the last request's callbacks: on Windows an exit while the fetch's handles are closing aborts the process (exit code 0xC0000409).
-      setTimeout(() => process.exit(exitCode), EXIT_DELAY_MS);
-    });
+    .catch((error) => LOG(`skipped (${error && error.name})`));
 }

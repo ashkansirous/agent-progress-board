@@ -804,12 +804,37 @@ function folderSource(root) {
 export const GIT_CALL_TIMEOUT_MS = 10000;
 export const GIT_DEADLINE_MS = 30000;
 
-export function gitSource(repo, ref, deadlineMs = GIT_DEADLINE_MS) {
+function isCallTimeout(error) {
+  return error && (error.code === 'ETIMEDOUT' || error.signal === 'SIGTERM');
+}
+
+// Which of the three it was, for the stderr line: the whole-read deadline, one call's timeout, or a git error.
+export function failureReason(cause) {
+  if (!cause) return 'unknown';
+  if (/deadline passed/.test(cause.message || '')) return 'deadline';
+  if (isCallTimeout(cause)) return 'call timeout';
+  return `git error${cause.status != null ? ` status ${cause.status}` : ''}`;
+}
+
+// A spawn failure under load (no git status, a resource code) is worth the same one retry as a timeout.
+const SPAWN_RETRY_CODES = new Set(['EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM']);
+function isRetryable(error) {
+  return isCallTimeout(error) || Boolean(error && error.status == null && SPAWN_RETRY_CODES.has(error.code));
+}
+
+export function gitSource(repo, ref, deadlineMs = GIT_DEADLINE_MS, exec = execFileSync) {
   const deadline = Date.now() + deadlineMs;
   const git = (args) => {
     const left = deadline - Date.now();
     if (left <= 0) throw new Error('git read deadline passed');
-    return execFileSync('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: Math.min(GIT_CALL_TIMEOUT_MS, left), maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+    const run = () => exec('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: Math.min(GIT_CALL_TIMEOUT_MS, Math.max(deadline - Date.now(), 1)), maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+    try {
+      return run();
+    } catch (error) {
+      // One retry for a call that timed out or was killed under host load (Slice 76 item 3); the deadline still bounds the total.
+      if (!isRetryable(error) || deadline - Date.now() <= 0) throw error;
+      return run();
+    }
   };
   const tree = (path) => git(['ls-tree', '--name-only', ref, '--', path]).split(/\r?\n/).filter(Boolean);
   return {
@@ -996,7 +1021,7 @@ export async function main(argv, env = process.env) {
     snapshot = collect(parsed, env);
   } catch (error) {
     if (!(error instanceof SourceError)) throw error;
-    return process.stderr.write(`sync-docs: could not read ${error.path}, nothing sent\n`);
+    return process.stderr.write(`sync-docs: could not read ${error.path} (${failureReason(error.cause)}), nothing sent\n`);
   }
   if (!snapshot) return process.stderr.write('sync-docs: no plan.md with a recognised status table, nothing sent\n');
   reportNotices(snapshot);

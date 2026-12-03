@@ -170,6 +170,12 @@ function isGitTimeout(error) {
   return Boolean(error) && (error.code === 'ETIMEDOUT' || error.killed === true);
 }
 
+// Read only by the CLI entry (main): a test on a loaded host sets it; no hook reads it, so a hook's wait never grows (Slice 76 item 1).
+export function gitTimeoutOf(env = process.env) {
+  const value = Number(env.AGENT_BOARD_GIT_TIMEOUT_MS);
+  return Number.isFinite(value) && value > 0 ? value : GIT_SLUG_TIMEOUT_MS;
+}
+
 // One git call. A clean answer gives the slug; git missing (ENOENT), not a repo or any other failure gives the
 // folder name. Only a timeout gives null: the caller skips the report rather than file it under a guessed
 // (worktree) folder name (Slice 65, coordinator decision after review 2; review 3 finding 1).
@@ -841,7 +847,7 @@ export async function main(argv, env = process.env) {
   }
   const config = resolveConfig(env);
   if (!config) return;
-  const project = parsed.project || projectSlug(process.cwd(), env);
+  const project = parsed.project || projectSlug(process.cwd(), env, gitTimeoutOf(env));
   if (!project) return process.stderr.write('report-progress: project not found (git timed out), nothing sent\n');
   const problem = partProblem(project, parsed);
   if (problem) return process.stderr.write(`report-progress: ${problem}, nothing sent\n`);

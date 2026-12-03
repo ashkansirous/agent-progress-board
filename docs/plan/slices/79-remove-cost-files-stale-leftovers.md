@@ -1,6 +1,6 @@
 # Slice 79 — removeCostFiles leaves .stale- files (low)
 
-*Planned 2026-12-03. Not started.*
+*In progress (wave 2026-12-03), draft PR.*
 
 **Product:** Shared (plugin)
 

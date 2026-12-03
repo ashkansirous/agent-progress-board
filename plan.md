@@ -22,8 +22,9 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
+| 85 | Plugin scripts: tests that prove Slices 83 and 84 | planned | | | [85](docs/plan/slices/85-plugin-exit-and-lock-test-gaps.md) |
 
-No planned or in-progress slices; finished rows are in [slices-done.md](docs/plan/notes/slices-done.md).
+Finished rows are in [slices-done.md](docs/plan/notes/slices-done.md).
 
 Notes:
 
@@ -37,6 +38,7 @@ Notes:
 - [Feedback loop 2026-12-03-1053](docs/plan/notes/2026-12-03-1053-feedback-loop.md): what the audit of night 2026-12-03-1053 (and the cut-short night 2026-12-02-0136) found.
 - [Feedback loop 2026-12-03-1836](docs/plan/notes/2026-12-03-1836-feedback-loop.md): what the audit of night 2026-12-03-1836 found (ClaudeSkills Slice 68 items 9-25).
 - [Feedback loop 2026-12-03-2033](docs/plan/notes/2026-12-03-2033-feedback-loop.md): what the audit of night 2026-12-03-2033 found (Slice 82; ClaudeSkills Slice 68 items 35-40).
+- [Feedback loop 2026-12-03-2238](docs/plan/notes/2026-12-03-2238-feedback-loop.md): what the audit of night 2026-12-03-2238 found (Slice 85 planned; ClaudeSkills Slice 68 items 41-50).
 - [Feedback loop 2026-12-03-2144](docs/plan/notes/2026-12-03-2144-feedback-loop.md): what the audit of night 2026-12-03-2144 found (Slice 83 resume state; Slice 84 planned).
 - [Feedback loop 2026-11-17 night 2023](docs/plan/notes/2026-11-17-2023-feedback-loop.md): what the audit of the sixth night found.
 - [Feedback loop 2026-11-17 night 1826](docs/plan/notes/2026-11-17-1826-feedback-loop.md): what the audit of the fifth night found.
@@ -75,7 +77,7 @@ Notes:
 ## Outstanding work
 
 - **Not yet tried on a device:** 114 checks across 59 slices, in [docs/plan/unverified.md](docs/plan/unverified.md).
-- Live state (read 2026-12-03 ~23:20Z): every slice through 84 is built and none is planned (Slice 81 PR #287, 82 PR #288, 83 PR #290, 84 PR #293; origin/main head 3656c7d, 2026-12-03 23:09Z). The end-of-run batched release reported { released: true, sha 3656c7db792de40abd52bea15e5ea4e62f8ebca3, runs: [], errors: [] }, watch exit 0 (no runs). Worker: newest `npx wrangler deployments list` entry is c9a1c8f0 at 2026-12-03T22:37:58Z; `git diff --name-only ce21749 origin/main -- src web migrations` is empty, so no Worker change waits (later merges are docs/plugin). Plugin: installed agent-board plugin is 1a97a7d13937 (installed_plugins.json, lastUpdated 2026-12-03T18:39Z); last commit under plugin/ on origin/main is ad0543c (Slice 84), so the machine lacks Slices 78, 79, 81, 83 and 84; run the plugin update (owner step, not done by the check). D1: not re-read (no migration newer than 0017). Live checks stay in unverified.md.
+- Live state (read 2026-12-03 ~23:20Z): every slice through 84 is built; Slice 85 was planned by the 2238 feedback loop (Slice 81 PR #287, 82 PR #288, 83 PR #290, 84 PR #293; origin/main head 3656c7d, 2026-12-03 23:09Z). The end-of-run batched release reported { released: true, sha 3656c7db792de40abd52bea15e5ea4e62f8ebca3, runs: [], errors: [] }, watch exit 0 (no runs). Worker: newest `npx wrangler deployments list` entry is c9a1c8f0 at 2026-12-03T22:37:58Z; `git diff --name-only ce21749 origin/main -- src web migrations` is empty, so no Worker change waits (later merges are docs/plugin). Plugin: installed agent-board plugin is 1a97a7d13937 (installed_plugins.json, lastUpdated 2026-12-03T18:39Z); last commit under plugin/ on origin/main is ad0543c (Slice 84), so the machine lacks Slices 78, 79, 81, 83 and 84; run the plugin update (owner step, not done by the check). D1: not re-read (no migration newer than 0017). Live checks stay in unverified.md.
 - **You:** decide Slice 65 6a: when a step's run is older than an item's newest 1000 step runs (`STEP_RUNS_FOR`, `src/infrastructure/d1Repository.ts`), should the page show a mark such as "older runs not shown"? It needs a reply field and a design in `docs/design/`. Until decided, behaviour stays (the step shows no cost). Owner design decision, no slice waits on it.
 - **Ideas from the 2026-11-18 survey, still none built, no slice** ([note](docs/plan/notes/2026-11-18-similar-tools.md)), checked 2026-12-03 (re-checked 21:10Z, same result): (1) Claude Code OpenTelemetry metrics as a usage source: no OTLP code in src/plugin/web; only named as a later spin-off in the Slices 52-57 line; needs a check that the Worker can take OTLP and keep the per-model split. (2) A board answer that goes back to the waiting agent: OWNER DECISION still open (breaks the read-mostly rule in CLAUDE.md); no owner statement found; no slice until the owner says yes. (3) Backlog.md folders as a second `sync_snapshot` plan format: not built, no code.
 

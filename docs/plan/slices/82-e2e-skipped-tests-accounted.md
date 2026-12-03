@@ -1,6 +1,6 @@
 # Slice 82 — Account for the 8 skipped e2e tests
 
-*Planned 2026-12-03, not built.*
+*In progress (wave 2026-12-03), draft PR.*
 
 **Product:** Board (tests)
 

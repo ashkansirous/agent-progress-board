@@ -260,6 +260,18 @@ describe('the cost goes on the step', () => {
     board.server.close();
   });
 
+  test('Slice 75 (Slice 60 check-2 #1): the one matcher pairs a step with the uncosted task of its name, so the costed renamed task gives it nothing', async () => {
+    const { board, root, env, transcript, input } = await session();
+    writeFileSync(transcript, MAIN);
+    refreshCosts(input(), env, NOW);
+    // t3 is named like the step but has no cost; t1 (costed) used to be called "Write text" and now has another name.
+    writeTask('sess-1', { ...TASKS[0], subject: 'Compose text', formerSubjects: ['Write text'] }, root);
+    writeTask('sess-1', { ...TASKS[0], taskId: 't3', subject: 'Write text', startedAt: at(30), doneAt: at(40) }, root);
+    const [marked] = withCosts([{ id: 'a', label: 'Write text', state: 'done' }], 'sess-1', root);
+    assert.equal('cost' in marked, false, 'the current name wins over a former one; the uncosted task gets no cost');
+    board.server.close();
+  });
+
   test('review finding 1: an earlier pending step of the same label does not use up the task a later done step needs', async () => {
     const { board, root, env, transcript, input } = await session();
     writeFileSync(transcript, MAIN);

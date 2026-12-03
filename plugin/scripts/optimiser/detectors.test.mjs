@@ -53,6 +53,13 @@ describe('what each finding says', () => {
     assert.equal(item.saving.seconds, 3 * 600);
   });
 
+  test('fan-out: every spread unit holds the median the headline uses, one value for both (Slice 75)', () => {
+    const [item] = detectFanOut(POSITIVE[DETECTORS.fanOut], CONFIG, FIXTURE_PROJECT);
+    assert.equal(item.units.length, item.numbers.redone_runs);
+    assert.deepEqual([...new Set(item.units.map((unit) => unit.seconds))], [item.numbers.median_seconds]);
+    assert.equal(item.units.length * item.numbers.median_seconds, item.saving.seconds);
+  });
+
   test('serial: a re-run of one process is not a serial pair, and a chain of three counts once', () => {
     const rerun = NEGATIVE.filter((row) => row.item_key.endsWith('serial-rerun-negative'));
     assert.equal(rerun.length, 2);

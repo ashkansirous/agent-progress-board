@@ -196,6 +196,22 @@ describe("report_progress with a cost", () => {
     expect((await env.DB.prepare("SELECT peak_context FROM step_runs").first<{ peak_context: number }>())?.peak_context).toBe(800);
   });
 
+  it("stored step_runs times change only when seq rises (Slice 65 6b)", async () => {
+    const first = { ...COST, writer: "w1", seq: 4 };
+    await callTool("report_progress", { ...BASE, steps: [doneStep("a", first)] });
+    const later = { started_at: new Date(Date.now() - 10 * 60_000).toISOString(), done_at: new Date(Date.now() - 2 * 60_000).toISOString() };
+    const times = () => env.DB.prepare("SELECT started_at, ended_at, seq FROM step_runs").first<{ started_at: string; ended_at: string; seq: number }>();
+    const before = await times();
+    await callTool("report_progress", { ...BASE, steps: [doneStep("a", { ...first, seq: 4 }, later)] });
+    await callTool("report_progress", { ...BASE, steps: [doneStep("a", { ...first, seq: 3 }, later)] });
+    expect(await times(), "an equal or lower seq leaves the times as stored").toEqual(before);
+    await callTool("report_progress", { ...BASE, steps: [doneStep("a", { ...first, seq: 5 }, later)] });
+    const after = await times();
+    expect(after?.seq).toBe(5);
+    expect(after?.started_at).toBe(later.started_at);
+    expect(after?.ended_at).toBe(later.done_at);
+  });
+
   it("a rerun with fewer compactions replaces the old count with its own (review check #9)", async () => {
     await callTool("report_progress", { ...BASE, steps: [doneStep("a", { ...COST, writer: "w1", seq: 1 })] });
     await callTool("report_progress", { ...BASE, steps: [doneStep("a", { ...COST, compactions: 0, writer: "w1", seq: 2 })] });

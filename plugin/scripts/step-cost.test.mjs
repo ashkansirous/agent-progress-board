@@ -3,7 +3,7 @@
 // Run: node --test "plugin/**/*.test.mjs"
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { taskRowId } from './hooks/background-agents.mjs';
@@ -507,56 +507,67 @@ describe('one writer, and files that do not pile up', () => {
     board.server.close();
   });
 
-  test('a lock replaced between the staleness checks and the rename is put back, never stolen (Slice 78)', async () => {
+  test('the lock is a directory holding its owner\'s token, and release removes it (Slice 84)', async () => {
     const { board, root } = await session();
     const lock = join(root, 'sess-1.cost.lock');
-    writeFileSync(lock, 'dead-hooks-token');
+    const token = takeLock(lock);
+    assert.notEqual(token, '');
+    assert.equal(statSync(lock).isDirectory(), true);
+    assert.equal(readFileSync(join(lock, 'owner'), 'utf8'), token);
+    assert.equal(takeLock(lock), '', 'a second hook does not get a held lock');
+    board.server.close();
+  });
+
+  test('two takers racing on a stale lock never both hold it (Slice 84)', async () => {
+    const { board, root } = await session();
+    const lock = join(root, 'sess-1.cost.lock');
+    mkdirSync(lock);
+    writeFileSync(join(lock, 'owner'), 'dead-hooks-token');
+    const dead = new Date(Date.now() - 60 * 1000);
+    utimesSync(lock, dead, dead);
+    let rival = 'not run';
+    const racing = () => { rival = takeLock(lock); }; // a second hook arrives while the first is stealing
+    const first = takeLock(lock, racing);
+    assert.equal(rival, '', 'the rival cannot steal or take the lock while the first holds the steal guard');
+    assert.notEqual(first, '', 'the first hook gets the lock once the stale one is removed');
+    assert.equal(readFileSync(join(lock, 'owner'), 'utf8'), first, 'the lock is the first hook\'s alone');
+    assert.deepEqual(readdirSync(root).filter((name) => name.endsWith('.steal')), [], 'the steal guard is released');
+    board.server.close();
+  });
+
+  test('a lock replaced between the two staleness checks is never removed (Slice 84)', async () => {
+    const { board, root } = await session();
+    const lock = join(root, 'sess-1.cost.lock');
+    mkdirSync(lock);
+    writeFileSync(join(lock, 'owner'), 'dead-hooks-token');
     const dead = new Date(Date.now() - 60 * 1000);
     utimesSync(lock, dead, dead);
     let calls = 0;
     const replace = () => {
       calls += 1;
-      rmSync(lock);
-      writeFileSync(lock, 'live-hooks-token');
+      rmSync(lock, { recursive: true });
+      mkdirSync(lock);
+      writeFileSync(join(lock, 'owner'), 'live-hooks-token');
     };
     assert.equal(takeLock(lock, replace), '', 'the waiting hook does not get a lock a live hook just made');
     assert.equal(calls, 1);
-    assert.equal(readFileSync(lock, 'utf8'), 'live-hooks-token', 'the fresh lock is still there with its owner\'s token');
-    assert.deepEqual(readdirSync(root).filter((name) => name.includes('.stale-')), [], 'the moved file is removed');
+    assert.equal(readFileSync(join(lock, 'owner'), 'utf8'), 'live-hooks-token', 'the fresh lock stands with its owner\'s token');
+    assert.deepEqual(readdirSync(root).filter((name) => name.endsWith('.steal')), []);
     board.server.close();
   });
 
-  test('a put-back that meets a newer lock leaves it alone (Slice 78 review #4)', async () => {
+  test('a steal guard left by a killed hook is cleared once it is stale (Slice 84)', async () => {
     const { board, root } = await session();
     const lock = join(root, 'sess-1.cost.lock');
-    writeFileSync(lock, 'dead-hooks-token');
+    const guard = `${lock}.steal`;
     const dead = new Date(Date.now() - 60 * 1000);
+    mkdirSync(lock);
+    mkdirSync(guard);
     utimesSync(lock, dead, dead);
-    const replace = () => {
-      rmSync(lock);
-      writeFileSync(lock, 'live-hooks-token');
-      return () => writeFileSync(lock, 'newer-hooks-token');
-    };
-    assert.equal(takeLock(lock, replace), '');
-    assert.equal(readFileSync(lock, 'utf8'), 'newer-hooks-token', 'the newer lock stands, the moved one is dropped');
-    assert.deepEqual(readdirSync(root).filter((name) => name.includes('.stale-')), []);
-    board.server.close();
-  });
-
-  test('a moved lock with an empty token is dropped, never put back (Slice 78 review #3)', async () => {
-    const { board, root } = await session();
-    const lock = join(root, 'sess-1.cost.lock');
-    writeFileSync(lock, 'dead-hooks-token');
-    const dead = new Date(Date.now() - 60 * 1000);
-    utimesSync(lock, dead, dead);
-    const replace = () => {
-      rmSync(lock);
-      writeFileSync(lock, '');
-    };
-    const token = takeLock(lock, replace);
-    assert.notEqual(token, '', 'with no empty lock put back, the waiting hook gets the lock on its next try');
-    assert.equal(readFileSync(lock, 'utf8'), token, 'the lock holds the new owner\'s token, not an empty one');
-    assert.deepEqual(readdirSync(root).filter((name) => name.includes('.stale-')), []);
+    utimesSync(guard, dead, dead);
+    const token = takeLock(lock);
+    assert.notEqual(token, '', 'a dead guard never blocks the lock for good');
+    assert.equal(existsSync(guard), false);
     board.server.close();
   });
 

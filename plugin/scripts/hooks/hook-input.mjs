@@ -228,10 +228,11 @@ function removeCostFiles(id, root) {
   const safe = safeId(id);
   if (!safe) return;
   const own = new Set([`${safe}${COST_SUFFIX}`, `${safe}${COST_LOCK_SUFFIX}`]);
-  const staleLock = `${safe}${COST_LOCK_SUFFIX}.stale-`; // a lock renamed by stealIfStale whose hook died before removing it (Slice 79)
+  const stealGuard = `${safe}${COST_LOCK_SUFFIX}.steal`; // the steal guard directory of a hook that died while holding it (Slice 84)
+  const staleLock = `${safe}${COST_LOCK_SUFFIX}.stale-`; // a lock file renamed away by the pre-Slice-84 steal whose hook died before removing it (Slice 79)
   try {
     for (const name of readdirSync(root)) {
-      if (own.has(name) || name.startsWith(staleLock) || (name.startsWith(`${safe}${COST_STATE_INFIX}`) && name.endsWith('.json'))) rmSync(join(root, name), { force: true });
+      if (own.has(name) || name === stealGuard || name.startsWith(staleLock) || (name.startsWith(`${safe}${COST_STATE_INFIX}`) && name.endsWith('.json'))) rmSync(join(root, name), { recursive: true, force: true }); // the lock and the guard are directories
     }
   } catch { /* no state folder, or a file held: the next call retries */ }
 }

@@ -13,11 +13,11 @@
 //   it), and on a finished agent's row (the agent's whole transcript, timed by its observed start and stop).
 // - A transcript state keeps per-step aggregates for the requests it has settled and, as a window, only the newest requests
 //   (the last HOLD_MS of transcript time, where a streamed line may still add to a request): its size does not grow with the session.
-// - Read, compute and write run under one create-exclusive lock file per session (`<id>.cost.lock`): a hook that cannot get it
+// - Read, compute and write run under one lock directory per session, made with `mkdirSync` (`<id>.cost.lock`, Slice 84): a hook that cannot get it
 //   within LOCK_WAIT_MS skips its cost (fail open); the offset only moves under the lock, so the next hook carries it.
 // Local files only, never prints, fails open (every error leaves the costs as they were).
 import { Buffer } from 'node:buffer';
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { safeId, stateRoot } from './report-progress.mjs';
@@ -35,6 +35,8 @@ const HOLD_MS = 2 * 60 * 1000; // a request newer than the transcript's latest l
 const LOCK_WAIT_MS = 500; // how long a hook waits for the session's cost lock before it skips its cost
 const LOCK_STALE_MS = 15 * 1000; // a lock older than this belongs to a hook that died: every hook that takes it is killed after 5 s (plugin/hooks/hooks.json)
 const LOCK_RETRY_MS = 25;
+const STEAL_SUFFIX = '.steal'; // the guard directory beside the lock that one hook at a time holds while it removes a stale lock (Slice 84)
+const LOCK_OWNER = 'owner'; // the file in the lock directory that holds its owner's token
 const MODELS_MAX = 20; // the board's limit of models in one cost
 const MODEL_NAME_MAX = 120; // the board's limit of one model name: a longer one is cut here so the board never drops the cost
 const WRITER_HASH_LENGTH = 16;
@@ -389,73 +391,77 @@ function lockFile(id, root) {
 
 const newToken = () => `${process.pid}-${randomUUID()}`;
 
+// The lock is a directory (Slice 84): `mkdirSync` is atomic and fails for every hook but one, and the directory's mtime (set when it is made)
+// is its age, so there is no moment with a lock that exists but is not yet readable. Its owner token is the file `owner` inside it.
 // A lock is stale only when its holder is dead (Decision 12): every hook that takes it has a timeout far below LOCK_STALE_MS, so an older
-// lock belongs to a killed process. It is stolen by renaming it to a unique name and deleting that: of several hooks that find it stale
-// only one rename succeeds, and the others get ENOENT. The checks before the rename cannot close the gap to it (a hook may replace the lock
-// in between, Slice 78), so the moved file is checked again: its owner token and mtime are read from the file actually moved. A lock that
-// turns out fresh is put back create-exclusive (never over a lock a third hook made since: then the moved one is dropped, as that hook's wins).
-// `between` is a test seam, called after the checks and before the rename; production passes none.
+// lock belongs to a killed process. A rename-and-put-back could never close the gap between its checks and the removal (Slices 78, 84), so the
+// steal itself is exclusive: only the hook that holds the steal guard (`<lock>.steal`, also a directory made with `mkdirSync`) judges the lock
+// stale a second time and removes it; every other hook just keeps waiting. A lock a live hook made meanwhile fails that second check.
+// `between` is a test seam, called with the guard held, after the first check and before the second; production passes none.
 function stealIfStale(file, between) {
+  const guard = `${file}${STEAL_SUFFIX}`;
   try {
-    const seen = statSync(file);
-    if (Date.now() - seen.mtimeMs <= LOCK_STALE_MS) return;
-    const again = statSync(file);
-    if (again.ino !== seen.ino || again.mtimeMs !== seen.mtimeMs) return;
-    const afterMove = between ? between() : undefined;
-    const moved = `${file}.stale-${newToken()}`;
-    renameSync(file, moved);
-    if (typeof afterMove === 'function') afterMove();
-    try {
-      if (Date.now() - statSync(moved).mtimeMs <= LOCK_STALE_MS) putBack(moved, file);
-    } finally {
-      rmSync(moved, { force: true });
-    }
-  } catch { /* gone already, or another hook won the steal: the next try decides */ }
+    mkdirSync(guard);
+  } catch {
+    dropDeadGuard(guard);
+    return;
+  }
+  try {
+    if (!isStale(file)) return;
+    if (between) between();
+    if (isStale(file)) rmSync(file, { recursive: true, force: true });
+  } catch { /* gone already: the next try decides */ } finally {
+    rmSync(guard, { recursive: true, force: true });
+  }
 }
 
-// Restores a fresh lock this hook moved by mistake, with its owner's token, create-exclusive: EEXIST (a newer lock) leaves that lock alone.
-// An empty token is a lock its holder had created but not yet written to (the holder's write went into the moved file): it is dropped, never put back.
-function putBack(moved, file) {
-  const token = readFileSync(moved, 'utf8');
-  if (token === '') return;
+// A stale lock is judged on its own age; one that is gone or fresh is not stale.
+function isStale(path) {
   try {
-    const fd = openSync(file, 'wx');
-    try {
-      writeSync(fd, token);
-    } finally {
-      closeSync(fd);
-    }
-  } catch { /* another hook made a lock meanwhile: it stands */ }
+    return Date.now() - statSync(path).mtimeMs > LOCK_STALE_MS;
+  } catch {
+    return false;
+  }
 }
 
-// The token written into the lock file once made (create-exclusive), or '' when another hook still holds it after LOCK_WAIT_MS.
+// A guard left by a hook that was killed inside the few statements it covers is removed once it is as old as a dead lock. This check-then-remove
+// is not atomic: only when a hook was killed holding the guard and several hooks clear it in the same instant can two of them both hold a guard,
+// and then (with a lock that went stale meanwhile) both run the steal. The guarantee is therefore "never both hold the lock, except in that
+// double-failure case"; the second staleness check in `stealIfStale` still keeps a fresh lock safe in every other interleaving.
+function dropDeadGuard(guard) {
+  if (isStale(guard)) rmSync(guard, { recursive: true, force: true });
+}
+
+// The token written into the lock directory once made, or '' when another hook still holds it after LOCK_WAIT_MS.
 // `between` is passed to stealIfStale in tests only.
 function takeLock(file, between) {
   const deadline = Date.now() + LOCK_WAIT_MS;
   const token = newToken();
   mkdirSync(dirname(file), { recursive: true });
-  for (;;) {
+  for (let lastTry = false; ; ) {
     try {
-      const fd = openSync(file, 'wx');
+      mkdirSync(file);
       try {
-        writeSync(fd, token);
-      } finally {
-        closeSync(fd);
+        writeFileSync(join(file, LOCK_OWNER), token);
+      } catch (error) {
+        rmSync(file, { recursive: true, force: true });
+        throw error;
       }
       return token;
     } catch (error) {
       if (!['EEXIST', 'EPERM', 'EBUSY', 'EACCES'].includes(error && error.code)) return '';
       stealIfStale(file, between);
     }
-    if (Date.now() >= deadline) return '';
-    pause(LOCK_RETRY_MS);
+    if (lastTry) return '';
+    if (Date.now() >= deadline) lastTry = true; // one more try after the deadline: a steal that ate the wait still gets its lock
+    else pause(LOCK_RETRY_MS);
   }
 }
 
 // Deletes the lock only while it still holds this hook's token: a slow holder never deletes the lock of the hook that stole it.
 function releaseLock(file, token) {
   try {
-    if (readFileSync(file, 'utf8') === token) rmSync(file, { force: true });
+    if (readFileSync(join(file, LOCK_OWNER), 'utf8') === token) rmSync(file, { recursive: true, force: true });
   } catch { /* already gone */ }
 }
 

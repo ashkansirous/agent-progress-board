@@ -1,10 +1,12 @@
 ### Slice 75 — Review follow-ups still open in Slices 29, 44, 60, 65, 69, 70 (low)
 
-*Planned 2026-12-02 (plan cleanup); not built.*
+*In progress (wave 2026-12-03), draft PR.*
 
 **Product:** Shared (board and plugin)
 
-**Touches:** `plugin/scripts/step-cost.mjs`, `plugin/scripts/background-agents.mjs`, `plugin/scripts/session-done.mjs`, `plugin/scripts/optimiser/detectors.mjs`, `src/mcp/schemas.ts`, `src/mcp/tools.ts`, `src/domain/stepTypes.ts`, `src/application/fixes.ts`, `src/domain/impact.ts`, `web/src/SessionCards.tsx`, and the tests beside each.
+**Touches:** `plugin/scripts/step-cost.mjs`, `plugin/scripts/hooks/background-agents.mjs`, `plugin/scripts/hooks/session-done.mjs`, `plugin/scripts/optimiser/detectors.mjs`, `src/mcp/schemas.ts`, `src/mcp/tools.ts`, `src/domain/stepTypes.ts`, `src/application/fixes.ts`, `src/application/board.ts`, `src/domain/impact.ts`, `src/domain/docSync.ts`, `web/src/SessionCards.tsx`, `web/src/cards.ts`, `plugin/hooks/hooks.json`, `plugin/scripts/step-cost.test.mjs`, `migrations/0016_*.sql`, and the tests beside each.
+
+**Migrations:** 0016
 
 Each item was re-read on origin/main on 2026-12-02 and is real and low (no crash, data loss, security, privacy or loading defect). Source lists stay in the named slice files.
 

@@ -34,6 +34,7 @@ function sentenceKey(rates: { before: number; since: number; change: number | nu
 function noteOf(impact: ConsumptionImpactDto, rates: ConsumptionRatesDto, measure: Measure, view: UsageView): string {
   const { t } = view;
   const { name } = impact;
+  // `early_read` is also set when the before window is short; the page copy stays "an early read", as the mock has it (Slice 77 item 6).
   const hours = [t("consImpactHours", { hours: Math.max(1, Math.round(impact.hours_of_data)) }) + (impact.early_read ? t("consImpactEarly") : "")];
   const partial = impact.partial ? [t("consImpactPartial")] : [];
   if (!impact.has_earlier_runs) return [t("consImpactNoEarlier", { name }), ...hours, ...partial].join(" · ");

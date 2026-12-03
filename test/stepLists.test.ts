@@ -10,6 +10,11 @@ describe("the step-list read's index (Slice 60)", () => {
     const lines = results.map((row) => row.detail);
     expect(lines.join("\n")).toMatch(/SEARCH items USING INDEX idx_items_steps_updated \(updated_at>/);
   });
+
+  it("Slice 77: the unread full index idx_items_updated_at is gone", async () => {
+    const index = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_items_updated_at'").first();
+    expect(index).toBeNull();
+  });
 });
 
 describe("counts after a report (Slice 60 Decision 2)", () => {

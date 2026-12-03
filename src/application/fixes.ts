@@ -74,6 +74,17 @@ function targetsOf(input: ReportFixInput): FixTarget[] {
   });
 }
 
+const APPLIED_NOTE = "Applied by ";
+
+/** The details with `note` in front: kept as is when already a line, replacing an earlier fix's first "Applied by" line, else put in front. */
+function appliedDetails(details: string | null, note: string): string {
+  if (details === null || details === "") return note;
+  const lines = details.split("\n");
+  if (lines.includes(note)) return details;
+  if (lines[0]?.startsWith(APPLIED_NOTE)) return [note, ...lines.slice(1)].join("\n");
+  return `${note}\n\n${details}`;
+}
+
 /** Marks the finding card done through the one application upsert, with no close marker (Decision 6); false when there is no live finding card. */
 async function markApplied(repo: ItemRepository, findingKey: string, link: string, clock: Clock): Promise<boolean> {
   const { item: card, archivedAt } = await repo.findWithArchive(findingKey);
@@ -81,9 +92,8 @@ async function markApplied(repo: ItemRepository, findingKey: string, link: strin
   if (card === null || archivedAt !== null || card.type !== APPLIED_CARD_TYPE) return false;
   if (card.status === ItemStatus.Done) return true;
   // The card keeps its own `why` (the estimated saving); the note goes in front of its details, which keep the process line.
-  // A reopened finding keeps the line of the earlier fix; the same note is never put in front twice.
-  const note = `Applied by ${link}`;
-  const details = card.details_md?.split("\n").includes(note) ? card.details_md : `${note}${card.details_md ? `\n\n${card.details_md}` : ""}`;
+  // A reopened finding: the same note is never put in front twice, and another PR's fix replaces the first line (Slice 77).
+  const details = appliedDetails(card.details_md, `${APPLIED_NOTE}${link}`);
   try {
     await reportProgress(repo, { key: findingKey, status: ItemStatus.Done, details_md: details, source: APPLIED_SOURCE }, clock);
     return true;
@@ -101,10 +111,13 @@ export async function reportFix(repo: ItemRepository & FixRepository, input: Rep
   const now = clock.now();
   // The first report wins: a repeat marks and answers from the stored fix, never from its own (possibly edited) time or targets,
   // so a retry whose own time is skewed is not refused when the fix is already stored.
+  // The targets are validated on a repeat too (a malformed retry is refused); the stored fix is read once.
+  const targets = targetsOf(input);
   const earlier = await repo.fixByKey(input.key);
-  const fix: Fix = earlier ?? { key: input.key, merged_at: mergedAtOf(input.merged_at, now), link: input.link, title: input.title, targets: targetsOf(input), reported_at: now.toISOString() };
+  const fix: Fix = earlier ?? { key: input.key, merged_at: mergedAtOf(input.merged_at, now), link: input.link, title: input.title, targets, reported_at: now.toISOString() };
   const stored = earlier ? false : await repo.saveFix(fix);
-  const kept = stored ? fix : ((await repo.fixByKey(fix.key)) ?? fix);
+  // Only a lost race (saveFix kept the other writer's row) needs a second read.
+  const kept = earlier ?? (stored ? fix : ((await repo.fixByKey(fix.key)) ?? fix));
   const keys = kept.targets.filter(isFindingTarget).map((target) => target.finding_key);
   const applied: string[] = [];
   const notMarked: string[] = [];

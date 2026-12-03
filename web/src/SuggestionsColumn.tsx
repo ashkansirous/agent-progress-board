@@ -102,6 +102,7 @@ export function appliedLines(suggestion: SuggestionDto, view: UsageView): { pred
   if (applied.hours_of_data === null) return { predicted, measured: t("sugMeasuredWait") };
   if (applied.measured_change === null) return { predicted, measured: t("sugMeasuredNone") };
   const n = Math.abs(Math.round(applied.measured_change * PERCENT));
+  // `early_read` is also set when the before window is short; the page copy stays "an early read", as the mock has it (Slice 77 item 6).
   const params = { n, hours: Math.floor(applied.hours_of_data), early: applied.early_read ? t("sugEarly") : "" };
   const key: StringKey = n === 0 ? "sugMeasuredSame" : applied.measured_change < 0 ? "sugMeasuredDown" : "sugMeasuredUp";
   return { predicted, measured: t(key, params) };

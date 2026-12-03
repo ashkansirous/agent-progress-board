@@ -211,6 +211,8 @@ export function impactOf(input: ImpactInput): Impact | null {
   const rateSinceHours = input.since_start == null ? sinceHours : (now - Math.max(merged, Date.parse(input.since_start))) / MS_PER_HOUR;
   return {
     hours_of_data: sinceHours,
+    // One flag for two causes: little time since the merge, or a short before window (the board held less than EARLY_READ_HOURS
+    // of earlier runs). The page copy stays "an early read", as the mock has it (Slice 77 item 6).
     early_read: sinceHours < EARLY_READ_HOURS || (before.length > 0 && beforeHours < EARLY_READ_HOURS),
     has_earlier_runs: before.length > 0 && beforeHours > 0,
     has_runs_since: since.length > 0,

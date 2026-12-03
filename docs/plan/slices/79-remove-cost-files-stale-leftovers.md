@@ -1,6 +1,6 @@
 # Slice 79 — removeCostFiles leaves .stale- files (low)
 
-*Built 2026-12-03, PR #278, not merged.*
+*Built 2026-12-03, merged as PR #278 (420ffca).*
 
 **Product:** Shared (plugin)
 

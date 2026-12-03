@@ -81,3 +81,4 @@ Rows moved out of `plan.md`'s status table once built.
 | 76 | Steady plugin tests and sync-docs reads under load | built (merged 2026-12-03; live check open) | #269 | | [76](../slices/76-steady-plugin-tests-and-sync-docs-reads.md) |
 | 77 | Open nits F1-F9 from Slice 75 review | built (merged 2026-12-03; migration 0017 drops `idx_items_updated_at`) | #272 | | [77](../slices/77-open-nits-from-slice-75-review.md) |
 | 78 | Close the stealIfStale race in the step-cost lock | built (merged 2026-12-03; race narrowed, not fully closed) | #276 | | [78](../slices/78-close-steal-if-stale-race.md) |
+| 79 | removeCostFiles leaves .stale- files | built (merged 2026-12-03; plugin-only) | #278 | | [79](../slices/79-remove-cost-files-stale-leftovers.md) |

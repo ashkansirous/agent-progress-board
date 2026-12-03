@@ -80,3 +80,4 @@ Rows moved out of `plan.md`'s status table once built.
 | 75 | Review follow-ups still open in Slices 29, 44, 60, 65, 69, 70 | built (merged 2026-12-03; item 4 check open) | #268 | | [75](../slices/75-review-follow-ups-29-44-60-65-69-70.md) |
 | 76 | Steady plugin tests and sync-docs reads under load | built (merged 2026-12-03; live check open) | #269 | | [76](../slices/76-steady-plugin-tests-and-sync-docs-reads.md) |
 | 77 | Open nits F1-F9 from Slice 75 review | built (merged 2026-12-03; migration 0017 drops `idx_items_updated_at`) | #272 | | [77](../slices/77-open-nits-from-slice-75-review.md) |
+| 78 | Close the stealIfStale race in the step-cost lock | built (merged 2026-12-03; race narrowed, not fully closed) | #276 | | [78](../slices/78-close-steal-if-stale-race.md) |

@@ -1,6 +1,6 @@
 # Slice 78 — Close the stealIfStale race in the step-cost lock (low)
 
-*Built 2026-12-03, PR #276, not merged.*
+*Built 2026-12-03, merged as PR #276 (83c49f5).*
 
 **Product:** Shared (plugin)
 
@@ -46,7 +46,7 @@ No outside wait.
 
 ## Outstanding work
 
-- `removeCostFiles` in `plugin/scripts/hooks/hook-input.mjs` leaves `.stale-` files (a hook killed between rename and remove) that session cleanup never deletes; tiny (from high review finding 5).
+- `removeCostFiles` in `plugin/scripts/hooks/hook-input.mjs` leaves `.stale-` files (a hook killed between rename and remove) that session cleanup never deletes; tiny (from high review finding 5). Now [Slice 79](79-remove-cost-files-stale-leftovers.md).
 
 #### Not yet verified
 

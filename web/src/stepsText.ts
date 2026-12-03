@@ -195,15 +195,15 @@ export function breachText(step: Step, t: Translate): string | null {
 }
 
 /** A breach of a kind this page can word; a newer Worker's unknown kind is skipped so a later real breach still shows. */
-function hasShownBreach(step: Step): boolean {
-  return breachText(step, translator()) !== null;
+function hasShownBreach(step: Step, t: Translate): boolean {
+  return breachText(step, t) !== null;
 }
 
 /** The first step in the tree (parents before their children) that is over its budget and, when `running`, still active. */
-function findBreach(steps: readonly Step[], running: boolean): Step | null {
+function findBreach(steps: readonly Step[], running: boolean, t: Translate): Step | null {
   for (const step of steps) {
-    if (hasShownBreach(step) && (!running || step.state === StepState.Active)) return step;
-    const inside = findBreach(step.children, running);
+    if (hasShownBreach(step, t) && (!running || step.state === StepState.Active)) return step;
+    const inside = findBreach(step.children, running, t);
     if (inside) return inside;
   }
   return null;
@@ -211,7 +211,8 @@ function findBreach(steps: readonly Step[], running: boolean): Step | null {
 
 /** The step over its budget for the tile and the card's own line: a running step's breach first, else the first in tree order. */
 export function firstBreach(steps: readonly Step[]): Step | null {
-  return findBreach(steps, true) ?? findBreach(steps, false);
+  const t = translator();
+  return findBreach(steps, true, t) ?? findBreach(steps, false, t);
 }
 
 /**

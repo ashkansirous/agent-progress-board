@@ -1,6 +1,6 @@
 # Slice 84 — Step-cost lock: close the gap Slice 78 left (low)
 
-*Planned (feedback loop, night 2026-12-03-2144).*
+*In progress (wave 2026-12-03), draft PR.*
 
 **Product:** Shared (plugin)
 

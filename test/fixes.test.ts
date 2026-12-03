@@ -111,6 +111,24 @@ describe("report_fix", () => {
     expect(lines).toEqual([`Applied by ${PR}`]);
   });
 
+  it("a reopened finding fixed by another PR has its first \"Applied by\" line replaced, the process line kept (Slice 77)", async () => {
+    await seedFinding(FINDING);
+    const before = await card(FINDING);
+    await callTool("report_fix", FIX);
+    await callTool("report_progress", { key: FINDING, status: "open" });
+    const other = "https://github.com/example/repo/pull/99";
+    await callTool("report_fix", { ...FIX, key: `${FIX_KEY}-2`, link: other });
+    const details = (await card(FINDING))?.details_md ?? "";
+    expect(details).toBe(`Applied by ${other}\n\n${before?.details_md}`);
+  });
+
+  it("a repeat with malformed targets is refused, though the fix is stored (Slice 77)", async () => {
+    await seedFinding(FINDING);
+    await callTool("report_fix", FIX);
+    const again = await callTool("report_fix", { ...FIX, targets: [{ finding_key: "  " }] });
+    expect(again.isError).toBe(true);
+  });
+
   it("an archived finding, even a done one, is not marked and not reported applied (Slice 75)", async () => {
     await seedFinding(FINDING, "done");
     await env.DB.prepare("UPDATE items SET archived_at = ?2 WHERE key = ?1").bind(FINDING, MERGED).run();

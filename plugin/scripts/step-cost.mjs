@@ -532,14 +532,15 @@ export function withCosts(steps, id, root, now = Date.now()) {
     taken.add(task);
     return { cost: running[task.taskId] };
   };
+  const costedFirst = (list) => [...list].sort((a, b) => Number(Boolean(costs[b.taskId])) - Number(Boolean(costs[a.taskId])));
   const taskFor = (step, top) => {
     const own = tasks.find((task) => step.id === taskRowId(task.taskId));
     if (own || !top || String(step.id || '').startsWith(TASK_ID_PREFIX)) return own && costs[own.taskId] ? own : undefined;
     // Only a task this step can use is taken: an earlier pending step of the same label leaves it for a later done one.
     // The matcher takes the first task of the step's own name, so costed tasks go first: of two tasks with one name the costed
     // one is used; an uncosted task of the own name still beats a costed task that only holds the name as a former one (Slice 75).
-    const free = tasks.filter((task) => !taken.has(task) && finishedRow(step, task)).sort((a, b) => Number(Boolean(costs[b.taskId])) - Number(Boolean(costs[a.taskId])));
-    const at =matchTaskIndex(free, step.label); // the one matcher (Slice 60 Decision 5)
+    const free = costedFirst(tasks.filter((task) => !taken.has(task) && finishedRow(step, task)));
+    const at = matchTaskIndex(free, step.label); // the one matcher (Slice 60 Decision 5)
     if (at < 0) return undefined;
     taken.add(free[at]);
     return costs[free[at].taskId] ? free[at] : undefined;

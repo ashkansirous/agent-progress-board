@@ -101,14 +101,13 @@ function withoutStatus(body) {
 }
 
 // The session's background agents: a read only (Slice 75).
-function currentAgents(input, id, root, now) {
-  return readBackgroundAgents(input, now, readStoppedAt(id, root));
+function currentAgents(input, stopped, now) {
+  return readBackgroundAgents(input, now, stopped);
 }
 
 // An agent that is working again after its stop was resumed: its stop file is deleted (only its own), so a later stop
 // writes a new time. Its own step, apart from the read above (Slice 75).
-function forgetResumedStops(agents, id, root) {
-  const stopped = readStoppedAt(id, root);
+function forgetResumedStops(agents, stopped, id, root) {
   for (const agent of agents) {
     if (agent.state === AGENT_STATE.active && Object.hasOwn(stopped, agent.id)) removeStoppedAgent(id, agent.id, root);
   }
@@ -256,10 +255,10 @@ async function startCard(input, env, goal, root, now, options) {
 // With no agent folder to look in (no usable transcript_path) nothing is known about the recorded agents: no plain rows.
 // An agent that has stopped (SubagentStop) gets no plain row: it is not running, whatever its files say (Slice 47 4a).
 function knownAgents(input, id, root, parents, starts, now) {
-  const listed = currentAgents(input, id, root, now);
-  forgetResumedStops(listed, id, root);
+  const stopped = readStoppedAt(id, root); // read once and passed on (Slice 77); a resumed agent is in `listed`, so its deleted file changes nothing below
+  const listed = currentAgents(input, stopped, now);
+  forgetResumedStops(listed, stopped, id, root);
   if (!subagentsDir(input)) return listed;
-  const stopped = readStoppedAt(id, root);
   const missing = Object.keys(parents).filter((agentId) => !listed.some((agent) => agent.id === agentId)
     && !Object.hasOwn(stopped, agentId)
     && now - (starts[agentId] ?? -Infinity) <= PENDING_AGENT_MS && !hasAgentMeta(input, agentId));

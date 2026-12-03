@@ -60,6 +60,32 @@ describe('what each finding says', () => {
     assert.equal(item.units.length * item.numbers.median_seconds, item.saving.seconds);
   });
 
+  test('fan-out: a median that is a half second is rounded once, so headline, units and saving agree (Slice 77)', () => {
+    const run = (label, seconds, at) => ({ item_key: 'p/x', project: 'p', step_id: `${label}${at}`, label, process: 'a/proc', started_at: `2026-11-16T10:0${at}:00.000Z`, done_at: new Date(Date.parse(`2026-11-16T10:0${at}:00.000Z`) + seconds * 1000).toISOString(), duration_seconds: seconds, counts: null, cost: null });
+    const rows = [run('A', 10, 0), run('A', 11, 1), run('B', 10, 2), run('B', 11, 3)];
+    const [item] = detectFanOut(rows, { fanOut: { minSiblings: 2 } }, 'p');
+    assert.equal(item.numbers.median_seconds, 11);
+    assert.deepEqual([...new Set(item.units.map((unit) => unit.seconds))], [11]);
+    assert.equal(item.units.length * item.numbers.median_seconds, item.saving.seconds);
+  });
+
+  test('fan-out: a sub-second median keeps its saving instead of rounding to 0 (Slice 77)', () => {
+    const run = (label, at) => ({ item_key: 'p/x', project: 'p', step_id: `${label}${at}`, label, process: 'a/proc', started_at: `2026-11-16T10:0${at}:00.000Z`, done_at: `2026-11-16T10:0${at}:01.000Z`, duration_seconds: 0.4, counts: null, cost: null });
+    const rows = [run('A', 0), run('A', 1), run('B', 2), run('B', 3)];
+    const [item] = detectFanOut(rows, { fanOut: { minSiblings: 2 } }, 'p');
+    assert.equal(item.numbers.median_seconds, 0.4);
+    assert.deepEqual([...new Set(item.units.map((unit) => unit.seconds))], [0.4]);
+    assert.ok(item.saving.seconds > 0);
+  });
+
+  test('fan-out: the saving is rounded to two decimals, no float noise (Slice 77)', () => {
+    const run = (label, at) => ({ item_key: 'p/x', project: 'p', step_id: `${label}${at}`, label, process: 'a/proc', started_at: `2026-11-16T10:0${at}:00.000Z`, done_at: `2026-11-16T10:0${at}:01.000Z`, duration_seconds: 0.29, counts: null, cost: null });
+    const rows = [run('A', 0), run('A', 1), run('B', 2), run('B', 3), run('C', 4), run('C', 5)];
+    const [item] = detectFanOut(rows, { fanOut: { minSiblings: 2 } }, 'p');
+    assert.equal(item.numbers.redone_runs, 3); // 3 * 0.29 is 0.8699999999999999 in floats
+    assert.equal(item.saving.seconds, 0.87);
+  });
+
   test('serial: a re-run of one process is not a serial pair, and a chain of three counts once', () => {
     const rerun = NEGATIVE.filter((row) => row.item_key.endsWith('serial-rerun-negative'));
     assert.equal(rerun.length, 2);

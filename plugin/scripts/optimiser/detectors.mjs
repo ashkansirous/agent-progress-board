@@ -75,6 +75,8 @@ function finding(detector, project, process, title, rows, numbers, saving, propo
 
 const saving = (seconds, tokens) => ({ seconds, tokens });
 const roundOrNull = (value) => (value === null ? null : Math.round(value));
+// Whole seconds, but a positive median under half a second keeps two decimals so it never collapses to 0 and hides its saving.
+const typicalSeconds = (value) => (value === null ? null : Math.round(value) || Math.round(value * 100) / 100);
 
 // ---- what one run saves (Slice 70) ---------------------------------------------------------------------------
 
@@ -122,14 +124,14 @@ export function detectFanOut(rows, config, project = '') {
     if (worst.length === 0) continue;
     const all = worst.flatMap((group) => group.rows);
     const seconds = known(all.map(secondsOf));
-    const typical = median(seconds);
+    const typical = typicalSeconds(median(seconds)); // rounded once: the headline's median, each unit and the saving all use this value (Slice 77)
     const redone = sum(worst.map((group) => group.rows.length - group.siblings));
     found.push(
       finding(DETECTORS.fanOut, project, process, `${process}: the same step redone across ${worst[0].siblings} siblings`, all, {
-        items: worst.length, largest_group: worst[0].siblings, redone_runs: redone, total_seconds: roundOrNull(sumOrNull(seconds)), median_seconds: roundOrNull(typical),
-      }, saving(typical === null ? null : Math.round(redone * typical), null),
+        items: worst.length, largest_group: worst[0].siblings, redone_runs: redone, total_seconds: roundOrNull(sumOrNull(seconds)), median_seconds: typical,
+      }, saving(typical === null ? null : Math.round(redone * typical * 100) / 100, null), // two decimals: no float noise like 0.8699999999999999 // two decimals: no float noise like 2.0300000000000002
       'Redo only the siblings a change touches; keep the others from the last run instead of rebuilding every one after each change.',
-      worst.flatMap((group) => group.again).map(() => unit(typical, null, null))), // the same median as the headline, one value for both (Slice 75)
+      worst.flatMap((group) => group.again).map(() => unit(typical, null, null))), // the same median as the headline, one value for both (Slice 75, 77)
     );
   }
   return found;

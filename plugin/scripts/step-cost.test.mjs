@@ -272,6 +272,21 @@ describe('the cost goes on the step', () => {
     board.server.close();
   });
 
+  test('Slice 77: the costed former-name holder still gives its cost to the step of its new name, while the uncosted own-name task gets none', async () => {
+    const { board, root, env, transcript, input } = await session();
+    try {
+      writeFileSync(transcript, MAIN);
+      refreshCosts(input(), env, NOW);
+      writeTask('sess-1', { ...TASKS[0], subject: 'Compose text', formerSubjects: ['Write text'] }, root);
+      writeTask('sess-1', { ...TASKS[0], taskId: 't3', subject: 'Write text', startedAt: at(30), doneAt: at(40) }, root); // own name, cost not read yet
+      const [own, renamed] = withCosts([{ id: 'a', label: 'Write text', state: 'done' }, { id: 'b', label: 'Compose text', state: 'done' }], 'sess-1', root);
+      assert.equal('cost' in own, false, 'the own-name task has no cost yet, and the former-name holder is not taken for it');
+      assert.equal(renamed.cost.peak_context, 3002, 'the costed task is left for the step that carries its current name');
+    } finally {
+      board.server.close();
+    }
+  });
+
   test('Slice 75: a costed and an uncosted task of one name, the uncosted one first: the step still gets the cost', async () => {
     const { board, root, env, transcript, input } = await session();
     try {

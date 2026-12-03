@@ -22,7 +22,6 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
-| 80 | Reuse one translator in the step breach check | planned | | | [80](docs/plan/slices/80-reuse-one-translator-in-breach-check.md) |
 
 Notes:
 

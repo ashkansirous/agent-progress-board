@@ -1,6 +1,6 @@
 # Slice 80 — Reuse one translator in the step breach check
 
-*Built 2026-12-03, not merged. Fast tests only; no device run (web page code).*
+*Built and merged 2026-12-03 (PR #282). Fast tests only; no device run (web page code).*
 
 **Product:** Shared (agent-progress-board)
 

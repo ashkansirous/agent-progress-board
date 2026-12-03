@@ -2,6 +2,8 @@
 
 *Planned.*
 
+*Plan cleanup check 2026-12-03: keep open, nothing built. origin/main (de7abf2) still has `.finally(() => process.exit(0))` at `report-progress.mjs:875`, `report-fix.mjs:116`, `usage-tick.mjs:681` (plus a direct-run guard at `:67`), `hooks/session-done.mjs:429`, `hooks/session-waiting.mjs:132`. Only `optimise.mjs` was fixed (Slice 81). All four work items are open and are this slice's own work; no outside waits.*
+
 **Product:** Shared (plugin)
 
 **Touches:** `plugin/scripts/report-progress.mjs`, `plugin/scripts/report-fix.mjs`, `plugin/scripts/usage-tick.mjs`, `plugin/scripts/hooks/session-done.mjs`, `plugin/scripts/hooks/session-waiting.mjs` and their tests.

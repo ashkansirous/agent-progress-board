@@ -1,12 +1,12 @@
 # Slice 77 — Open nits F1-F9 from Slice 75 review (low)
 
-*Planned 2026-12-03, not started. The nits come from the Follow-ups block of [Slice 75](75-review-follow-ups-29-44-60-65-69-70.md).*
+*In progress (wave 2026-12-03), draft PR. The nits come from the Follow-ups block of [Slice 75](75-review-follow-ups-29-44-60-65-69-70.md).*
 
 **Product:** Shared (board and plugin)
 
 **Migrations:** none, except item 5: dropping `idx_items_updated_at` (0013) needs a new migration; if the check shows the index is still read, record why both indexes stay and add none.
 
-**Touches:** `plugin/scripts/step-cost.mjs`, `src/application/fixes.ts`, `src/infrastructure/d1Repository.ts`, `src/domain/impact.ts`, `web/src/ImpactTile.tsx`, `web/src/SuggestionsColumn.tsx`, `detectors.mjs`, `plugin/scripts/hooks/session-done.mjs`, and the tests beside them.
+**Touches:** `plugin/scripts/step-cost.mjs`, `src/application/fixes.ts`, `src/infrastructure/d1Repository.ts`, `src/domain/impact.ts`, `web/src/ImpactTile.tsx`, `web/src/SuggestionsColumn.tsx`, `plugin/scripts/optimiser/detectors.mjs`, `plugin/scripts/hooks/session-done.mjs`, a new `migrations/0017_*.sql` only for item 5, and the tests beside them.
 
 ## Work
 

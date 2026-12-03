@@ -1,9 +1,11 @@
+/* global process, URL */
 // Tests for report-fix.mjs. A fake `gh` (a function) and a local fake HTTP board stand in for GitHub and the board.
 // Run: node --test "plugin/**/*.test.mjs"
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { fixKeyOf, main, pullOf, targetsOf } from './report-fix.mjs';
-import { TEST_TOKEN, callsOf, cleanUpAfterTests, startFakeBoard } from './test-helpers.mjs';
+import { fileURLToPath } from 'node:url';
+import { TEST_TOKEN, callsOf, cleanUpAfterTests, envFor, runNode, startFakeBoard } from './test-helpers.mjs';
 
 cleanUpAfterTests();
 
@@ -89,5 +91,14 @@ describe('main', () => {
     board.requests.length = 0;
     await main([PR], {}, { gh: gh(JSON.stringify({ mergedAt: '2026-12-01T10:00:00Z', title: 'T', body: 'Fix for: slice/review' })) });
     assert.equal(board.requests.length, 0);
+  });
+});
+
+describe('command line (Slice 83)', () => {
+  test('the child process ends with exit 0 and no process.exit, with the board unreachable', async () => {
+    const script = fileURLToPath(new URL('./report-fix.mjs', import.meta.url));
+    const result = await runNode(script, [PR], envFor('http://127.0.0.1:1', process.cwd(), { AGENT_BOARD_GH: process.execPath }));
+    assert.equal(result.code, 0);
+    assert.equal(`${result.stdout}${result.stderr}`.includes(TEST_TOKEN), false);
   });
 });

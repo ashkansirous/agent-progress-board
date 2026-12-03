@@ -113,5 +113,7 @@ function isInvokedDirectly() {
 if (isInvokedDirectly()) {
   main(process.argv.slice(2))
     .catch((error) => process.stderr.write(`report-fix: skipped (${error && error.name})\n`))
-    .finally(() => process.exit(0));
+    .finally(() => {
+      process.exitCode = 0; // Slice 83: no process.exit after a fetch (libuv assertion under load on Windows); let the loop drain
+    });
 }

@@ -129,5 +129,7 @@ const invokedDirectly = process.argv[1] && realpathSync(process.argv[1]) === rea
 if (invokedDirectly) {
   run(parseInput(readStdinText()))
     .catch(() => {})
-    .finally(() => process.exit(0));
+    .finally(() => {
+      process.exitCode = 0; // Slice 83: no process.exit after a fetch (libuv assertion under load on Windows); let the loop drain
+    });
 }

@@ -1,5 +1,7 @@
 ### Slice 57 — Process optimiser: a skill that finds waste in the recorded runs
 
+*Plan cleanup 2026-12-03 (third Watch check): verdict still close. No board connection in this agent (no `list_open`/`get_item` tool), so the board read is the coordinator's earlier one (`optimiser-report-2026-W49` not found). Live read here: `git -C D:/ClaudeSkills fetch` then `git grep -i optimiser origin/main` finds only Slice 34 E (still planned: the weekly routine is not built), `skills/pr-conventions` and Slice 44. Watch line unchanged.*
+
 *Plan cleanup 2026-12-03 (Watch check): verdict still close. Live read: `get_item agent-progress-board/optimiser-report-2026-W49` returns "no item"; `list_open` for the project shows no optimiser card. Nothing schedules the weekly run: the schedule is a weekly routine in the owner's skills repo, still not built, and this repo has no schedule for it (its only cron is the 15-minute stale check in `wrangler.jsonc`). No report will appear until that routine exists or someone runs the `process-optimiser` skill on demand. Watch line kept, with that cause.*
 
 *Plan cleanup 2026-12-03 (second Watch check, end of run): verdict still close. This agent could not call the board (no board connection in its session), so the live read is the coordinator's of ~19:25Z the same day (`optimiser-report-2026-W49` not found, no optimiser card). Origin/main of the owner's skills repo has no weekly routine or schedule for the optimiser yet. Watch line kept.*

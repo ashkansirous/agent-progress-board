@@ -1,5 +1,7 @@
 ### Slice 65 — Task-row and step-cost review follow-ups (from Slices 53 and 54)
 
+*Plan cleanup 2026-12-03 (6a re-check): still an owner design decision, `STEP_RUNS_FOR` still cuts at the newest 1000 (`git grep STEP_RUNS_FOR origin/main` -> d1Repository.ts:923; `user-says.mjs` found no owner words on it). Outstanding work line kept; slice stays closed.*
+
 *Plan cleanup check 2026-12-03: own work done except 8a (moved to Slice 75 item 4, whose check is a [session] line in unverified). 6b, 9a, 9b were built by Slice 75 (PR #268, merged 2026-12-03); 6a and 6c moved out (6a: owner design line in plan.md Outstanding work; 6c: proposed numberless slice for the lock). Verdict: close.*
 
 *Planned 2026-11-26 by the feedback loop of night 2026-11-25-1729 (note `docs/plan/notes/2026-11-25-1729-feedback-loop.md`):

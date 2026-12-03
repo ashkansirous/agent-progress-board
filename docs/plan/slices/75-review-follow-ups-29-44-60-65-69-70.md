@@ -1,6 +1,6 @@
 ### Slice 75 — Review follow-ups still open in Slices 29, 44, 60, 65, 69, 70 (low)
 
-*Built 2026-12-03 (cloud worker `d53fb09` items 1-5, 7 and most of 6 and 8; local finish of items 6a and 8), PR #268, not merged. Fast checks pass (lint, typecheck, `npm test`: vitest 1259, node 692; plugin hooks and step-cost tests 183). Item 4 not verified; one part of item 8 not built (see Decisions).*
+*Built 2026-12-03 (cloud worker `d53fb09` items 1-5, 7 and most of 6 and 8; local finish of items 6a and 8), merged as PR #268 (6ac9a95). Fast checks pass (lint, typecheck, `npm test`: vitest 1259, node 692; plugin hooks and step-cost tests 183). Item 4 not verified; one part of item 8 not built (see Decisions).*
 
 **Product:** Shared (board and plugin)
 
@@ -39,10 +39,10 @@ Each item was re-read on origin/main on 2026-12-02 and is real and low (no crash
 - Skipped #5 (`reviews/pr-268-high.md`): "every items write keeps two `updated_at` indexes" - reconstructed: extra write cost only, no wrong output; dropping `idx_items_updated_at` needs a check of every read first. Follow-up item F5.
 - Skipped #6 (`reviews/pr-268-high.md`): "`early_read` is now also true when the before window is under 24 hours" - reconstructed: a wording gap on the tile, already a known gap of item 6, not wrong data. Follow-up item F6.
 - Skipped #7 (`reviews/pr-268-high.md`): "a reopened finding fixed by a different PR still gets a second" line - reconstructed: a cosmetic extra note line on the card, nothing lost. Follow-up item F7.
-- Skipped #8 (`reviews/pr-268-high.md`): "live only in prose and are lost at the next plan cleanup" - reconstructed: the nits are listed as F1-F9 in this file; the numbered slice that will hold them is not written yet (see Follow-ups).
+- Skipped #8 (`reviews/pr-268-high.md`): "live only in prose and are lost at the next plan cleanup" - reconstructed: the nits are listed as F1-F9 in this file; they are held by [Slice 77](77-open-nits-from-slice-75-review.md).
 - Skipped #1 (`reviews/pr-268-medium.md`): "Narrow window (before this change the classification and delete shared one read)" - reconstructed: a narrow race that shows a stopped agent as running until the board's stale rule closes it; no data loss. Follow-up item F9.
 
-*Follow-ups (open nits, for a later slice; no slice number yet):*
+*Follow-ups (open nits, now [Slice 77](77-open-nits-from-slice-75-review.md)):*
 
 - F1. Pin with a test: a costed former-name holder against an uncosted task of the step's own name whose cost is not yet read (`plugin/scripts/step-cost.mjs:541`).
 - F2. Format `plugin/scripts/step-cost.mjs:541-542` (space after `=`; move the costed-first sort into a helper).

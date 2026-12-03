@@ -22,7 +22,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
-| 75 | Review follow-ups still open in Slices 29, 44, 60, 65, 69, 70 | planned | | | [75](docs/plan/slices/75-review-follow-ups-29-44-60-65-69-70.md) |
+| 77 | Open nits F1-F9 from Slice 75 review | planned | | | [77](docs/plan/slices/77-open-nits-from-slice-75-review.md) |
 
 Notes:
 
@@ -69,9 +69,9 @@ Notes:
 
 ## Outstanding work
 
-- **Not yet tried on a device:** 117 checks across 60 slices, in [docs/plan/unverified.md](docs/plan/unverified.md).
+- **Not yet tried on a device:** 118 checks across 61 slices, in [docs/plan/unverified.md](docs/plan/unverified.md).
 - Live state (read 2026-12-02 after 13:55Z): Slices 1 to 74 are built and live. The end-of-run batched release of 83f2780 called the deploy hook at 13:53:51Z; `wrangler deployments list` shows deployment 517c58cd at 13:55:10Z (after the hook); `wrangler d1 migrations list DB --remote` reads "No migrations to apply" (0001 to 0015 applied, 0015 is Slice 74's `usage_samples.label`). That includes Slices 62, 72, 73 and 74, which merged after the 08:12Z deployment (ee2c494a, carrying 58 to 71). Slice 67's `fitFrom` is in the `BOARD_CONFIG` secret. The plugin changes (Slices 59, 60, 64, 65, 70, 74's `usage-tick.mjs`) reach a machine only by a plugin update; the installed plugin was e382fe9 on 2026-12-02 03:55Z. Slice 55 is verified. Live checks stay in unverified.md.
-- Review follow-ups (Slices 29, 44, 60, 65, 69, 70): nine low items collected in [Slice 75](docs/plan/slices/75-review-follow-ups-29-44-60-65-69-70.md) (re-read 2026-12-02). Not in it: Slice 65 6a (needs owner's page design: show a mark when step runs older than the newest 1000 are cut) and 6c (stealIfStale race, needs a lock primitive).
+- Review follow-ups (Slices 29, 44, 60, 65, 69, 70): nine low items collected in [Slice 75](docs/plan/slices/75-review-follow-ups-29-44-60-65-69-70.md) (built, PR #268; its review's nine open nits are planned as [Slice 77](docs/plan/slices/77-open-nits-from-slice-75-review.md)). Not in it: Slice 65 6a (needs owner's page design: show a mark when step runs older than the newest 1000 are cut) and 6c (stealIfStale race, needs a lock primitive).
 - **Ideas from the 2026-11-18 survey, none built, no slice** ([note](docs/plan/notes/2026-11-18-similar-tools.md)): (1) Claude Code OpenTelemetry metrics as a usage source (not built; needs a check that the Worker can take OTLP and keep the per-model split); (2) a board answer that goes back to the waiting agent: OWNER DECISION, needs the owner's yes because it breaks the read-mostly rule in CLAUDE.md; no slice until then; (3) Backlog.md folders as a second `sync_snapshot` plan format (not built).
 - **Flaky plugin tests and sync-docs read misses:** fixed in [Slice 76](docs/plan/slices/76-steady-plugin-tests-and-sync-docs-reads.md) "Steady plugin tests and sync-docs reads under load" (PR #269, merged 2026-12-03); the cause of two of the three was not reproduced under load, see its *Not yet verified*.
 

@@ -1,6 +1,6 @@
 # Slice 76 — Steady plugin tests and sync-docs reads under load
 
-*Planned 2026-12-02 (plan cleanup); not built.*
+*In progress (wave 2026-12-03), draft PR.*
 
 **Product:** agent-progress-board.
 

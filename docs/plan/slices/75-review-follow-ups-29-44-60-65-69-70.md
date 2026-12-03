@@ -75,6 +75,6 @@ Each item gets a test where behaviour changes. Slice 65 6a (older step runs cut 
 
 #### Not yet verified
 
-- [session] Item 4 (run `npm test` and `npm run test:e2e` under load, a few times): not run here; needs repeated runs under load, and no cause is named for the one vitest case and two `active.spec` cases that failed once.
+- [x] [session] Item 4 (run `npm test` and `npm run test:e2e` under load, a few times). Live check 2026-12-03 (final): passed. 3 rounds, each beside a second full `npm test`: `npm test` (vitest 1263, node 703) and `npm run test:e2e` (428 passed, 8 skipped) all green; the once-failing vitest and `active.spec` cases did not repeat, so no cause is named. Removed from unverified.md.
 - Item 5 #1 and #4 were decided and pinned with tests (the single matcher outcome stays; a case-only rename keeps the old spelling).
 - Items 1 and 2 are pinned with the repeated-label tests (`step-cost.test.mjs`) instead of a shared assignment.

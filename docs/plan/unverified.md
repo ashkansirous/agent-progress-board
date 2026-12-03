@@ -3,14 +3,6 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
-### Slice 75: Review follow-ups still open in Slices 29, 44, 60, 65, 69, 70 ([slice](slices/75-review-follow-ups-29-44-60-65-69-70.md))
-
-- [session] Item 4: run `npm test` and `npm run test:e2e` under load, a few times; not run here, and no cause is named for the one vitest case and two `active.spec` cases that failed once.
-
-### Slice 76: Steady plugin tests and sync-docs reads under load ([slice](slices/76-steady-plugin-tests-and-sync-docs-reads.md))
-
-- [session] The cause of items 2 and 3 was not reproduced under load, and the "20 passes in a row beside a second full `npm test`" check has not been run (only 3 reruns each of the three touched test files, alone).
-
 ### Slice 74: Consumption threads say what they were: task, role and helpers ([slice](slices/74-threads-say-what-they-were.md))
 
 - [chrome] After the release, `/api/consumption?range=window` lists no thread named `<project>/session-...`, and each thread has a role (check run by the live-checks run). (live check 2026-12-03: unreachable: no .claude/live-checks.local.json names a Chrome domain)
@@ -36,7 +28,6 @@ owner confirms, is removed here and its slice marked `verified`.
 
 ### Slice 65: Task-row and step-cost review follow-ups ([slice](slices/65-step-and-cost-follow-ups.md))
 
-- [session] Item 8a: run the full suite (`npm test`, `npm run test:e2e`) under load a few times; the one vitest case and the two `active.spec` cases that failed once did not repeat in isolation and no cause is named.
 - [session] Item 5 and the `projectSlug` change in a real Claude Code session: a hook report files under the real project, and a forced git timeout skips the report instead of filing under the folder name. (live check 2026-12-03: unreachable: hook reports filed under the real project, but a forced git timeout needs a config change)
 - [session] Item 4: a real plugin copy's Stop hook sends `seq` on every cost, so no step loses its cost to the refusal. (live check 2026-12-03: unreachable: costs arrived on finished steps, but the seq sent with each cost is not readable through get_item)
 

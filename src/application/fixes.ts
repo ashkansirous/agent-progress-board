@@ -76,8 +76,9 @@ function targetsOf(input: ReportFixInput): FixTarget[] {
 
 /** Marks the finding card done through the one application upsert, with no close marker (Decision 6); false when there is no live finding card. */
 async function markApplied(repo: ItemRepository, findingKey: string, link: string, clock: Clock): Promise<boolean> {
-  const card = await repo.find(findingKey);
-  if (card === null || card.type !== APPLIED_CARD_TYPE) return false;
+  const { item: card, archivedAt } = await repo.findWithArchive(findingKey);
+  // Archived is checked before Done: an archived card is not live, so it is never reported as applied (Slice 75).
+  if (card === null || archivedAt !== null || card.type !== APPLIED_CARD_TYPE) return false;
   if (card.status === ItemStatus.Done) return true;
   // The card keeps its own `why` (the estimated saving); the note goes in front of its details, which keep the process line.
   // A reopened finding keeps the line of the earlier fix; the same note is never put in front twice.

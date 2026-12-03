@@ -272,6 +272,32 @@ describe('the cost goes on the step', () => {
     board.server.close();
   });
 
+  test('Slice 75: a costed and an uncosted task of one name, the uncosted one first: the step still gets the cost', async () => {
+    const { board, root, env, transcript, input } = await session();
+    try {
+      writeFileSync(transcript, MAIN);
+      refreshCosts(input(), env, NOW);
+      writeTask('sess-1', { ...TASKS[0], taskId: 't0', createdAt: at(-5), startedAt: at(-4), doneAt: at(-3) }, root); // same name, no cost, listed first
+      const [marked] = withCosts([{ id: 'a', label: 'Write text', state: 'done' }], 'sess-1', root);
+      assert.equal(marked.cost.peak_context, 3002);
+    } finally {
+      board.server.close();
+    }
+  });
+
+  test('Slice 75: a costed task that was renamed and is the only candidate still gives its cost to the old label', async () => {
+    const { board, root, env, transcript, input } = await session();
+    try {
+      writeFileSync(transcript, MAIN);
+      refreshCosts(input(), env, NOW);
+      writeTask('sess-1', { ...TASKS[0], subject: 'Compose text', formerSubjects: ['Write text'] }, root);
+      const [marked] = withCosts([{ id: 'a', label: 'Write text', state: 'done' }], 'sess-1', root);
+      assert.equal(marked.cost.peak_context, 3002);
+    } finally {
+      board.server.close();
+    }
+  });
+
   test('review finding 1: an earlier pending step of the same label does not use up the task a later done step needs', async () => {
     const { board, root, env, transcript, input } = await session();
     writeFileSync(transcript, MAIN);

@@ -111,6 +111,13 @@ describe("report_fix", () => {
     expect(lines).toEqual([`Applied by ${PR}`]);
   });
 
+  it("an archived finding, even a done one, is not marked and not reported applied (Slice 75)", async () => {
+    await seedFinding(FINDING, "done");
+    await env.DB.prepare("UPDATE items SET archived_at = ?2 WHERE key = ?1").bind(FINDING, MERGED).run();
+    const reply = await callTool("report_fix", { ...FIX, targets: [{ finding_key: FINDING }] });
+    expect(reply.data).toMatchObject({ applied: [], not_marked: [FINDING] });
+  });
+
   it("a retry of a stored fix is not refused for its own skewed merge time (Slice 75)", async () => {
     await seedFinding(FINDING);
     await callTool("report_fix", FIX);

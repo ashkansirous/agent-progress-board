@@ -228,9 +228,10 @@ function removeCostFiles(id, root) {
   const safe = safeId(id);
   if (!safe) return;
   const own = new Set([`${safe}${COST_SUFFIX}`, `${safe}${COST_LOCK_SUFFIX}`]);
+  const staleLock = `${safe}${COST_LOCK_SUFFIX}.stale-`; // a lock renamed by stealIfStale whose hook died before removing it (Slice 79)
   try {
     for (const name of readdirSync(root)) {
-      if (own.has(name) || (name.startsWith(`${safe}${COST_STATE_INFIX}`) && name.endsWith('.json'))) rmSync(join(root, name), { force: true });
+      if (own.has(name) || name.startsWith(staleLock) || (name.startsWith(`${safe}${COST_STATE_INFIX}`) && name.endsWith('.json'))) rmSync(join(root, name), { force: true });
     }
   } catch { /* no state folder, or a file held: the next call retries */ }
 }

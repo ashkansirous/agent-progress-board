@@ -8,6 +8,8 @@
 
 *Built 2026-12-02, merged as PR #237 (fcdf7b4). Checks at fix 2: 1014 vitest, 585 plugin, 352 e2e green; the final run-checks rerun was pending when this was written. Pure logic, no device check needed.*
 
+*Check 2026-12-03 (plan-cleanup-check): items 1 to 4 built and merged (PR #237). The one *From review* follow-up (`hasShownBreach` builds a `translator()` per step, `web/src/stepsText.ts:198-199`, read on origin/main) is still present; it is a perf nit, not this slice's own work, so it moved to a proposed new slice. Verdict: close.*
+
 **Touches:** `src/domain/budgets.ts`, `src/config.ts`, `web/src/stepsText.ts`, their tests (`test/budgets*.test.ts`, `test/config*.test.ts`, the `web/` stepsText test)
 
 **Migrations:** none.
@@ -35,7 +37,7 @@ Four small defects found in review of PR #214, all still present on `origin/main
 #### From review
 
 - Applied: `pr-237-high.md` #1, #3, #4; `pr-237-medium.md` #2, #3, #4; `pr-237-check-medium.md` #2 (checkboxes).
-- Open follow-up: `pr-237-check-medium.md` #1: `hasShownBreach` in `web/src/stepsText.ts` builds a new `translator()` per step on every `findBreach` call (read at line 181); not yet changed. Test the kind directly or reuse one module-level translator.
+- Moved 2026-12-03 (plan-cleanup-check) to a proposed new slice (`slice-63-new-1.md`): `pr-237-check-medium.md` #1: `hasShownBreach` in `web/src/stepsText.ts` builds a new `translator()` per step on every `findBreach` call (read at line 181); not yet changed. Test the kind directly or reuse one module-level translator.
 - Skipped #2 (`reviews/pr-237-high.md`): "The stamped test is `=== TimeSource.Stamped` only." - a legacy row with no started_source predates sources; Decision 1 covers only stamped starts, so timing it stays as today.
 - Skipped #5 (`reviews/pr-237-high.md`): "`BUDGET_KEYS` is a hand list next to `readBudgets`; a key added to `readBudgets` without updating it logs a false "unknown key"." - Decision 2 asks for a constant next to readBudgets; a test can hold it equal, not needed now.
 - Skipped #6 (`reviews/pr-237-high.md`): "The unknown-key log interpolates the raw key with no cap or `JSON.stringify`, so a huge or control-character key floods or garbles the log on every config parse." - the key comes from the owner's own config file, not untrusted input; low.

@@ -2,6 +2,8 @@
 
 *Built 2026-12-03 (cloud worker `d53fb09` items 1-5, 7 and most of 6 and 8; local finish of items 6a and 8), merged as PR #268 (6ac9a95). Fast checks pass (lint, typecheck, `npm test`: vitest 1259, node 692; plugin hooks and step-cost tests 183). Item 4 not verified; one part of item 8 not built (see Decisions).*
 
+*Plan cleanup check 2026-12-03: all own-work items done; item 4 (8a) is a repeat-under-load observation, moved to the plan.md Watch line (no failure reproduced, no cause named; `[session]` line stays in unverified.md). Verdict: close.*
+
 **Product:** Shared (board and plugin)
 
 **Touches:** `plugin/scripts/step-cost.mjs`, `plugin/scripts/hooks/background-agents.mjs`, `plugin/scripts/hooks/session-done.mjs`, `plugin/scripts/optimiser/detectors.mjs`, `src/mcp/schemas.ts`, `src/mcp/tools.ts`, `src/domain/stepTypes.ts`, `src/application/fixes.ts`, `src/application/ports.ts`, `src/application/board.ts`, `src/domain/impact.ts`, `src/domain/docSync.ts`, `web/src/SessionCards.tsx`, `web/src/cards.ts`, `plugin/hooks/hooks.json`, `plugin/scripts/step-cost.test.mjs`, `migrations/0016_*.sql`, and the tests beside each.
@@ -13,7 +15,7 @@ Each item was re-read on origin/main on 2026-12-02 and is real and low (no crash
 - [x] 1. Slice 65 9a: `withCosts` (`plugin/scripts/step-cost.mjs`, ~518-550) and `overlayRoot` (`background-agents.mjs`) assign tasks separately; share one assignment or add a repeated-label test.
 - [x] 2. Slice 65 9b: `taken` is filled as a side effect of `taskFor`; build the step-to-task map once or pin it with a test.
 - [x] 3. Slice 65 6b: test that stored `step_runs` times change only when `seq` rises (no test pins it).
-- [ ] 4. Slice 65 8a: run `npm test` and `npm run test:e2e` under load a few times; name the cause of the one vitest case and two `active.spec` cases that failed once.
+- [x] 4. (Moved 2026-12-03 to a Watch line in plan.md: a repeat-under-load check is an observation, not build work; nothing to build here.) Slice 65 8a: run `npm test` and `npm run test:e2e` under load a few times; name the cause of the one vitest case and two `active.spec` cases that failed once.
 - [x] 5. Slice 60: client text (`src/mcp/schemas.ts`, `tools.ts`, `stepTypes.ts`) says "left out keeps the stored ones, null clears"; add "an empty object keeps them" for `counts`. Also its check-2 #1 (single matcher pairing with an uncosted task: decide and pin with a test), #4 (case-only rename keeps the old spelling) and #5 (partial index `WHERE archived_at IS NULL AND steps IS NOT NULL`; migrations end at 0015 and none exists).
 - [x] 6. Slice 69: `markApplied` (`src/application/fixes.ts`) checks Done before archived; a reopened finding gets a second "Applied by" line; `impactOf` marks only `sinceHours < EARLY_READ_HOURS`, not a tiny `beforeHours` (`impact.ts`); `reportFix` validates `merged_at` before `fixByKey`, so a skewed retry is refused.
 - [x] 7. Slice 70: fan-out spread units (`plugin/scripts/optimiser/detectors.mjs` ~128-131) use each later run's actual seconds while the headline uses the median; build both from one value.

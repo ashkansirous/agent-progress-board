@@ -6,6 +6,8 @@
 
 *Checked 2026-11-26 by plan-cleanup-check against origin/main (8e7c155 is the last optimiser commit): keep open. All 7 items are still unbuilt (maxGap Infinity at detectors.mjs:168, `compactions === 0` at :291, `new Date(parsed.now)` unchecked at optimise.mjs:38). No waits, no outside events.*
 
+*Checked 2026-12-03 by plan-cleanup-check against origin/main: close. All seven work items are built. The four check-medium nits are decided (kept). Skipped #6 (report note position) is obsolete: `reportNotes` in `optimise.mjs` now passes the ranking and context-bloat lines into `reportDetails` as `notes`, which keeps them whole and clips the finding lines, so no new slice. The one open live check is a `--file-findings` run, the owner's choice; it stays in unverified.md and does not hold the slice.*
+
 *Built 2026-12-02, merged as PR #235 (4c960b5); fast checks green at fix 2 (602 plugin tests, lint, typecheck), run-checks rerun pending; one live check not yet done (below).*
 
 **Touches:** `plugin/scripts/optimiser/detectors.mjs`, `plugin/scripts/optimiser/optimise.mjs`, the optimiser's config thresholds file (if the thresholds live outside these two), `plugin/scripts/optimiser/*.test.mjs`
@@ -61,4 +63,4 @@ Three review passes, all read in full: high (8 findings: 7 fixed, #6 on the last
 #### Not yet verified
 
 - [session] A real `--file-findings` run closes an unlisted project's gone cards only after that project's full per-project read.
-- Skipped #6 (`reviews/pr-235-high.md`): "plugin/scripts/optimiser/optimise.mjs:115 (withReportNotes), nit. The ranking and context-bloat lines are added after `reportDetails` already clipped" - the fix needs `plugin/scripts/optimiser/report.mjs`, outside this slice's Touches; the lines still print, only their position is untidy, and the total stays under the board's limit.
+- (Obsolete 2026-12-03: `reportNotes` feeds `reportDetails`; nothing left.) Skipped #6 (`reviews/pr-235-high.md`): "plugin/scripts/optimiser/optimise.mjs:115 (withReportNotes), nit. The ranking and context-bloat lines are added after `reportDetails` already clipped" - the fix needs `plugin/scripts/optimiser/report.mjs`, outside this slice's Touches; the lines still print, only their position is untidy, and the total stays under the board's limit.

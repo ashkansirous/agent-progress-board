@@ -20,6 +20,8 @@
 
 *Check 2026-11-26 (plan-cleanup-check):* verdict keep open, not started. Read on `origin/main` (7318d16): `SYNC_UPSERT` still sets `archived_at = excluded.archived_at` (item 5), `ARCHIVE_EVENTS` still writes only for named keys (item 2), `SYNC_REVIVE` and `docSyncChildren` unchanged, `SYNCED_ROWS` comment still says "live" (item 7); no commit touches this slice's files after Slice 50/51. Every item is own work, no outside waits.
 
+*Check 2026-12-03 (plan-cleanup-check):* verdict close, no new slice. All seven Work items are built (PR #238). The three *Open follow-ups* are closed as obsolete or not worth a slice: (a) depth mismatch (`loadForSync` 4 levels, `DESCENDANT_LEVELS` in `d1Repository.ts`): `itemProblem` (`src/domain/checks.ts`) allows only slice, part, check, so no real chain is deeper than 3; (b) `archiveOutlook` plus `planItem` planning twice: CPU only, bounded by the 200-item batch, nothing measured as slow; (c) parent cycle past 32 hops (`OUTLOOK_MAX_HOPS` in `docSync.ts`): `itemProblem` already refuses a `parent_key` cycle of any length (Slice 33, `ancestorKeys`, depth 20), so only corrupt data reaches it. The skipped review findings stay skipped for the same reason.
+
 **Touches:** `src/infrastructure/d1Repository.ts`, `src/domain/docSync.ts`, `src/application/board.ts`, `src/application/archive.ts`, `test/*.test.ts`
 
 #### Why

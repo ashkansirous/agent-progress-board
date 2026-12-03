@@ -143,6 +143,13 @@ describe("the breach text (Slice 56)", () => {
     expect(firstBreach([unknown])).toBeNull();
   });
 
+  it("skips an unknown breach kind on a parent and still finds a real breach below it", () => {
+    const real = { ...running(9), breach: breachOf(running(9), BUDGETS, NOW) };
+    const unknown = storedStep("odd", StepState.Active, { children: [real] });
+    const parent = { ...unknown, breach: { kind: "mystery", used: 1, budget: 1, compacted: false } } as unknown as Step;
+    expect(firstBreach([parent])?.id).toBe("Run tests");
+  });
+
   it("finds the first step with a breach, parents before children", () => {
     const over = { ...running(9), breach: breachOf(running(9), BUDGETS, NOW) };
     expect(firstBreach([storedStep("a", StepState.Done), storedStep("b", StepState.Active, { children: [over] })])?.id).toBe("Run tests");

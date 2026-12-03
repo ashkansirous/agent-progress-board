@@ -332,7 +332,7 @@ describe('the script against a fake board', () => {
     const state = join(trackedTemp('optimiser-state-'), 'state');
     const result = await runNode(SCRIPT, ['--config', file, '--now', FIXTURE_NOW, '--file-findings'], envFor(board.url, state));
     board.server.close();
-    assert.equal(result.code, 0);
+    assert.equal(result.code, 0, `exit ${result.code}, stderr: ${result.stderr}`);
     assert.deepEqual(callsOf(board).filter((call) => call.args.status === 'done' && call.args.key === idle).map((call) => call.args.key), [idle]);
   });
 

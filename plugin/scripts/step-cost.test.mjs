@@ -566,7 +566,7 @@ describe('one writer, and files that do not pile up', () => {
     const code = `import { createRequire } from 'node:module';
       import { join } from 'node:path';
       const fs = createRequire(import.meta.url)('node:fs');
-      const { LOCK, MARKER, START, OUT, SLOW } = process.env;
+      const { LOCK, MARKER, OUT, SLOW } = process.env;
       const late = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
       if (SLOW === 'yes') {
         const rename = fs.renameSync;
@@ -575,9 +575,13 @@ describe('one writer, and files that do not pile up', () => {
       (await import('node:module')).syncBuiltinESMExports();
       const { mkdirSync, rmSync, writeFileSync } = fs;
       const { takeLock } = await import(${JSON.stringify(module)});
-      while (Date.now() < Number(START)) { /* spin to the shared start */ }
+      fs.writeFileSync(join(OUT, 'ready-' + process.pid), String(Date.now()));
+      // Barrier: spin until all three children have written their ready file, however slow each one was to start.
+      const giveUp = Date.now() + 20000;
+      while (fs.readdirSync(OUT).filter((name) => name.startsWith('ready-')).length < 3 && Date.now() < giveUp) { /* spin to the shared start */ }
       const token = takeLock(LOCK);
       if (token) {
+        fs.writeFileSync(join(OUT, 'held-' + process.pid), 'held the lock');
         try { mkdirSync(MARKER); } catch { writeFileSync(join(OUT, 'overlap-' + process.pid), 'both held the lock'); }
         const end = Date.now() + 200;
         while (Date.now() < end) { /* hold the lock a while */ }
@@ -593,9 +597,17 @@ describe('one writer, and files that do not pile up', () => {
       writeFileSync(join(lock, 'owner'), 'dead-hooks-token');
       const dead = new Date(Date.now() - 60 * 1000);
       utimesSync(lock, dead, dead);
-      const env = { ...process.env, LOCK: lock, MARKER: join(root, `m${round}`), OUT: out, START: String(Date.now() + 400) };
-      await Promise.all(['no', 'yes', 'no'].map((slow) => runNode('--input-type=module', ['-e', code], { ...env, SLOW: slow })));
-      overlaps += readdirSync(out).length;
+      const env = { ...process.env, LOCK: lock, MARKER: join(root, `m${round}`), OUT: out };
+      const results = await Promise.all(['no', 'yes', 'no'].map((slow) => runNode('--input-type=module', ['-e', code], { ...env, SLOW: slow })));
+      for (const result of results) {
+        assert.equal(result.code, 0, `round ${round} child failed: ${result.stderr}`);
+        assert.equal(result.stderr, '', `round ${round} child wrote to stderr`);
+      }
+      const files = readdirSync(out);
+      const ready = files.filter((name) => name.startsWith('ready-'));
+      assert.equal(ready.length, 3, `round ${round}: all three children reached the start`);
+      assert.ok(files.some((name) => name.startsWith('held-')), `round ${round}: no child held the lock`);
+      overlaps += files.filter((name) => name.startsWith('overlap-')).length;
     }
     assert.equal(overlaps, 0, 'no round had two hooks holding the lock at once');
   });

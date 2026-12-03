@@ -1059,7 +1059,7 @@ describe('hook processes', () => {
     assert.equal(waiting.code, 0);
   });
 
-  test('when the board answers at once, both hooks exit in under 2 s: no ref\'d timer is left behind (Slice 85)', async () => {
+  test('when the board answers at once, both hooks exit in under 1 s: no ref\'d timer is left behind (Slice 85)', async () => {
     const board = await startFakeBoard(replyOk);
     const root = folder();
     const env = envFor(board.url, root);
@@ -1070,7 +1070,7 @@ describe('hook processes', () => {
     assert.ok(board.requests.length >= 2, 'both hooks reached the board');
     for (const result of [done, waiting]) {
       assert.equal(result.code, 0);
-      assert.ok(result.ms < 2000, `took ${result.ms} ms`);
+      assert.ok(result.ms < 1000, `took ${result.ms} ms`);
     }
   });
 

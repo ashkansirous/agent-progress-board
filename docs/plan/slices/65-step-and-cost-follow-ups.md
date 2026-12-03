@@ -1,5 +1,7 @@
 ### Slice 65 — Task-row and step-cost review follow-ups (from Slices 53 and 54)
 
+*Plan cleanup check 2026-12-03: own work done except 8a (moved to Slice 75 item 4, whose check is a [session] line in unverified). 6b, 9a, 9b were built by Slice 75 (PR #268, merged 2026-12-03); 6a and 6c moved out (6a: owner design line in plan.md Outstanding work; 6c: proposed numberless slice for the lock). Verdict: close.*
+
 *Planned 2026-11-26 by the feedback loop of night 2026-11-25-1729 (note `docs/plan/notes/2026-11-25-1729-feedback-loop.md`):
 the skipped review findings of Slices 53 and 54 were listed only in those built slice files, with no planned slice.*
 
@@ -80,17 +82,17 @@ From Slice 49 (`docs/plan/slices/49-slice-48-follow-ups.md`, *Follow-ups (check 
 - [session] Item 8a: run the full suite (`npm test`, `npm run test:e2e`) under load a few times; the one vitest case and the two `active.spec` cases that failed once did not repeat in isolation and no cause is named.
 - [session] Item 5 and the `projectSlug` change in a real Claude Code session: a hook report files under the real project, and a forced git timeout skips the report instead of filing under the folder name.
 - [session] Item 4: a real plugin copy's Stop hook sends `seq` on every cost, so no step loses its cost to the refusal.
-- [owner] 6a: whether a step whose run is older than an item's newest 1000 should show a mark; needs a reply field and page design.
+- [moved 2026-12-03 to Outstanding work, no longer here] 6a: whether a step whose run is older than an item's newest 1000 should show a mark; needs a reply field and page design.
 
 ## Follow-ups (open parts of items 6 and 8, from the pr-253 high review)
 
-- [ ] **6a.** The newest-1000 step-run read cut (`STEP_RUNS_FOR`) still drops older rows silently; making it visible needs a reply field and a page mark (a design call for the owner).
-- [ ] **6b.** Stored row times change only when `seq` rises: the SQL already does it, but no test pins it.
-- [ ] **6c.** The `stealIfStale` stat-then-rename race is narrowed, not closed (closing it needs a lock primitive).
+- [ ] **6a.** (Moved out 2026-12-03 to an owner decision line in Outstanding work.) The newest-1000 step-run read cut (`STEP_RUNS_FOR`) still drops older rows silently; making it visible needs a reply field and a page mark (a design call for the owner).
+- [x] **6b.** (Built in Slice 75 item 3: `test/stepRuns.test.ts:199`.) Stored row times change only when `seq` rises: the SQL already does it, but no test pins it.
+- [ ] **6c.** (Moved out 2026-12-03 to a proposed numberless slice, stealIfStale lock.) The `stealIfStale` stat-then-rename race is narrowed, not closed (closing it needs a lock primitive).
 - [ ] **8a.** The one vitest case and the two `active.spec` e2e cases that failed under load: no cause named yet.
 
-- [ ] **9a.** (pr-253 check 2 #1) `plugin/scripts/step-cost.mjs:515`: `withCosts` filters tasks to finished rows, while `overlayRoot` in `background-agents.mjs` matches all open tasks, so with repeated labels (first step pending) times and cost can land on different steps. Fix: share one assignment, or add a repeated-label test.
-- [ ] **9b.** (pr-253 check 2 #2) `plugin/scripts/step-cost.mjs:516`: `taken` is filled as a side effect of `taskFor`, correct only while `costFor` calls it once per step. Fix: build the step-to-task map once, or pin it with a comment and test.
+- [x] **9a.** (Built in Slice 75 item 1, repeated-label test.) (pr-253 check 2 #1) `plugin/scripts/step-cost.mjs:515`: `withCosts` filters tasks to finished rows, while `overlayRoot` in `background-agents.mjs` matches all open tasks, so with repeated labels (first step pending) times and cost can land on different steps. Fix: share one assignment, or add a repeated-label test.
+- [x] **9b.** (Built in Slice 75 item 2, pinned by a test.) (pr-253 check 2 #2) `plugin/scripts/step-cost.mjs:516`: `taken` is filled as a side effect of `taskFor`, correct only while `costFor` calls it once per step. Fix: build the step-to-task map once, or pin it with a comment and test.
 
 #### From review
 

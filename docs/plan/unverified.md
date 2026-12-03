@@ -39,7 +39,6 @@ owner confirms, is removed here and its slice marked `verified`.
 - [session] Item 8a: run the full suite (`npm test`, `npm run test:e2e`) under load a few times; the one vitest case and the two `active.spec` cases that failed once did not repeat in isolation and no cause is named.
 - [session] Item 5 and the `projectSlug` change in a real Claude Code session: a hook report files under the real project, and a forced git timeout skips the report instead of filing under the folder name. (live check 2026-12-02: release not live: the installed plugin is e382fe9 (updated 03:55Z tonight), which predates this slice's plugin change)
 - [session] Item 4: a real plugin copy's Stop hook sends `seq` on every cost, so no step loses its cost to the refusal. (live check 2026-12-02: release not live: the installed plugin is e382fe9 (updated 03:55Z tonight), which predates this slice's plugin change)
-- [owner] 6a: whether a step whose run is older than an item's newest 1000 should show a mark; needs a reply field and page design.
 
 ### Slice 64: A permission-prompt card names the tool and command ([slice](slices/64-permission-card-names-tool.md))
 

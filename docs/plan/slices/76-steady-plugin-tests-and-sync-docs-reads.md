@@ -4,6 +4,8 @@
 
 **Product:** agent-progress-board.
 
+*Plan-cleanup check 2026-12-03: close. PR #269 MERGED 2026-12-03T11:21:34Z; all three work items ticked and present on origin/main (`gitTimeoutOf`, `TEST_CALL_TIMEOUT_MS`); the row is in slices-done; the only open line is the [session] check, which stays in unverified.md and does not hold the slice.*
+
 **Touches:** `plugin/scripts/report-progress.mjs`, `plugin/scripts/report-progress.test.mjs`, `plugin/scripts/hooks/hooks.test.mjs`, `plugin/scripts/hooks/hook-input.mjs`, `plugin/scripts/sync-docs.mjs`, `plugin/scripts/sync-docs.test.mjs`.
 
 ## Why

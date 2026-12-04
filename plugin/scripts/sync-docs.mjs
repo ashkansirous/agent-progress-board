@@ -30,7 +30,8 @@ const DONE_PATH = 'docs/plan/notes/slices-done.md';
 // Both match the writer's form (ClaudeSkills live-checks.mjs): one whitespace character of any kind after the tag (TAG_PATTERN
 // `\s`), text after it, and a trailing marker whose reason may hold one level of `( )`, ending at the line's final `)`;
 // a markdown link `[chat](url)` or `[phone]x` is not a tag. The tag list is copied from its TAGS.
-const CHECK_TAG = /^\[(?:chrome|session|phone|cloud|chat|owner)\]\s(?=\s*\S)/;
+const TAG_SOURCE = String.raw`\[(?:chrome|session|phone|cloud|chat|owner)\]\s(?=\s*\S)`;
+const CHECK_TAG = new RegExp(`^${TAG_SOURCE}`);
 const LIVE_CHECK_MARKER = /\s*\(live check \d{4}-\d{2}-\d{2}: (?:[^()]|\([^()]*\))*\)\s*$/;
 const SLICE_NUMBER = /^\d+[a-z]*$/i;
 const PARKED_STATUS = /^\s*parked\b|waiting on the user/i;
@@ -496,7 +497,7 @@ function partsField(sliceText) {
 const OWNER_STEP = /^\*\*you:\*\*/i; // a line "**You:** ..." is the owner's own step, not a check of the slice
 
 function isOwnerStep({ line }) {
-  return OWNER_STEP.test(line.replace(/^\s*[-*]\s+/, ''));
+  return OWNER_STEP.test(line.replace(/^\s*[-*]\s+/, '').replace(CHECK_TAG, '')); // only a recognised leading tag (`[owner] `) is not part of the marker
 }
 
 function entryTitle({ line, nested }) {
@@ -522,7 +523,7 @@ function checksOf(project, block, notices) {
 }
 
 // The step without its `**You:**` prefix, and the "so that ..." the line gives for it ('' when it gives none).
-const OWNER_PREFIX = /^\s*(?:[-*]\s+)?\*\*you:\*\*\s*/i;
+const OWNER_PREFIX = new RegExp(`^\\s*(?:[-*]\\s+)?(?:${TAG_SOURCE}\\s*)?\\*\\*you:\\*\\*\\s*`, 'i');
 // A "so that" clause runs to the end of its sentence: a period ends it only before a space and a capital or at the
 // end ("v1.2", "e.g. the picker" stay inside), and it is read from the whole step, before the title is clipped.
 const SO_THAT = /\b[Ss]o that\b.*?(?:[.!?](?=\s+[A-Z])|[.!?]?$)/;

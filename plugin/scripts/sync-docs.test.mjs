@@ -552,6 +552,24 @@ describe('review fixes', () => {
     assert.equal(byKey(user)['demo-app/slice-9/waiting'].title, 'pick the store');
   });
 
+  test('a `- [owner] **You:**` line is an owner step (Waiting for you), a tagged plain line is a check', () => {
+    const unverifiedText = '### Slice 9: x\n\n- [owner] **You:** press the button\n- [agent] Plain check\n';
+    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | planned | | | |'), unverifiedText }));
+    assert.equal(built['demo-app/slice-9'].checks.length, 1);
+    const owner = Object.values(built).filter((item) => item.type === 'waiting_for_me');
+    assert.equal(owner.length, 1);
+    assert.equal(owner[0].title, 'Slice 9: press the button');
+  });
+
+  test('a `[phone] **You:**` line is an owner step, a `[x] **You:**` line stays a check', () => {
+    const unverifiedText = '### Slice 9: x\n\n- [phone] **You:** tap it\n- [x] **You:** done already\n';
+    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | planned | | | |'), unverifiedText }));
+    assert.equal(built['demo-app/slice-9'].checks.length, 1);
+    const owner = Object.values(built).filter((item) => item.type === 'waiting_for_me');
+    assert.equal(owner.length, 1);
+    assert.equal(owner[0].title, 'Slice 9: tap it');
+  });
+
   test('only "**You:**" marks an owner step', () => {
     const unverifiedText = '### Slice 9: x\n\n- **You** should see the picker\n- **You can** export twice\n- **You:** press the button\n';
     const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | planned | | | |'), unverifiedText }));

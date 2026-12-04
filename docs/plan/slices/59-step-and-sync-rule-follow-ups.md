@@ -80,7 +80,7 @@ Dropped as already fixed: "`timeFields` sends echoed times with no source" (`goa
 - Item 3: an id-less new step can still match a stored step that has an explicit id; `hasLabelId` (`src/domain/steps.ts`) guesses from the id's shape whether the id was generated, instead of recording it.
 
 ## Not yet verified
-- [session] A real hook report keeps renamed steps' times.
+- [session] A real hook report keeps renamed steps' times. **Passed (live check 2026-12-04):** after a real TaskUpdate rename, the step kept its observed `started_at` (00:07:48.351Z) and got an observed `done_at` (00:07:56.397Z).
 - [chrome] A checks-only slice tile shows its bar and "N checks to do" on the live board after release.
 - [session] A blocked step with no note is accepted live.
 - Item 9: cause found in code (the result line's `items=` counted top-level items while `created` counts the rows the board counts, parts and checks included; the line keeps `items=` and now ends with `rows=<expanded count>`, tested through `buildSnapshot`, `planOperations` and `sendChunks` against a fake board). The check "the created count equals the repo's plan rows new to the board" needs a real first sync of a repo and stays open.

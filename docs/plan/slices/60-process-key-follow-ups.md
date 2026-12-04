@@ -1,6 +1,6 @@
 ### Slice 60 — Process-key review follow-ups (from Slice 55)
 
-*Built 2026-12-02 in the cloud (run cse_012UYzYSew4Sqw3CeYJxWW22), fixed locally, merged as PR #247 (43da843). Not yet verified in a real session.*
+*Built 2026-12-02 in the cloud (run cse_012UYzYSew4Sqw3CeYJxWW22), fixed locally, merged as PR #247 (43da843). Verified in a real session 2026-12-04 (live check).*
 
 *Planned 2026-11-26 by plan-cleanup, moved out of Slice 55.*
 
@@ -69,4 +69,4 @@ Four review findings of PR #209 were left out of Slice 55 as not its own work.
 
 #### Not yet verified
 
-- [session] A real TaskUpdate rename in a Claude Code session renames the card's step with no duplicate row, after the plugin update.
+- [session] A real TaskUpdate rename in a Claude Code session renames the card's step with no duplicate row, after the plugin update. **Passed (live check 2026-12-04):** a real TaskUpdate renamed the mirrored task from "A" to "B" at 00:07Z; the card kept one row, `mirror-task:1`, with the new label, its observed start and done times and a cost, and no second row.

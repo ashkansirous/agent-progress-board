@@ -1,4 +1,4 @@
-/* global process */
+/* global process, URL */
 // Tests for the step cost reader (Slice 54): a fixture transcript with two steps, a subagent and a compaction, made-up content.
 // Run: node --test "plugin/**/*.test.mjs"
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { addStoppedAgent, readGoal, removeGoal, writeGoal, writeTask } from './h
 import { run } from './hooks/session-done.mjs';
 import { handle } from './hooks/task-steps.mjs';
 import { applyBytes, applyText, computeCosts, parseLine, readCosts, refreshCosts, settle, syncState, takeLock, withCosts, writerOf } from './step-cost.mjs';
-import { callsOf, cleanUpAfterTests, envFor, replyOk, startFakeBoard, trackedTemp } from './test-helpers.mjs';
+import { callsOf, cleanUpAfterTests, envFor, replyOk, runNode, startFakeBoard, trackedTemp } from './test-helpers.mjs';
 
 cleanUpAfterTests();
 const NOW = Date.now(); // goal files are aged by the real clock
@@ -554,6 +554,62 @@ describe('one writer, and files that do not pile up', () => {
     assert.equal(readFileSync(join(lock, 'owner'), 'utf8'), 'live-hooks-token', 'the fresh lock stands with its owner\'s token');
     assert.deepEqual(readdirSync(root).filter((name) => name.endsWith('.steal')), []);
     board.server.close();
+  });
+
+  test('three spawned hooks racing on a stale lock never both hold it (Slice 85)', async () => {
+    const root = trackedTemp('cost-race-');
+    const module = new URL('./step-cost.mjs', import.meta.url).href;
+    // Each child waits for the same start time, takes the lock and, holding it, makes a marker directory (atomic): a marker that
+    // already exists means another process holds the lock at the same moment. A rename-based steal lets both in.
+    // One of the three hooks is slow: its rename of the lock starts 40 ms late and returns 40 ms late (a loaded host's scheduling),
+    // so a rename-based steal moves a lock a live hook made since the check and leaves a gap before it puts it back; the others poll through it.
+    const code = `import { createRequire } from 'node:module';
+      import { join } from 'node:path';
+      const fs = createRequire(import.meta.url)('node:fs');
+      const { LOCK, MARKER, OUT, SLOW } = process.env;
+      const late = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
+      if (SLOW === 'yes') {
+        const rename = fs.renameSync;
+        fs.renameSync = (...args) => { late(); try { return rename(...args); } finally { late(); } };
+      }
+      (await import('node:module')).syncBuiltinESMExports();
+      const { mkdirSync, rmSync, writeFileSync } = fs;
+      const { takeLock } = await import(${JSON.stringify(module)});
+      fs.writeFileSync(join(OUT, 'ready-' + process.pid), String(Date.now()));
+      // Barrier: spin until all three children have written their ready file, however slow each one was to start.
+      const giveUp = Date.now() + 20000;
+      while (fs.readdirSync(OUT).filter((name) => name.startsWith('ready-')).length < 3 && Date.now() < giveUp) { /* spin to the shared start */ }
+      const token = takeLock(LOCK);
+      if (token) {
+        fs.writeFileSync(join(OUT, 'held-' + process.pid), 'held the lock');
+        try { mkdirSync(MARKER); } catch { writeFileSync(join(OUT, 'overlap-' + process.pid), 'both held the lock'); }
+        const end = Date.now() + 200;
+        while (Date.now() < end) { /* hold the lock a while */ }
+        rmSync(MARKER, { recursive: true, force: true });
+        rmSync(LOCK, { recursive: true, force: true });
+      }`;
+    let overlaps = 0;
+    for (let round = 0; round < 15; round += 1) {
+      const lock = join(root, `r${round}.cost.lock`);
+      const out = join(root, `out${round}`);
+      mkdirSync(out);
+      mkdirSync(lock);
+      writeFileSync(join(lock, 'owner'), 'dead-hooks-token');
+      const dead = new Date(Date.now() - 60 * 1000);
+      utimesSync(lock, dead, dead);
+      const env = { ...process.env, LOCK: lock, MARKER: join(root, `m${round}`), OUT: out };
+      const results = await Promise.all(['no', 'yes', 'no'].map((slow) => runNode('--input-type=module', ['-e', code], { ...env, SLOW: slow })));
+      for (const result of results) {
+        assert.equal(result.code, 0, `round ${round} child failed: ${result.stderr}`);
+        assert.equal(result.stderr, '', `round ${round} child wrote to stderr`);
+      }
+      const files = readdirSync(out);
+      const ready = files.filter((name) => name.startsWith('ready-'));
+      assert.equal(ready.length, 3, `round ${round}: all three children reached the start`);
+      assert.ok(files.some((name) => name.startsWith('held-')), `round ${round}: no child held the lock`);
+      overlaps += files.filter((name) => name.startsWith('overlap-')).length;
+    }
+    assert.equal(overlaps, 0, 'no round had two hooks holding the lock at once');
   });
 
   test('a steal guard left by a killed hook is cleared once it is stale (Slice 84)', async () => {

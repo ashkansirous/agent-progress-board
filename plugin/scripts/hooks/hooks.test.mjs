@@ -1044,6 +1044,36 @@ describe('hook processes', () => {
     }
   });
 
+  test('a late exception after the report settled still exits 0, in both hooks (Slice 83, 85)', async () => {
+    const board = await startFakeBoard(replyOk);
+    const preload = join(folder('late-throw-'), 'late-throw.cjs');
+    writeFileSync(preload, "setTimeout(() => { throw new Error('late socket error'); }, 700);\n"); // a ref'd timer keeps the loop open past the report
+    const root = folder();
+    const env = envFor(board.url, root, { NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` });
+    writeGoal('sess-1', { key: CARD, steps: [] }, root, Date.now());
+    const done = await runNode(DONE_HOOK, [], env, JSON.stringify({ session_id: 'sess-1', cwd: process.cwd(), hook_event_name: 'Stop' }));
+    const waiting = await runNode(WAITING_HOOK, [], env, JSON.stringify({ session_id: 'sess-2', cwd: process.cwd(), message: 'm' }));
+    board.server.close();
+    assert.ok(board.requests.length >= 2, 'both hooks reached the board');
+    assert.equal(done.code, 0);
+    assert.equal(waiting.code, 0);
+  });
+
+  test('when the board answers at once, both hooks exit in under 1 s: no ref\'d timer is left behind (Slice 85)', async () => {
+    const board = await startFakeBoard(replyOk);
+    const root = folder();
+    const env = envFor(board.url, root);
+    writeGoal('sess-1', { key: CARD, steps: [] }, root, Date.now());
+    const done = await runNode(DONE_HOOK, [], env, JSON.stringify({ session_id: 'sess-1', cwd: process.cwd(), hook_event_name: 'Stop' }));
+    const waiting = await runNode(WAITING_HOOK, [], env, JSON.stringify({ session_id: 'sess-2', cwd: process.cwd(), message: 'm' }));
+    board.server.close();
+    assert.ok(board.requests.length >= 2, 'both hooks reached the board');
+    for (const result of [done, waiting]) {
+      assert.equal(result.code, 0);
+      assert.ok(result.ms < 1000, `took ${result.ms} ms`);
+    }
+  });
+
   test('the hooks keep state under CLAUDE_PLUGIN_DATA, never the plugin folder', async () => {
     const board = await startFakeBoard(replyOk);
     const data = folder('board-data-');

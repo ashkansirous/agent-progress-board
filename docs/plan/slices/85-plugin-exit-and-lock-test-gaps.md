@@ -35,3 +35,8 @@ No outside wait.
 - Skipped #4 (`reviews/slice-85-medium.md`): "Start-up throw test depends on timing and loader-hook behaviour." - nit, caller chose to skip.
 - Skipped #5 (`reviews/slice-85-medium.md`): "Handlers registered early now swallow start-up errors silently." - nit, caller chose to skip.
 - Skipped #6 (`reviews/slice-85-medium.md`): "The SLOW `fs.renameSync` patch is inert on the current directory-lock design (no rename call)." - nit, caller chose to skip.
+- Check pass skipped #1 (`D:/agent-progress-board-worktrees/reviews/slice-85-check.md`, important, flake risk): "Bound cut to 1 s on a whole child process; slow host fails with no leak." - skipped because a 2 s bound would let a 1.5 s ref'd timer pass, which is the thing the test must catch.
+- Check pass skipped #2 (`reviews/slice-85-check.md`): "`result.stderr === ''` fails on any unrelated node warning or NODE_OPTIONS preload (children inherit process.env)." - nit, caller chose to skip.
+- Check pass skipped #3 (`reviews/slice-85-check.md`): "Barrier gives up after 20 s silently; the test then passes without a race (ready files all exist by then)." - nit, caller chose to skip.
+- Check pass skipped #4 (`reviews/slice-85-check.md`): "board.server.close() not in try/finally; a rejected runNode leaves the server open." - nit, caller chose to skip.
+- Check pass skipped #5 (`reviews/slice-85-check.md`): "SLOW rename patch is inert on the directory-lock design (no rename call)." - nit, caller chose to skip.

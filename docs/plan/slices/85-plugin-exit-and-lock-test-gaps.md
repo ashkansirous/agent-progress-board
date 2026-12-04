@@ -39,4 +39,4 @@ No outside wait.
 - Check pass skipped #2 (`reviews/slice-85-check.md`): "`result.stderr === ''` fails on any unrelated node warning or NODE_OPTIONS preload (children inherit process.env)." - nit, caller chose to skip.
 - Check pass skipped #3 (`reviews/slice-85-check.md`): "Barrier gives up after 20 s silently; the test then passes without a race (ready files all exist by then)." - nit, caller chose to skip.
 - Check pass skipped #4 (`reviews/slice-85-check.md`): "board.server.close() not in try/finally; a rejected runNode leaves the server open." - nit, caller chose to skip.
-- Check pass skipped #5 (`reviews/slice-85-check.md`): "SLOW rename patch is inert on the directory-lock design (no rename call)." - nit, caller chose to skip.
+- Check pass skipped #5 (`reviews/slice-85-check.md`): "plugin/scripts/step-cost.test.mjs:575, nit (already skipped as #6 in the medium review)." - nit, caller chose to skip.

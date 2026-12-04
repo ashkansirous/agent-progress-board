@@ -87,3 +87,4 @@ Rows moved out of `plan.md`'s status table once built.
 | 82 | Account for the 8 skipped e2e tests | built (merged 2026-12-03; docs only) | #288 | | [82](../slices/82-e2e-skipped-tests-accounted.md) |
 | 83 | Plugin scripts end without process.exit after a fetch | built (merged 2026-12-03; plugin script only) | #290 | | [83](../slices/83-plugin-scripts-no-exit-after-fetch.md) |
 | 84 | Step-cost lock: close the gap Slice 78 left (low) | built (merged 2026-12-03; plugin script only) | #293 | | [84](../slices/84-step-cost-lock-mutual-exclusion.md) |
+| 85 | Plugin scripts: tests that prove Slices 83 and 84 | built (merged 2026-12-04; plugin tests only) | #297 | | [85](../slices/85-plugin-exit-and-lock-test-gaps.md) |

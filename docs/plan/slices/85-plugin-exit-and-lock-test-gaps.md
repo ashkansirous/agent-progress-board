@@ -1,6 +1,6 @@
 # Slice 85 — Plugin scripts: tests that prove Slices 83 and 84 (low)
 
-*Built 2026-12-03, PR #297 pending merge. Checks green: lint, typecheck, `npm test` (61 files, 1263 tests), plugin node tests (717 pass, 0 fail).*
+*Built 2026-12-03, merged as PR #297 (aed9c3c) on 2026-12-04. Checks green: lint, typecheck, `npm test` (61 files, 1263 tests), plugin node tests (717 pass, 0 fail).*
 
 **Product:** Shared (plugin)
 

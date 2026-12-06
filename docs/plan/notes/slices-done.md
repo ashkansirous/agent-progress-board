@@ -88,3 +88,4 @@ Rows moved out of `plan.md`'s status table once built.
 | 83 | Plugin scripts end without process.exit after a fetch | built (merged 2026-12-03; plugin script only) | #290 | | [83](../slices/83-plugin-scripts-no-exit-after-fetch.md) |
 | 84 | Step-cost lock: close the gap Slice 78 left (low) | built (merged 2026-12-03; plugin script only) | #293 | | [84](../slices/84-step-cost-lock-mutual-exclusion.md) |
 | 85 | Plugin scripts: tests that prove Slices 83 and 84 | built (merged 2026-12-04; plugin tests only) | #297 | | [85](../slices/85-plugin-exit-and-lock-test-gaps.md) |
+| 86 | Usage and capacity per Claude account, with a combined view | built (merged 2026-12-06) | #304 | | [86](../slices/86-per-account-usage.md) |

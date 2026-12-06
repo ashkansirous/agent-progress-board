@@ -22,6 +22,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
+| 86 | Usage and capacity per Claude account, with a combined view | planned | | | [86](docs/plan/slices/86-per-account-usage.md) |
 
 Finished rows are in [slices-done.md](docs/plan/notes/slices-done.md).
 

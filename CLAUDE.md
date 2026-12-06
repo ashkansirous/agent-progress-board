@@ -19,6 +19,7 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
   between the BEGIN/END RULES markers of `plugin/skills/agent-board/SKILL.md` and held equal by
   `test/pluginRules.test.ts`; change both together. `plugin/` holds no owner data and no version (public repo)
   (Slice 20: docs/plan/slices/20-plugin-connect.md).
+- **Usage is per Claude account.** The plugin takes an `account` option (a short label, never an email or id); empty, it is the config folder's name (`.claude` is `default`, `.claude-b` is `b`). Every usage sample and cap reading carries `account`, cap windows are evaluated per (account, plan, window kind), and both unique identities (`cap_readings`, `usage_samples`) lead with `account`; the combined view is a sum of room left per account, never a blended percentage (Slice 86: docs/plan/slices/86-per-account-usage.md).
 - **The design is in `docs/design/`.** Read every visual value (colour, size, spacing, copy)
   from those files ([README](docs/design/README.md)); never guess one and never fetch the
   design from outside the repo.

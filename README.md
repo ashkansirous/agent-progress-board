@@ -24,6 +24,8 @@ connection with a test card. See [docs/setup/connect.md](docs/setup/connect.md).
 your own on your own Cloudflare account, give your Claude Code
 [docs/setup/own-board.md](docs/setup/own-board.md).
 
+The plugin's `account` option names the Claude account that reports; two accounts then show side by side on the usage page (Slice 86: docs/plan/slices/86-per-account-usage.md).
+
 The plugin also ships a `process-optimiser` skill: it reads a week of finished steps and writes a dry-run report
 of waste (serial steps, repeats, over-budget, approval order); finding cards are filed only with `--file-findings`.
 

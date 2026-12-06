@@ -1,6 +1,6 @@
 ### Slice 86 — usage and capacity per Claude account, with a combined view
 
-*Built, in review (wave 2026-12-06).*
+*Done: merged as PR #304 (eee0b86), 2026-12-06. Not yet verified on the live board.*
 
 **Migrations:** 0018
 
@@ -82,11 +82,11 @@ review read: `reviews/s86-per-account-usage-check3.md` findings 5/5 nits, none n
 
 *Suite (`reviews/s86-per-account-usage-suite.md`):* lint, typecheck, `npm test` (1285 vitest), plugin tests (725) and e2e (432 passed, 8 skipped) exit 0; D1 migrations 0001 to 0018 apply on a fresh local D1.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-06)
 
 - The plugin takes an `account` option (a short label, never an email or id); empty, it is the config folder's name (`.claude` is `default`, `.claude-b` is `b`). Every usage sample and cap reading carries `account`, cap windows are evaluated per (account, plan, window kind), and both unique identities (`cap_readings`, `usage_samples`) lead with `account`; the combined view is a sum of room left per account, never a blended percentage (Slice 86: docs/plan/slices/86-per-account-usage.md).
 
-#### For README.md
+#### For README.md (lifted 2026-12-06)
 
 - The plugin `account` option names the Claude account that reports; two accounts then show side by side on the usage page (Slice 86: docs/plan/slices/86-per-account-usage.md).
 

@@ -3,6 +3,11 @@
 Every open "Not yet verified" check, one block per slice. A check that passes, or that the
 owner confirms, is removed here and its slice marked `verified`.
 
+### Slice 86: Usage and capacity per Claude account, with a combined view ([slice](slices/86-per-account-usage.md))
+
+- [owner] The live board after deploy shows two accounts side by side once account B reports (after the owner runs `claude-b`).
+- [session] Migration 0018 on the remote D1: the pipeline applies it before deploy (`deploy:ci`); run-wave reads the Workers Build result after merge.
+
 ### Slice 74: Consumption threads say what they were: task, role and helpers ([slice](slices/74-threads-say-what-they-were.md))
 
 - [chrome] After the release, `/api/consumption?range=window` lists no thread named `<project>/session-...`, and each thread has a role (check run by the live-checks run). (live check 2026-12-04: unreachable: no .claude/live-checks.local.json names a Chrome domain)

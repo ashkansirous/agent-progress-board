@@ -54,6 +54,23 @@ export function EnvironmentFilter({ environments, value, onChange }: Environment
   return <Segmented label={t("environmentLabel")} choices={choices} value={value} onChange={onChange} />;
 }
 
+interface AccountFilterProps {
+  accounts: string[];
+  value: string | null;
+  onChange: (value: string | null) => void;
+  /** False on a page that always shows one account (Consumption): no "All" choice. */
+  withAll?: boolean;
+}
+
+/** Slice 86: All / each Claude account; nothing to choose while at most one account reported. */
+export function AccountFilter({ accounts, value, onChange, withAll = true }: AccountFilterProps) {
+  const { t, phone } = useUsageView();
+  if (accounts.length < 2) return null;
+  const all: Choice<string | null> = { value: null, label: t(phone ? "accountAllShort" : "accountAll") };
+  const choices = [...(withAll ? [all] : []), ...accounts.map((account) => ({ value: account, label: account }))];
+  return <Segmented label={t("accountLabel")} choices={choices} value={value} onChange={onChange} />;
+}
+
 interface PlanPickerProps {
   plans: string[];
   value: string | null;

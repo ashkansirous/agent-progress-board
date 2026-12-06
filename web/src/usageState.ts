@@ -1,7 +1,7 @@
 import type { UsagePageResponse } from "../../src/api/usageDto";
 
 /** What the controls list; kept across a failure and a reload so they stay put while the data is gone. */
-export type UsageControls = Pick<UsagePageResponse, "plans" | "environments" | "palettes">;
+export type UsageControls = Pick<UsagePageResponse, "plans" | "environments" | "palettes"> & { accounts?: string[] };
 
 /** The usage page's load state. `data` is cleared when the question changes, and kept on a failed refresh. */
 export interface UsageState {
@@ -40,8 +40,8 @@ export function usageReducer(state: UsageState, action: UsageAction): UsageState
     case "slow":
       return state.loading ? { ...state, slow: true } : state;
     case "success": {
-      const { plans, environments, palettes } = action.data;
-      return { ...state, data: action.data, controls: { plans, environments, palettes }, error: null, loading: false, slow: false, updatedAt: action.at };
+      const { plans, environments, palettes, accounts } = action.data;
+      return { ...state, data: action.data, controls: { plans, environments, palettes, accounts }, error: null, loading: false, slow: false, updatedAt: action.at };
     }
     case "failure":
       // Data still held answers the current question (a changed question cleared it at "start"):

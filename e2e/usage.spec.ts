@@ -510,6 +510,32 @@ test.describe("what 1% of the cap costs", () => {
     await expect(row.locator(".pill")).toHaveCount(0);
   });
 
+  test("several accounts: the switcher asks for one account and All shows each side by side with the combined room left (Slice 86)", async ({ page }) => {
+    const line = (percent: number) => ({ windows: [], dropped: [], latest: { taken_at: "2026-11-16T13:00:00.000Z", percent, reset_at: null } });
+    const empty = { windows: [], dropped: [], latest: null };
+    const both = demoUsage({
+      accounts: ["b", "default"],
+      cap_scope: "pick_account" as const,
+      account_caps: [
+        { account: "default", plan: "plan-a", weekly: line(60), short: empty },
+        { account: "b", plan: "plan-b", weekly: line(30), short: empty },
+      ],
+      room_left: [{ window: "weekly", room_left_percent: 110, accounts: [
+        { account: "default", plan: "plan-a", used_percent: 60, left_percent: 40, reset_at: null },
+        { account: "b", plan: "plan-b", used_percent: 30, left_percent: 70, reset_at: null },
+      ] }],
+    });
+    const urls = await openUsage(page, (url) => (url.searchParams.get("account") === "b" ? { ...both, account: "b", cap_scope: "account" as const, account_caps: [both.account_caps[1]!] } : both));
+    await expect(page.locator(".cap-tile")).toHaveCount(3);
+    await expect(page.locator(".cap-tile").last().locator(".cap-value")).toHaveText("110%");
+    await page.getByRole("group", { name: "Account" }).getByRole("button", { name: isPhone() ? "All" : "All accounts" }).waitFor();
+    // Side by side the plan is each account's own: no picker that would change nothing (check pass #5).
+    await expect(page.locator(".plan-field")).toHaveCount(0);
+    await page.getByRole("group", { name: "Account" }).getByRole("button", { name: "b" }).click();
+    await expect(page.locator(".plan-field")).toHaveCount(1);
+    await expect.poll(() => urls.some((url) => url.searchParams.get("account") === "b")).toBe(true);
+  });
+
   test("lists the stretches with the most unexplained growth, largest first", async ({ page }) => {
     await openReady(page);
     if (isPhone()) return;

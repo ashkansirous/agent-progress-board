@@ -116,6 +116,11 @@ export function demoUsage(over: Partial<UsagePageResponse> = {}): UsagePageRespo
     from: WINDOW_START,
     plan: PLANS[0] ?? null,
     plans: PLANS,
+    account: null,
+    accounts: ["default"],
+    cap_scope: "account",
+    account_caps: [{ account: "default", plan: PLANS[0] ?? null, weekly: weeklyLine(), short: shortLine() }],
+    room_left: [],
     environment: null,
     environments: [
       { ...ENV_ONE, tokens: Math.round(sumOf(ENVIRONMENTS[0]?.[1] ?? []) * MILLION), reports: 40 },
@@ -248,5 +253,6 @@ export function emptyUsage(): UsagePageResponse {
     top_tasks: [],
     other_tasks: null,
     cap: { weekly: empty, short: empty },
+    account_caps: [],
   });
 }

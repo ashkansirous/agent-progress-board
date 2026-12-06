@@ -118,6 +118,11 @@ export interface ConsumptionResponse {
   range: UsageRange;
   from: string;
   plan: string | null;
+  /** Slice 86: the account filter as asked (null is all) and every account that reported. */
+  account?: string | null;
+  accounts?: string[];
+  /** "pick_account" when several accounts report and none is chosen: the resets and live window are then empty on purpose. */
+  cap_scope?: "account" | "pick_account";
   bucket_unit: BucketUnit;
   /** The Worker's own bucket list, oldest first; the page draws exactly this list. */
   buckets: UsageBucketDto[];

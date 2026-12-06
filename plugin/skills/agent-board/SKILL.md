@@ -36,7 +36,7 @@ Keep the card current:
 - A question for the person goes in needs_you (and after_answer), on the same card: the question, its options and what each does, the work it belongs to (slice, task) in the title, and a link to where the person acts; never a card that only says "waiting". While it is open, repeat the same needs_you text in every report, heartbeats included (an unchanged text keeps its first-asked time; a report without it can clear the question). When it is answered, send needs_you null. A chat that cannot use report_progress asks with ask_human, giving needs_you (the question) and links on its own waiting_for_me item. A chat that is waiting on the person sends no heartbeat; its card turns stale after 15 minutes, and that is expected.
 - Only the process optimiser reports type "finding" (a proposed change with its evidence and estimated saving); the owner approves it in their own repo.
 - A merged change whose description has a line "Fix for: <finding key | process key>" is a fix: after the merge, send it with report_fix (the plugin's report-fix script does), with GitHub's merge time.
-- Never guess token numbers; report usage only if you can read it.
+- Never guess token numbers; report usage only if you can read it. report_usage and report_cap take an optional account label (never an email); each account keeps its own caps.
 <!-- END RULES -->
 
 One session card per session: if the server's instructions already had you open one, keep that card and never open a

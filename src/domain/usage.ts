@@ -68,6 +68,16 @@ export interface UsageSample {
   step: string | null;
   /** Slice 74: what the session or helper was, as the client sent it (reported, not derived); absent or null when none was sent. */
   label?: string | null;
+  /** Slice 86: the Claude account that reported it; absent counts as `DEFAULT_ACCOUNT` (older rows and clients). */
+  account?: string;
+}
+
+/** The account of a report that named none (the migration's column default, `0018_usage_account.sql`). */
+export const DEFAULT_ACCOUNT = "default";
+
+/** The account a sample or reading counts under. */
+export function accountOf(item: { account?: string }): string {
+  return item.account ?? DEFAULT_ACCOUNT;
 }
 
 /** What one sample added over the one before it in its series. */
@@ -118,9 +128,9 @@ export function isRestart(previous: TokenTotals, next: TokenTotals): boolean {
   return TOKEN_KINDS.some((kind) => next[kind] < previous[kind]);
 }
 
-/** The identity of one running series: agent, model and environment (null is the empty string). */
+/** The identity of one running series: account, agent, model and environment (null is the empty string). */
 export function seriesKeyOf(sample: UsageSample): string {
-  return JSON.stringify([sample.agentKey, sample.model, sample.environment ?? ""]);
+  return JSON.stringify([accountOf(sample), sample.agentKey, sample.model, sample.environment ?? ""]);
 }
 
 /**

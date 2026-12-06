@@ -262,6 +262,19 @@ describe("routes and requests", () => {
   });
 });
 
+describe("the account in the query and the controls (Slice 86)", () => {
+  it("sends the account only when one is chosen", () => {
+    expect(usageQuery({ range: UsageRange.Window, plan: null, environment: null, account: "b" }, 0)).toBe("range=window&utc_offset=0&account=b");
+    expect(usageQuery({ range: UsageRange.Window, plan: null, environment: null, account: null }, 0)).toBe("range=window&utc_offset=0");
+  });
+
+  it("keeps the account list in the controls", () => {
+    const data = { ...demoUsage(), accounts: ["b", "default"] };
+    const next = usageReducer(INITIAL_USAGE_STATE, { type: "success", data, at: new Date() });
+    expect(next.controls?.accounts).toEqual(["b", "default"]);
+  });
+});
+
 describe("usage load state", () => {
   it("keeps the data on a refresh of the same question and clears it for another", () => {
     const loaded = usageReducer(usageReducer(INITIAL_USAGE_STATE, { type: "start", question: "a" }), { type: "success", data: demoUsage(), at: new Date(0) });

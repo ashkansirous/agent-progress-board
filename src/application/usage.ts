@@ -6,6 +6,8 @@ import type {
   CapLineDto,
   ModelTotalsDto,
   OtherTasksDto,
+  RoomLeftAccountDto,
+  RoomLeftDto,
   TaskCostDto,
   UsageEnvironmentDto,
   UsageResponse,
@@ -20,6 +22,7 @@ import {
   planAt,
   plansOf,
   SHORT_WINDOW,
+  SHORT_WINDOW_HOURS,
   WEEKLY_WINDOW,
 } from "../domain/cap";
 import {
@@ -45,14 +48,17 @@ import {
   unexplainedStretches,
   unexplainedTotals,
 } from "../domain/capCost";
+import { windowResetMs } from "../domain/forecast";
 import { DomainError } from "../domain/upsert";
 import {
+  accountOf,
   addTotals,
   BucketUnit,
   type Bucket,
   bucketIndexAt,
   bucketsBetween,
   busiestEnvironment,
+  DEFAULT_ACCOUNT,
   daysBefore,
   environmentTotals,
   rankTasks,
@@ -102,6 +108,8 @@ export interface ReportUsageInput {
   step?: string;
   label?: string;
   environment?: string;
+  /** Slice 86: the Claude account; absent is `default`. */
+  account?: string;
 }
 
 export interface ReportCapInput {
@@ -109,6 +117,7 @@ export interface ReportCapInput {
   plan: string;
   windows: { kind: string; percent: number; reset_at?: string }[];
   source?: string;
+  account?: string;
 }
 
 export interface UsageQuery {
@@ -117,6 +126,8 @@ export interface UsageQuery {
   plan: string | null;
   /** null: all environments. */
   environment: string | null;
+  /** Slice 86: null is all accounts (one series per account plus the combined block). */
+  account: string | null;
   utcOffsetMinutes: number;
   /** An IANA time zone name (Slice 35 #1): buckets then use its offset at each moment, daylight saving included; null: the fixed offset above. */
   timeZone: string | null;
@@ -149,6 +160,7 @@ export async function reportUsage(
     agentKind: input.agent_kind ?? null,
     step: input.step ?? null,
     label: input.label ?? null,
+    account: input.account ?? DEFAULT_ACCOUNT,
   };
   return { stored: await repo.saveUsage(sample, clock.now().toISOString()) };
 }
@@ -163,6 +175,7 @@ export async function reportCap(repo: UsageRepository, input: ReportCapInput): P
     percent: window.percent,
     resetAt: window.reset_at === undefined ? null : normalizeTime("reset_at", window.reset_at),
     source: input.source ?? null,
+    account: input.account ?? DEFAULT_ACCOUNT,
   }));
   return { stored: await repo.saveCapReadings(readings), windows: readings.length };
 }
@@ -181,6 +194,7 @@ export function parseUsageQuery(params: URLSearchParams): UsageQuery {
     range: range as UsageRange,
     plan: params.get("plan") || null,
     environment: params.get("environment") || null,
+    account: params.get("account") || null,
     utcOffsetMinutes: parseOffset(params.get("utc_offset")),
     timeZone: parseTimeZone(params.get("time_zone")),
   };
@@ -203,11 +217,44 @@ function parseOffset(raw: string | null): number {
   return minutes;
 }
 
-export interface CapState {
+/** One account's cap readings, evaluated on their own, with the plan in force for it (Slice 86). */
+export interface AccountCap {
+  account: string;
   readings: CapReading[];
   evaluation: CapEvaluation;
   plan: string | null;
 }
+
+/**
+ * The cap the page reads. `readings`, `evaluation` and `plan` are those of the chosen account, or of the only account;
+ * with several accounts and no filter (`perAccount`) they are empty and each account is read from `accounts`.
+ */
+export interface CapState {
+  readings: CapReading[];
+  evaluation: CapEvaluation;
+  plan: string | null;
+  /** The account filter as asked; null is all. */
+  account: string | null;
+  accounts: AccountCap[];
+  /** Every account name that has cap readings, whatever the filter. */
+  names: string[];
+  perAccount: boolean;
+}
+
+/** Which account's cap the response's `plan`, `cap` and `cap_cost` hold: one account's, or none until one is picked. */
+export const CapScope = { Account: "account", PickAccount: "pick_account" } as const;
+export type CapScopeValue = (typeof CapScope)[keyof typeof CapScope];
+
+export function capScopeOf(cap: Pick<CapState, "perAccount">): CapScopeValue {
+  return cap.perAccount ? CapScope.PickAccount : CapScope.Account;
+}
+
+/** Every account that reported anything: cap readings or samples, never narrowed by the filter. */
+export function accountNames(cap: Pick<CapState, "names">, samples: UsageSample[]): string[] {
+  return [...new Set([...cap.names, ...samples.map(accountOf)])].sort();
+}
+
+const NO_EVALUATION: CapEvaluation = { windows: [], verdicts: [] };
 
 /** The whole usage answer for one request: tokens worked out from samples, caps from raw readings. */
 export async function readUsage(
@@ -219,11 +266,12 @@ export async function readUsage(
   const now = clock.now();
   const cap = await loadCap(repo, query, config, now);
   const from = clampedStart(rangeStart(query.range, now, cap), now);
-  const history = usageDeltas(await repo.usageSamplesFrom(historyStart(from, now, config)));
+  const samples = await repo.usageSamplesFrom(historyStart(from, now, config));
+  const history = usageDeltas(inAccount(samples, query.account));
   // One base for the page and the fit: the busiest environment of the whole history, never of the range.
   const base = config.baseEnvironment ?? busiestEnvironment(history);
   const knownHistory = withBaseEnvironment(history, base);
-  const known = rangeDeltas(knownHistory, cap, from, now.toISOString());
+  const known = rangeDeltas(knownHistory, cap, from, now.toISOString(), query.range);
   const shown = query.environment === null ? known : known.filter(({ sample }) => sample.environment === query.environment);
   const fitted = fitFor(cap, knownHistory, config, base);
   const [order, sessionWindows] = await Promise.all([
@@ -241,7 +289,12 @@ export async function readUsage(
     range: query.range,
     from,
     plan: cap.plan,
-    plans: plansOf(cap.readings),
+    plans: plansOf(cap.accounts.flatMap((a) => a.readings)),
+    account: query.account,
+    accounts: accountNames(cap, samples),
+    cap_scope: capScopeOf(cap),
+    account_caps: cap.accounts.map((a) => ({ account: a.account, plan: a.plan, weekly: capLine(a, WEEKLY_WINDOW, from), short: capLine(a, SHORT_WINDOW, from) })),
+    room_left: roomLeft(cap.accounts, now),
     environment: query.environment,
     environments: environmentList(known, order, config),
     base_environment: base,
@@ -267,6 +320,7 @@ export async function readUsage(
 
 /** Slice 26: the use inside the last full window when the current one is too young for its own mix. */
 function lastWindowDeltas(cap: CapState, history: UsageDelta[], now: Date): UsageDelta[] | null {
+  if (cap.perAccount) return null;
   const choice = chooseMixWindow(cap.evaluation.windows, cap.plan, now);
   if (choice.source !== MixSource.LastFull || choice.from === null || choice.to === null) return null;
   const to = choice.to;
@@ -279,18 +333,54 @@ export function historyStart(from: string, now: Date, config: UsageConfig): stri
   return from < earliest ? from : earliest;
 }
 
-export async function loadCap(repo: UsageRepository, query: UsageQuery, config: UsageConfig, now: Date): Promise<CapState> {
-  const readings = await repo.capReadingsFrom(daysBefore(now, Math.max(MIN_READING_DAYS, config.keepDays)));
-  const evaluation = evaluateAll(readings, config.lowMarkPercent);
-  return { readings, evaluation, plan: query.plan ?? newestPlan(evaluation.verdicts) };
+/** The account whose cap reading is the newest (ties go to the first name), or null when nothing reported. */
+function newestReportingAccount(readings: CapReading[]): string | null {
+  const newest = readings.reduce<CapReading | null>((best, r) => (best === null || Date.parse(r.takenAt) > Date.parse(best.takenAt) ? r : best), null);
+  return newest === null ? null : accountOf(newest);
 }
 
-/** `window` starts where the plan's current weekly window starts; with no weekly reading, 7 days back. */
+/**
+ * The cap of the request. With `defaultToNewest` (the Consumption page, which prices one account) several accounts and no
+ * filter resolve to the account that reported most recently; otherwise they are read side by side (`perAccount`).
+ */
+export async function loadCap(repo: UsageRepository, query: UsageQuery, config: UsageConfig, now: Date, defaultToNewest = false): Promise<CapState> {
+  const all = await repo.capReadingsFrom(daysBefore(now, Math.max(MIN_READING_DAYS, config.keepDays)));
+  const names = [...new Set(all.map(accountOf))].sort();
+  const chosenAccount = query.account ?? (defaultToNewest && names.length > 1 ? newestReportingAccount(all) : null);
+  const perAccount = chosenAccount === null && names.length > 1;
+  // With several accounts side by side each keeps its own newest plan; a plan filter then applies to a chosen account only.
+  const accountCap = (account: string): AccountCap => {
+    const readings = all.filter((r) => accountOf(r) === account);
+    const evaluation = evaluateAll(readings, config.lowMarkPercent);
+    // A chosen plan this account never read (picked on another account) falls back to the account's newest plan.
+    const chosen = perAccount || !readings.some((r) => r.plan === query.plan) ? null : query.plan;
+    return { account, readings, evaluation, plan: chosen ?? newestPlan(evaluation.verdicts) };
+  };
+  const accounts = names.filter((name) => chosenAccount === null || name === chosenAccount).map(accountCap);
+  const focus = perAccount ? undefined : accounts[0];
+  return {
+    readings: focus?.readings ?? [],
+    evaluation: focus?.evaluation ?? NO_EVALUATION,
+    // Per-account mode: the single-account fields are explicitly empty (no plan, no cap line, no fit); `cap_scope` says why.
+    plan: perAccount ? null : (focus?.plan ?? query.plan),
+    account: chosenAccount,
+    accounts,
+    names,
+    perAccount,
+  };
+}
+
+function currentWeeklyStart(cap: Pick<AccountCap, "evaluation" | "plan">): string | null {
+  const windows = cap.evaluation.windows.filter((w) => w.plan === cap.plan && w.windowKind === WEEKLY_WINDOW);
+  return windows[windows.length - 1]?.startedAt ?? null;
+}
+
+/** `window` starts where the plan's current weekly window starts (with several accounts, the earliest of theirs); with no weekly reading, 7 days back. */
 export function rangeStart(range: UsageRange, now: Date, cap: CapState): string {
   if (range === UsageRange.Window) {
-    const windows = cap.evaluation.windows.filter((w) => w.plan === cap.plan && w.windowKind === WEEKLY_WINDOW);
-    const current = windows[windows.length - 1];
-    if (current) return current.startedAt;
+    const starts = (cap.perAccount ? cap.accounts : [cap]).flatMap((c) => currentWeeklyStart(c) ?? []);
+    const earliest = starts.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+    if (earliest !== undefined) return earliest;
   }
   return daysBefore(now, RANGE_DAYS[range]);
 }
@@ -305,9 +395,20 @@ export function clampedStart(from: string, now: Date): string {
 }
 
 /** Deltas of the range, only those that fall in the chosen plan's time (no readings: every plan). */
-export function rangeDeltas(history: UsageDelta[], cap: CapState, from: string, to: string): UsageDelta[] {
+export function rangeDeltas(history: UsageDelta[], cap: CapState, from: string, to: string, range: UsageRange | null = null): UsageDelta[] {
   return history.filter(({ sample }) => {
     if (sample.recordAt < from || sample.recordAt > to) return false;
+    if (cap.perAccount) {
+      const own = cap.accounts.find((a) => a.account === accountOf(sample));
+      if (own === undefined) return true;
+      // `from` is only the chart's axis (the earliest window start): each account counts from its own window's start.
+      const ownStart = range === UsageRange.Window ? currentWeeklyStart(own) : null;
+      if (ownStart !== null && Date.parse(sample.recordAt) < Date.parse(ownStart)) return false;
+      return own.plan === null || planAt(own.readings, sample.recordAt) === own.plan;
+    }
+    if (cap.account !== null && accountOf(sample) !== cap.account) return false;
+    // An account that reads no cap has no plan history: its tokens count whatever another account's plan was.
+    if (!cap.names.includes(accountOf(sample))) return true;
     return cap.plan === null || planAt(cap.readings, sample.recordAt) === cap.plan;
   });
 }
@@ -419,8 +520,41 @@ function projectOfKey(key: string): string {
   return slash > 0 ? key.slice(0, slash) : key;
 }
 
+/** The samples of one account; null keeps every account's. */
+export function inAccount(samples: UsageSample[], account: string | null): UsageSample[] {
+  return account === null ? samples : samples.filter((sample) => accountOf(sample) === account);
+}
+
+/** When a window of this kind resets: the reported time, else its start plus the kind's own length (5 h short, a week otherwise). */
+function resetMsOf(kind: string, startedAt: string, resetAt: string | null): number {
+  if (resetAt !== null || kind !== SHORT_WINDOW) return windowResetMs(startedAt, resetAt);
+  return Date.parse(startedAt) + SHORT_WINDOW_HOURS * 3_600_000;
+}
+
+/**
+ * The combined "room left" (Slice 86): per window kind, the sum over accounts of 100 minus the newest accepted reading's
+ * percent, with each account's plan and reset beside it. Never one blended percentage: 1% of one plan is not 1% of another.
+ */
+export function roomLeft(accounts: AccountCap[], now: Date): RoomLeftDto[] {
+  return [WEEKLY_WINDOW, SHORT_WINDOW].flatMap((kind) => {
+    const rows = accounts.flatMap(({ account, plan, evaluation }): RoomLeftAccountDto[] => {
+      const windows = evaluation.windows.filter((w) => w.plan === plan && w.windowKind === kind);
+      const newest = windows[windows.length - 1];
+      const last = newest?.readings[newest.readings.length - 1];
+      if (newest === undefined || last === undefined) return [];
+      // A window whose reset has passed holds nothing used any more: the account has its full room back.
+      // The reset time is the one rule of the forecast: the reported one, else the window's start plus its length.
+      const reset = resetMsOf(kind, newest.startedAt, newest.resetAt) <= now.getTime();
+      const used = reset ? 0 : last.percent;
+      return [{ account, plan: plan ?? last.plan, used_percent: used, left_percent: 100 - used, reset_at: newest.resetAt, ...(reset ? { projected: true } : {}) }];
+    });
+    if (rows.length === 0) return [];
+    return [{ window: kind, room_left_percent: rows.reduce((sum, row) => sum + row.left_percent, 0), accounts: rows }];
+  });
+}
+
 /** One window kind of the chosen plan: accepted readings per window, dropped ones with what they lost to. */
-function capLine(cap: CapState, kind: string, from: string): CapLineDto {
+function capLine(cap: Pick<CapState, "evaluation" | "plan">, kind: string, from: string): CapLineDto {
   const windows = cap.evaluation.windows.filter((w) => w.plan === cap.plan && w.windowKind === kind);
   const inRange = windows
     .map((w) => ({ w, readings: w.readings.filter((r) => r.takenAt >= from) }))

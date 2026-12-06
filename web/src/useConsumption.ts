@@ -10,8 +10,8 @@ export interface ConsumptionState {
   data: ConsumptionPageResponse | null;
   /** The palettes of the last answer, kept while the data is gone so the loading and failed cards keep their colours. */
   palettes: ConsumptionPageResponse["palettes"] | null;
-  /** The range the data answers (or the load running); a different one clears the data. */
-  question: UsageRange | null;
+  /** The range and account the data answers (or the load running); a different one clears the data. */
+  question: string | null;
   error: { status: number | null } | null;
   loading: boolean;
   /** True once a load has run past the 500 ms the page waits before it shows a loading state. */
@@ -20,7 +20,7 @@ export interface ConsumptionState {
 }
 
 export type ConsumptionAction =
-  | { type: "start"; question: UsageRange }
+  | { type: "start"; question: string }
   | { type: "slow" }
   | { type: "success"; data: ConsumptionPageResponse; at: Date }
   | { type: "failure"; status: number | null };
@@ -42,8 +42,13 @@ export function consumptionReducer(state: ConsumptionState, action: ConsumptionA
   }
 }
 
-/** Loads consumption for `range` now and every 60 s while the tab is visible; a newer load cancels the one still running. */
-export function useConsumption(range: UsageRange) {
+/** Loads consumption for `range` (and `account`, null: the Worker picks the newest reporting one) now and every 60 s while the tab is visible; a newer load cancels the one still running. */
+/** The key a load answers: a different range or account is a different question. */
+export function questionOf(range: UsageRange, account: string | null): string {
+  return `${range}|${account ?? ""}`;
+}
+
+export function useConsumption(range: UsageRange, account: string | null) {
   const [state, dispatch] = useReducer(consumptionReducer, INITIAL_CONSUMPTION_STATE);
   const running = useRef<AbortController | null>(null);
 
@@ -51,10 +56,10 @@ export function useConsumption(range: UsageRange) {
     running.current?.abort();
     const controller = new AbortController();
     running.current = controller;
-    dispatch({ type: "start", question: range });
+    dispatch({ type: "start", question: questionOf(range, account) });
     const slowTimer = setTimeout(() => dispatch({ type: "slow" }), SLOW_AFTER_MS);
     try {
-      const data = await fetchConsumption(range, controller.signal);
+      const data = await fetchConsumption(range, account, controller.signal);
       if (!controller.signal.aborted) dispatch({ type: "success", data, at: new Date() });
     } catch (error) {
       const status = error instanceof LoadError ? error.status : null;
@@ -62,7 +67,7 @@ export function useConsumption(range: UsageRange) {
     } finally {
       clearTimeout(slowTimer);
     }
-  }, [range]);
+  }, [range, account]);
 
   useEffect(() => {
     void load();

@@ -146,6 +146,13 @@ export const reportProgressShape = {
   ...detailShape,
 };
 
+const account = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_MODEL)
+  .describe("Short label of the Claude account the numbers belong to (never an email or id); default when omitted");
+
 const isoTime = z.iso.datetime({ offset: true }).describe("ISO 8601 time, for example 2026-11-16T14:05:00Z");
 const tokenCount = z
   .number()
@@ -167,6 +174,7 @@ export const reportUsageShape = {
   step: label.optional().describe("The step the agent was on, when known"),
   label: z.string().min(1).max(MAX_USAGE_LABEL).optional().describe("What the session or helper was: a session's custom title or the start of its first prompt, a helper's description"),
   environment: environment.optional(),
+  account: account.optional(),
 };
 
 const capWindow = z.object({
@@ -184,6 +192,7 @@ export const reportCapShape = {
   plan: z.string().min(1).max(MAX_MODEL).describe("The subscription plan's name, as the client reads it"),
   windows: z.array(capWindow).min(1).max(MAX_CAP_WINDOWS),
   source: label.optional().describe("What took the reading, for example status-line"),
+  account: account.optional(),
 };
 
 const fixTarget = z.union([

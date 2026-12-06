@@ -5,13 +5,13 @@ import { AgentKindCost } from "./AgentKindCost";
 import type { Environment } from "./BoardPage";
 import { CapCostSection } from "./CapCostSection";
 import { CapLine } from "./CapLine";
-import { CapTiles, PhoneCapCard } from "./CapTiles";
+import { AccountCaps, CapTiles, PhoneCapCard } from "./CapTiles";
 import { Route } from "./route";
 import { SourcesSection } from "./SourcesSection";
 import { TaskCost } from "./TaskCost";
 import { TokenChart } from "./TokenChart";
 import { paletteVars } from "./theme";
-import { EnvironmentFilter, PlanPicker, RangeSwitch } from "./UsageControls";
+import { AccountFilter, EnvironmentFilter, PlanPicker, RangeSwitch } from "./UsageControls";
 import { UsageEmptyCard, UsageErrorCard, UsageLoadingCard } from "./UsageStates";
 import { clockTime } from "./time";
 import { viewerOffsetAt, viewerOffsetMinutes } from "./usageApi";
@@ -26,14 +26,16 @@ interface HeaderProps {
   controls: UsageControls | null;
   params: UsageParams;
   shownPlan: string | null;
+  /** False while accounts are side by side: the plan is each account's own, so one picker would change nothing. */
+  planPickable: boolean;
   updatedAt: Date | null;
   onChange: (params: UsageParams) => void;
 }
 
-function UsageHeader({ controls, params, shownPlan, updatedAt, onChange }: HeaderProps) {
+function UsageHeader({ controls, params, shownPlan, planPickable, updatedAt, onChange }: HeaderProps) {
   const { t, phone } = useUsageView();
   const subtitle = [t("usageSubtitle"), updatedAt ? t("usageUpdated", { time: clockTime(updatedAt) }) : null].filter(Boolean).join(" · ");
-  const plan = (
+  const plan = !planPickable ? null : (
     <PlanPicker plans={controls?.plans ?? []} value={shownPlan} onChange={(value) => onChange({ ...params, plan: value })} />
   );
   const range = <RangeSwitch value={params.range} onChange={(value) => onChange({ ...params, range: value })} />;
@@ -44,6 +46,9 @@ function UsageHeader({ controls, params, shownPlan, updatedAt, onChange }: Heade
       onChange={(value) => onChange({ ...params, environment: value })}
     />
   );
+  const account = (
+    <AccountFilter accounts={controls?.accounts ?? []} value={params.account ?? null} onChange={(value) => onChange({ ...params, account: value, plan: null })} />
+  );
   if (phone) {
     return (
       <header className="header usage-header">
@@ -52,6 +57,7 @@ function UsageHeader({ controls, params, shownPlan, updatedAt, onChange }: Heade
           {plan}
         </div>
         {range}
+        {account}
         {environment}
       </header>
     );
@@ -64,6 +70,7 @@ function UsageHeader({ controls, params, shownPlan, updatedAt, onChange }: Heade
       </div>
       <div className="usage-controls">
         {range}
+        {account}
         {environment}
         {plan}
       </div>
@@ -73,19 +80,21 @@ function UsageHeader({ controls, params, shownPlan, updatedAt, onChange }: Heade
 
 /** Nothing to draw: no tokens and no cap reading, accepted or dropped, in the range. */
 function hasNothing(data: UsagePageResponse): boolean {
-  const lines = [data.cap.weekly, data.cap.short];
+  const lines = [data.cap.weekly, data.cap.short, ...data.account_caps.flatMap((a) => [a.weekly, a.short])];
   const readings = lines.some((line) => line.windows.length > 0 || line.dropped.length > 0);
   return data.totals_by_token_kind.total === 0 && !readings;
 }
 
 function Sections({ data }: { data: UsagePageResponse }) {
-  const { phone } = useUsageView();
+  const { phone, t } = useUsageView();
+  // Several accounts side by side: each has its own tiles; the cap line and the estimate belong to one account.
+  const sideBySide = data.cap_scope === "pick_account";
   return (
     <>
-      {phone ? <PhoneCapCard data={data} /> : <CapTiles data={data} />}
-      <CapLine data={data} />
+      {sideBySide ? <AccountCaps data={data} /> : phone ? <PhoneCapCard data={data} /> : <CapTiles data={data} />}
+      {sideBySide ? <p className="cap-note">{t("accountPickForCost")}</p> : <CapLine data={data} />}
       <TokenChart data={data} />
-      <CapCostSection data={data} />
+      {!sideBySide && <CapCostSection data={data} />}
       <SourcesSection data={data} />
       <div className="cost-row">
         <TaskCost data={data} />
@@ -109,7 +118,7 @@ function Body({ state, retry }: BodyProps) {
 
 /** The usage view: header and filters, the cap tiles, the cap line, tokens per day and cost per task. */
 export function UsagePage({ env }: { env: Environment }) {
-  const [params, setParams] = useState<UsageParams>({ range: UsageRange.Window, plan: null, environment: null });
+  const [params, setParams] = useState<UsageParams>({ range: UsageRange.Window, plan: null, environment: null, account: null });
   const { state, retry } = useUsage(params);
   // The tab bar's Active work count comes from the shared board's last answer (read once, never polled from here); a failed read just leaves the pill out.
   const activeCount = useBoardSnapshot().data?.working_count;
@@ -134,6 +143,7 @@ export function UsagePage({ env }: { env: Environment }) {
             controls={state.controls}
             params={params}
             shownPlan={params.plan ?? state.data?.plan ?? null}
+            planPickable={state.data?.cap_scope !== "pick_account"}
             updatedAt={state.updatedAt}
             onChange={setParams}
           />

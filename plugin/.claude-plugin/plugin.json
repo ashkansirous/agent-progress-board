@@ -27,6 +27,11 @@
       "description": "Read Claude Code's own sign-in file to ask Anthropic for your plan's cap percentage, and send the percentage, your plan's name and the window reset times to the board. Off by default; works only while report_usage is on",
       "default": false
     },
+    "account": {
+      "type": "string",
+      "title": "Claude account label",
+      "description": "A short name for the Claude account this folder is signed in to (at most 100 characters; never an email or id). Leave empty to use the config folder's name: .claude is default, .claude-b is b"
+    },
     "environment": {
       "type": "string",
       "title": "Environment label",

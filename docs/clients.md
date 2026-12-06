@@ -90,7 +90,9 @@ cap state live in `CLAUDE_PLUGIN_DATA/state`; nothing is written to the Claude f
   `AGENT_BOARD_USAGE=off` still does; with either, no usage or cap call is made; the task heartbeat still goes (it is
   not a token count or cap reading). `read_plan_cap` (boolean, default false) turns the cap reading on; it runs only
   while `report_usage` is on too. `environment` (string, optional, for example `desktop`) is the
-  environment label on usage reports; `AGENT_BOARD_ENV` is the fallback.
+  environment label on usage reports; `AGENT_BOARD_ENV` is the fallback. `account` (string, optional) labels the Claude
+  account a session is signed in to (Slice 86); empty, it is the config folder's name (`.claude` is `default`,
+  `.claude-b` is `b`). It reaches the scripts as `CLAUDE_PLUGIN_OPTION_ACCOUNT`.
 - **The cap reading reads Claude Code's own sign-in file** (`.credentials.json` in the Claude folder) to ask Anthropic's
   usage address for the plan's cap percentage; the token stays in memory, goes to that address only, and is never
   sent to the board, stored or printed. It runs only when `read_plan_cap` is on; turning `report_usage` off stops it too.
@@ -607,6 +609,7 @@ reads.
 | `agent_kind` | no | kind of agent, for example `reviewer` |
 | `step` | no | the step the agent was on, when known |
 | `environment` | no | where it ran (see `report_progress`); a report with none counts as the board's main machine |
+| `account` | no | short label of the Claude account the tokens belong to (1 to 100 characters; never an email or id); none counts as `default`. The board sums tokens across accounts and keeps each account's caps apart |
 
 Returns `{stored}`: true for a new sample, false when one with the same agent key, model,
 environment and `record_at` was already stored (the first one stays). One agent key reported
@@ -629,6 +632,7 @@ used of each window the client can read.
 | `plan` | yes | the plan's name as the client reads it (1 to 100 characters); recorded on every reading |
 | `windows` | yes | 1 to 20 of `{kind, percent, reset_at?}`: `kind` `weekly` is the weekly cap, `short` any shorter window, any other name is stored but not shown; `percent` 0 to 100 with decimals |
 | `source` | no | what took the reading |
+| `account` | no | short label of the Claude account (1 to 100 characters; never an email or id); none counts as `default`. Windows are worked out per account, plan and window kind, so two accounts never mix |
 
 Returns `{stored, windows}`: how many windows were new. The board keeps the raw readings and
 works out which count: ordered by `taken_at`, a reading lower than one already stored in the same

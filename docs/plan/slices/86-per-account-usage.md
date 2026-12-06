@@ -1,8 +1,12 @@
 ### Slice 86 — usage and capacity per Claude account, with a combined view
 
-*Planned.*
+*In progress (wave 2026-12-06), draft PR.*
 
-**Touches:** `migrations/0018_usage_account.sql` (new), `src/mcp/schemas.ts`, `src/mcp/instructions.ts`, `src/domain/cap.ts`, `src/domain/usage.ts`, `src/application/usage.ts`, `src/application/consumption.ts`, `src/api/usageDto.ts`, `src/api/consumptionDto.ts`, `src/infrastructure/d1Repository.ts`, `plugin/scripts/usage-tick.mjs`, `plugin/scripts/cap-reading.mjs`, `plugin/scripts/usage-report.mjs` (+ their tests), `plugin/.claude-plugin/plugin.json`, `web/src/**`, `docs/plan/slices/86-per-account-usage.md`
+**Migrations:** 0018
+
+**Touches:** `migrations/0018_usage_account.sql` (new), `src/mcp/schemas.ts`, `src/mcp/instructions.ts`, `src/mcp/tools.ts`, `plugin/skills/agent-board/SKILL.md`, `src/application/ports.ts`, `src/domain/capCost.ts`, `docs/clients.md`, `test/cap.test.ts`, `test/usage.test.ts`, `test/usageTools.test.ts`, `test/usageWeb.test.ts`, `test/pluginRules.test.ts`, `e2e/usage.spec.ts`, `e2e/usageFixture.ts`, `src/domain/cap.ts`, `src/domain/usage.ts`, `src/application/usage.ts`, `src/application/consumption.ts`, `src/api/usageDto.ts`, `src/api/consumptionDto.ts`, `src/infrastructure/d1Repository.ts`, `plugin/scripts/usage-tick.mjs`, `plugin/scripts/cap-reading.mjs`, `plugin/scripts/usage-report.mjs` (+ their tests), `plugin/.claude-plugin/plugin.json`, `web/src/**`, `docs/plan/slices/86-per-account-usage.md`
+
+Premise check 2026-12-06 (decided by the wave coordinator): the per-window grouping is in `evaluateAll` (`src/domain/cap.ts`, key `[plan, windowKind]`), so `account` joins that key; `evaluateReadings` itself is unchanged. SQLite cannot alter an index, so 0018 drops and recreates the cap identity index, and both `INSERT OR IGNORE` statements carry the new column. `account` is optional in both tool schemas and defaults to `default`, so old plugin clients keep working. The plugin option reaches the scripts as `CLAUDE_PLUGIN_OPTION_ACCOUNT`.
 
 ## Why
 

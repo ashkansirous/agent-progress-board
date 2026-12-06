@@ -36,7 +36,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASK_MAX_AGE_MS, TASK_STATUS, callTool, sendCardReport, projectSlug, readPlanCapEnabled, reportUsageEnabled, resolveConfig, resolveEnvironment, slugify, stateRoot, taskFilePath } from './report-progress.mjs';
 
@@ -101,6 +101,22 @@ const LOCK_LOST = Symbol('lock lost');
 // The Claude folder this script reads (session records, sign-in file): never written to.
 export function claudeDirOf(env = process.env) {
   return env[CLAUDE_DIR_VARIABLE] || env[CLAUDE_CONFIG_VARIABLE] || join(homedir(), '.claude');
+}
+
+const ACCOUNT_OPTION_VARIABLE = 'CLAUDE_PLUGIN_OPTION_ACCOUNT'; // the plugin option `account` (Slice 86)
+const DEFAULT_ACCOUNT = 'default';
+const ACCOUNT_MAX_LENGTH = 100; // the board's limit (MAX_MODEL)
+const CLAUDE_FOLDER_NAME = 'claude';
+const CLAUDE_FOLDER_PREFIX = /^claude[-_.]+/;
+
+// The Claude account these numbers belong to: the plugin option `account`, else the config folder's name
+// (`.claude` is `default`, `.claude-b` is `b`). A short free-text label; never an email or an id.
+export function accountOf(env = process.env) {
+  const named = String(env[ACCOUNT_OPTION_VARIABLE] || '').trim().slice(0, ACCOUNT_MAX_LENGTH);
+  if (named) return named;
+  const folder = basename(claudeDirOf(env)).replace(/^\.+/, '');
+  if (!folder || folder === CLAUDE_FOLDER_NAME) return DEFAULT_ACCOUNT;
+  return (folder.replace(CLAUDE_FOLDER_PREFIX, '') || DEFAULT_ACCOUNT).slice(0, ACCOUNT_MAX_LENGTH);
 }
 
 // Debug-only: a device check reads these lines (the detached run has no other output).
@@ -436,6 +452,7 @@ function reportsOfEntry(path, state, context) {
     if (label) args.label = label;
     if (task.step) args.step = task.step;
     if (context.environment) args.environment = context.environment;
+    args.account = accountOf(context.env);
     reports.push({ path, model, recordAt, signature: signatureOf(totals), args });
   }
   return reports;
@@ -621,9 +638,9 @@ async function runLockedOrSkip(args) {
 
 // The cap reading (Slice 11 part B) in the same firing. Its failure never stops the token reports
 // (they are already sent); only a lost lock passes through, so the run stops at once.
-async function runCapReading({ config, claudeDir, stateDir, clock, touch, options }) {
+async function runCapReading({ config, claudeDir, stateDir, clock, touch, options, account }) {
   try {
-    const outcome = await sendCapReading({ config, claudeDir, stateDir, clock, touch, options });
+    const outcome = await sendCapReading({ config, claudeDir, stateDir, clock, touch, options, account });
     logDebug(outcome.sent ? `cap reading sent (${outcome.source})` : `cap reading skipped (${outcome.skipped})`);
   } catch (error) {
     if (error === LOCK_LOST) throw error;
@@ -646,7 +663,7 @@ export async function runTick({ env = process.env, now = Date.now(), taskRoot = 
   try {
     if (!reportUsageEnabled(env)) return await runHeartbeatsOnly({ config, env, now, taskRoot, options, statePath: join(stateDir, STATE_FILE), listFiles, touch });
     const tally = await runLockedOrSkip({ config, env, now, taskRoot, options, listFiles, touch, statePath: join(stateDir, STATE_FILE) });
-    if (readPlanCapEnabled(env)) await runCapReading({ config, claudeDir, stateDir, clock: capClock, touch, options });
+    if (readPlanCapEnabled(env)) await runCapReading({ config, claudeDir, stateDir, clock: capClock, touch, options, account: accountOf(env) });
     else logDebug('cap reading off (option read_plan_cap)');
     return tally;
   } catch (error) {

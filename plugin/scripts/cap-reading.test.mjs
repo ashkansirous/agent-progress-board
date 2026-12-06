@@ -173,6 +173,18 @@ describe('sendCapReading', () => {
     assert.equal(JSON.stringify(boardCalls).includes(FAKE_TOKEN), false);
   });
 
+  test('sends the account when one is given (Slice 86)', async () => {
+    writeCredentials();
+    await sendCapReading({ config: CONFIG, claudeDir: dir, clock: () => NOW, options: { fetchImpl: routed(answering(API_BODY)) }, account: 'b' });
+    assert.equal(boardCalls[0].arguments.account, 'b');
+  });
+
+  test('sends no account field when none is given (Slice 86)', async () => {
+    writeCredentials();
+    await send(NOW, routed(answering(API_BODY)));
+    assert.equal('account' in boardCalls[0].arguments, false);
+  });
+
   test('taken_at is the time the answer arrived; the expiry is checked before the call (review 6)', async () => {
     writeCredentials({ expiresAt: NOW + 1000 });
     const times = [NOW, NOW, NOW, NOW + 5000]; // the plan record, the gap check, before the call, after the answer (past the expiry)

@@ -16,7 +16,7 @@ import { writeGoal, writeIdentity } from './hooks/hook-input.mjs';
 import { envFor, runNode, startFakeBoard } from './test-helpers.mjs';
 import { readPlanCapEnabled, reportUsageEnabled, resolveEnvironment } from './report-progress.mjs';
 import { listRecordFiles } from './usage-report.mjs';
-import { GATE_FILE, LOCK_FILE, LOCK_STALE_MS, SEND_BATCH_SIZE, SEND_TIMEOUT_MS,STATE_FILE, TASK_MAX_AGE_MS, TICK_GAP_MS, acquireLock, claudeDirOf, pendingReports, readTask, requestTick, runTick } from './usage-tick.mjs';
+import { GATE_FILE, LOCK_FILE, LOCK_STALE_MS, SEND_BATCH_SIZE, SEND_TIMEOUT_MS,STATE_FILE, TASK_MAX_AGE_MS, TICK_GAP_MS, acquireLock, accountOf, claudeDirOf, pendingReports, readTask, requestTick, runTick } from './usage-tick.mjs';
 
 const TEST_TOKEN = 'test-token-not-real';
 const OPUS = 'claude-opus-test';
@@ -380,6 +380,29 @@ describe('environment (A6)', () => {
   test('an environment longer than 40 characters is cut to 40', () => {
     const long = 'e'.repeat(55);
     assert.equal(resolveEnvironment({ AGENT_BOARD_ENV: long }), 'e'.repeat(40));
+  });
+});
+
+describe('account (Slice 86)', () => {
+  test('the plugin option is the label; none falls back to the config folder name', () => {
+    assert.equal(accountOf({ CLAUDE_PLUGIN_OPTION_ACCOUNT: ' work ', CLAUDE_CONFIG_DIR: '/home/u/.claude-b' }), 'work');
+    assert.equal(accountOf({ CLAUDE_CONFIG_DIR: '/home/u/.claude-b' }), 'b');
+    assert.equal(accountOf({ CLAUDE_CONFIG_DIR: '/home/u/.claude' }), 'default');
+    assert.equal(accountOf({ AGENT_BOARD_CLAUDE_DIR: '/x/team-two' }), 'team-two');
+  });
+
+  test('no option and no folder variable is default', () => {
+    assert.equal(accountOf({}), 'default');
+  });
+
+  test('a label longer than 100 characters is cut', () => {
+    assert.equal(accountOf({ CLAUDE_PLUGIN_OPTION_ACCOUNT: 'a'.repeat(150) }).length, 100);
+  });
+
+  test('the tick sends the account on every usage report', async () => {
+    writeSession('s1', recordLine(OPUS, { output_tokens: 6 }, AT));
+    await tick({ env: { ...env, CLAUDE_CONFIG_DIR: undefined, CLAUDE_PLUGIN_OPTION_ACCOUNT: 'b' } });
+    assert.deepEqual(reports.map((r) => r.args.account), ['b']);
   });
 });
 

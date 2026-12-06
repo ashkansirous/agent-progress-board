@@ -17,7 +17,7 @@ import { paletteVars } from "./theme";
 import { clockTime, UNKNOWN_TIME } from "./time";
 import { clockAt, dayText, shifted } from "./usageFormat";
 import { viewerOffsetAt, viewerOffsetMinutes } from "./usageApi";
-import { Segmented } from "./UsageControls";
+import { AccountFilter, Segmented } from "./UsageControls";
 import { UsageViewProvider, useUsageView, type UsageView } from "./usageView";
 import { useConsumption } from "./useConsumption";
 import { ViewTabs } from "./ViewTabs";
@@ -65,19 +65,23 @@ interface HeaderProps {
   onRange: (range: UsageRange) => void;
   data: ConsumptionPageResponse | null;
   updatedAt: Date | null;
+  onAccount: (account: string | null) => void;
 }
 
-function ConsumptionHeader({ range, onRange, data, updatedAt }: HeaderProps) {
+function ConsumptionHeader({ range, onRange, data, updatedAt, onAccount }: HeaderProps) {
   const view = useUsageView();
   const { t, phone } = view;
   const subtitle = [t("consSubtitle"), data ? spanText(data, view) : null, updatedAt ? t("usageUpdated", { time: clockTime(updatedAt) }) : null].filter(Boolean).join(" · ");
   const choices = Object.values(UsageRange).map((value) => ({ value, label: t(RANGE_LABELS[value]) }));
   const switcher = <Segmented label={t("rangeLabel")} choices={choices} value={range} onChange={onRange} />;
+  // One account at a time: the Worker's pick (the newest reporting) is shown pressed until another is chosen.
+  const account = <AccountFilter withAll={false} accounts={data?.accounts ?? []} value={data?.account ?? null} onChange={onAccount} />;
   if (phone) {
     return (
       <header className="header usage-header">
         <h1>{t("consTitle")}</h1>
         {switcher}
+        {account}
       </header>
     );
   }
@@ -87,7 +91,10 @@ function ConsumptionHeader({ range, onRange, data, updatedAt }: HeaderProps) {
         <h1>{t("consTitle")}</h1>
         <p className="subtitle">{subtitle}</p>
       </div>
-      <div className="usage-controls">{switcher}</div>
+      <div className="usage-controls">
+        {switcher}
+        {account}
+      </div>
     </header>
   );
 }
@@ -250,7 +257,8 @@ export function ConsumptionPage({ env }: { env: Environment }) {
   const [measure, setMeasure] = useState<Measure>(Measure.Points);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
-  const { state, retry } = useConsumption(range);
+  const [account, setAccount] = useState<string | null>(null);
+  const { state, retry } = useConsumption(range, account);
   const onToggle = useCallback((key: string) => setTicked((was) => (was.has(key) ? new Set([...was].filter((k) => k !== key)) : new Set([...was, key]))), []);
   const onOpen = useCallback((key: string) => setOpen(key), []);
   const onClose = useCallback(() => setOpen(null), []);
@@ -281,7 +289,7 @@ export function ConsumptionPage({ env }: { env: Environment }) {
       <div className={env.phone ? "app phone" : "app"} style={paletteVars(state.palettes ? { palettes: state.palettes } : null, env.scheme)}>
         <div className="page usage-page" inert={opened !== null ? true : undefined}>
           <ViewTabs current={Route.Consumption} t={env.t} activeCount={activeCount} />
-          <ConsumptionHeader range={range} onRange={setRange} data={state.data} updatedAt={state.updatedAt} />
+          <ConsumptionHeader range={range} onRange={setRange} data={state.data} updatedAt={state.updatedAt} onAccount={setAccount} />
           <div className="usage-body" aria-busy={state.loading}>
             <Body state={state} range={range} retry={retry} measure={measure} onMeasure={setMeasure} picks={picks} />
           </div>

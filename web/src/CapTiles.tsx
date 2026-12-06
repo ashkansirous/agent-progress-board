@@ -78,6 +78,34 @@ export function CapTiles({ data }: { data: UsageResponse }) {
   );
 }
 
+/** Slice 86: every account's own tiles side by side, then the combined room left per window (a sum of what each account has left, never one blended percentage). */
+export function AccountCaps({ data }: { data: UsageResponse }) {
+  const view = useUsageView();
+  const { t, locale, offsetAt } = view;
+  const tiles = data.account_caps.flatMap((cap) => {
+    const label = (window: string) => t("accountTileLabel", { account: cap.account, plan: cap.plan ?? NO_VALUE, window });
+    return [
+      <CapTile key={`${cap.account}-weekly`} label={label(t("capWeekly"))} percent={cap.weekly.latest?.percent ?? null} note={weeklyNote(cap.weekly, view)} />,
+      ...(cap.short.latest ? [<CapTile key={`${cap.account}-short`} label={label(t("capShort"))} percent={cap.short.latest.percent} note={shortNote(cap.short, data.server_time, view)} />] : []),
+    ];
+  });
+  const rooms = data.room_left.map((room) => {
+    const note = room.accounts
+      .map((row) => {
+        const base = t("accountRoomLeftNote", { account: row.account, plan: row.plan, pct: percentText(row.left_percent) });
+        return row.reset_at ? `${base} · ${t("resetsAt", { when: longReset(locale, row.reset_at, offsetAt) })}` : base;
+      })
+      .join("; ");
+    return <CapTile key={`room-${room.window}`} label={t("accountRoomLeft", { window: room.window })} percent={null} valueText={percentText(room.room_left_percent)} note={note} />;
+  });
+  return (
+    <section className="cap-tiles" aria-label={t("capSection")}>
+      {tiles}
+      {rooms}
+    </section>
+  );
+}
+
 /** The phone's one card: the weekly value and, in its line, the reset and the shorter window. */
 export function PhoneCapCard({ data }: { data: UsageResponse }) {
   const { t, locale, offsetAt } = useUsageView();

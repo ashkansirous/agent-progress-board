@@ -131,6 +131,158 @@ describe("report_cap", () => {
     expect(reply.isError).toBe(true);
     expect(reply.text).toContain("percent");
   });
+
+  it("keeps two accounts' readings of one moment, counts a report with no account as default (Slice 86)", async () => {
+    expect((await callTool("report_cap", CAP)).data).toEqual({ stored: 2, windows: 2 });
+    expect((await callTool("report_cap", { ...CAP, account: "b" })).data).toEqual({ stored: 2, windows: 2 });
+    expect((await callTool("report_cap", { ...CAP, account: "b" })).data).toEqual({ stored: 0, windows: 2 });
+    const { results } = await env.DB.prepare("SELECT account, COUNT(*) AS n FROM cap_readings GROUP BY account ORDER BY account").all<{ account: string; n: number }>();
+    expect(results).toEqual([{ account: "b", n: 2 }, { account: "default", n: 2 }]);
+  });
+
+  it("keeps two accounts' samples of the same agent, model, environment and moment (Slice 86 check 2 #1)", async () => {
+    await callTool("report_usage", { ...USAGE, account: "a" });
+    await callTool("report_usage", { ...USAGE, account: "b" });
+    expect(await countRows("usage_samples")).toBe(2);
+  });
+
+  it("never runs a delta across two accounts of one agent key (Slice 86 check 2 #2)", () => {
+    const sample = (account: string, at: string, input: number) => ({
+      agentKey: "k", model: "m", environment: null, recordAt: at, account,
+      totals: { input, cache_write: 0, cache_read: 0, output: 0 },
+      taskKey: null, agentKind: null, step: null,
+    });
+    const deltas = usageDeltas([sample("a", "2026-11-15T09:00:00.000Z", 100), sample("b", "2026-11-15T10:00:00.000Z", 10), sample("a", "2026-11-15T11:00:00.000Z", 150)]);
+    expect(deltas.map((d) => [d.sample.account, d.used.input, d.restart])).toEqual([["a", 100, false], ["a", 50, false], ["b", 10, false]]);
+  });
+
+  it("stores the account of a usage sample and defaults it (Slice 86)", async () => {
+    await callTool("report_usage", USAGE);
+    await callTool("report_usage", { ...USAGE, agent_key: "demo-app/session-9", account: "b" });
+    const { results } = await env.DB.prepare("SELECT account FROM usage_samples ORDER BY account").all<{ account: string }>();
+    expect(results.map((r) => r.account)).toEqual(["b", "default"]);
+  });
+});
+
+describe("GET /api/usage per account (Slice 86)", () => {
+  const weekly = (account: string, takenAt: string, percent: number, plan: string) => ({
+    taken_at: takenAt,
+    plan,
+    account,
+    windows: [{ kind: "weekly", percent, reset_at: "2026-11-17T08:00:00Z" }],
+  });
+
+  async function seedTwoAccounts(): Promise<void> {
+    // Same moment and window, a lower percent on the second account: neither may be dropped as stale.
+    await callTool("report_cap", weekly("default", "2026-11-15T10:00:00Z", 60, "plan-a"));
+    await callTool("report_cap", weekly("b", "2026-11-15T10:00:00Z", 20, "plan-b"));
+    await callTool("report_cap", weekly("b", "2026-11-16T10:00:00Z", 30, "plan-b"));
+    await callTool("report_usage", { ...USAGE, input_tokens: 100, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0 });
+    await callTool("report_usage", { ...USAGE, agent_key: "demo-app/session-2", account: "b", input_tokens: 40, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0 });
+  }
+
+  it("shows one cap per account, newest plan each, and sums the tokens", async () => {
+    await seedTwoAccounts();
+    const all = await getUsage("?range=30d");
+    expect(all.accounts).toEqual(["b", "default"]);
+    expect(all.account).toBeNull();
+    expect(all.account_caps.map((c) => [c.account, c.plan, c.weekly.latest?.percent, c.weekly.dropped.length])).toEqual([
+      ["b", "plan-b", 30, 0],
+      ["default", "plan-a", 60, 0],
+    ]);
+    expect(all.totals_by_token_kind.total).toBe(140);
+  });
+
+  it("adds up what each account has left, never one blended percentage", async () => {
+    await seedTwoAccounts();
+    const { room_left: rooms } = await getUsage("?range=30d");
+    const weeklyRoom = rooms.find((r) => r.window === "weekly");
+    expect(weeklyRoom?.room_left_percent).toBe(100 - 60 + (100 - 30));
+    expect(weeklyRoom?.accounts.map((a) => [a.account, a.plan, a.left_percent])).toEqual([["b", "plan-b", 70], ["default", "plan-a", 40]]);
+  });
+
+  it("counts an account whose window already reset as fully free, marked projected", async () => {
+    await callTool("report_cap", { ...weekly("default", "2026-11-14T10:00:00Z", 90, "plan-a"), windows: [{ kind: "weekly", percent: 90, reset_at: "2026-11-15T08:00:00Z" }] });
+    await callTool("report_cap", weekly("b", "2026-11-16T10:00:00Z", 20, "plan-b"));
+    const { room_left: rooms } = await getUsage("?range=30d");
+    const weeklyRoom = rooms.find((r) => r.window === "weekly");
+    expect(weeklyRoom?.room_left_percent).toBe(100 + 80);
+    expect(weeklyRoom?.accounts.map((a) => [a.account, a.projected ?? false])).toEqual([["b", false], ["default", true]]);
+  });
+
+  it("keeps every account in the list and says why the cap is empty (Slice 86 review 2, 8)", async () => {
+    await callTool("report_cap", weekly("default", "2026-11-15T10:00:00Z", 60, "plan-a"));
+    await callTool("report_cap", weekly("b", "2026-11-15T10:00:00Z", 20, "plan-b"));
+    await callTool("report_usage", { ...USAGE, agent_key: "demo-app/session-2", account: "b", input_tokens: 40, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0 });
+    const all = await getUsage("?range=30d");
+    expect(all.cap_scope).toBe("pick_account");
+    const onB = await getUsage("?range=30d&account=b");
+    expect(onB.cap_scope).toBe("account");
+    expect(onB.accounts).toEqual(["b", "default"]);
+  });
+
+  it("leaves the single-account fields explicitly empty while several accounts are side by side (Slice 86 check 2)", async () => {
+    await seedTwoAccounts();
+    const all = await getUsage("?range=30d&plan=plan-a");
+    expect(all.cap_scope).toBe("pick_account");
+    expect(all.plan).toBeNull();
+    expect([all.cap.weekly.windows, all.cap.weekly.latest, all.cap.short.windows]).toEqual([[], null, []]);
+    expect(all.cap_cost.ready).toBe(false);
+    expect(all.cap_cost.models).toEqual([]);
+  });
+
+  it("counts each account's tokens from its own window start, not the earliest one (Slice 86 check 3)", async () => {
+    await callTool("report_cap", weekly("default", "2026-11-10T10:00:00Z", 10, "plan-a"));
+    await callTool("report_cap", weekly("b", "2026-11-14T10:00:00Z", 10, "plan-b"));
+    const only = { cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0 };
+    await callTool("report_usage", { ...USAGE, ...only, record_at: "2026-11-12T09:00:00Z", input_tokens: 100 });
+    await callTool("report_usage", { ...USAGE, ...only, agent_key: "demo-app/session-2", account: "b", record_at: "2026-11-12T09:00:00Z", input_tokens: 40 });
+    await callTool("report_usage", { ...USAGE, ...only, agent_key: "demo-app/session-3", account: "b", record_at: "2026-11-15T09:00:00Z", input_tokens: 7 });
+    const all = await getUsage("?range=window");
+    expect(all.from).toBe("2026-11-10T10:00:00.000Z");
+    expect(all.totals_by_token_kind.total).toBe(107);
+  });
+
+  it("expires a window with no reported reset by its start plus its length (Slice 86 check 4)", async () => {
+    await callTool("report_cap", { taken_at: "2026-11-01T10:00:00Z", plan: "plan-a", account: "default", windows: [{ kind: "weekly", percent: 90 }] });
+    await callTool("report_cap", weekly("b", "2026-11-16T10:00:00Z", 20, "plan-b"));
+    const weeklyRoom = (await getUsage("?range=30d")).room_left.find((r) => r.window === "weekly");
+    expect(weeklyRoom?.room_left_percent).toBe(100 + 80);
+    expect(weeklyRoom?.accounts.map((a) => [a.account, a.projected ?? false])).toEqual([["b", false], ["default", true]]);
+  });
+
+  it("expires a short window with no reported reset after its own 5 hours, not a week (Slice 86 check 2 #3)", async () => {
+    await callTool("report_cap", { taken_at: "2026-11-16T06:00:00Z", plan: "plan-a", account: "default", windows: [{ kind: "short", percent: 90 }] });
+    const shortRoom = (await getUsage("?range=30d")).room_left.find((r) => r.window === "short");
+    expect(shortRoom?.room_left_percent).toBe(100);
+    expect(shortRoom?.accounts.map((a) => a.projected ?? false)).toEqual([true]);
+  });
+
+  it("keeps the tokens of an account that reads no cap when another account's plan changes (Slice 86 review 5)", async () => {
+    await callTool("report_cap", weekly("default", "2026-11-10T10:00:00Z", 10, "plan-a"));
+    await callTool("report_cap", weekly("default", "2026-11-15T10:00:00Z", 20, "plan-b"));
+    await callTool("report_usage", { ...USAGE, agent_key: "demo-app/session-2", account: "b", input_tokens: 40, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0 });
+    const all = await getUsage("?range=30d");
+    expect(all.totals_by_token_kind.total).toBe(40);
+  });
+
+  it("falls back to the chosen account's newest plan when the chosen plan is another account's (Slice 86 review 2)", async () => {
+    await seedTwoAccounts();
+    const onB = await getUsage("?range=30d&account=b&plan=plan-a");
+    expect(onB.plan).toBe("plan-b");
+    expect(onB.plans).toEqual(["plan-b"]);
+    expect(onB.account_caps[0]?.weekly.latest?.percent).toBe(30);
+  });
+
+  it("filters to one account: its cap, its tokens, its own fit", async () => {
+    await seedTwoAccounts();
+    const onB = await getUsage("?range=30d&account=b");
+    expect(onB.account).toBe("b");
+    expect(onB.plan).toBe("plan-b");
+    expect(onB.account_caps.map((c) => c.account)).toEqual(["b"]);
+    expect(onB.totals_by_token_kind.total).toBe(40);
+    expect(onB.room_left[0]?.room_left_percent).toBe(70);
+  });
 });
 
 async function seedUsage(): Promise<void> {

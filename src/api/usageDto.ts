@@ -170,6 +170,31 @@ export interface CapLineDto {
   latest: (CapReadingDto & { reset_at: string | null }) | null;
 }
 
+/** One account's weekly and shorter window (Slice 86). */
+export interface AccountCapDto {
+  account: string;
+  plan: string | null;
+  weekly: CapLineDto;
+  short: CapLineDto;
+}
+
+export interface RoomLeftAccountDto {
+  account: string;
+  plan: string;
+  used_percent: number;
+  left_percent: number;
+  reset_at: string | null;
+  /** True when the window's reset has passed: the account counts as fully free until it reports again. */
+  projected?: boolean;
+}
+
+/** The combined room left in one window kind: the sum of what each account has left, never a blended percentage (Slice 86). */
+export interface RoomLeftDto {
+  window: string;
+  room_left_percent: number;
+  accounts: RoomLeftAccountDto[];
+}
+
 export interface UsageResponse {
   server_time: string;
   range: UsageRange;
@@ -178,6 +203,15 @@ export interface UsageResponse {
   /** The plan in force; null when no cap reading exists. */
   plan: string | null;
   plans: string[];
+  /** Slice 86: the account filter as asked; null is all. */
+  account: string | null;
+  /** Every account that reported, sorted. */
+  accounts: string[];
+  /** "pick_account" when several accounts report and none is chosen: `plan`, `cap` and `cap_cost` are then empty on purpose. */
+  cap_scope: "account" | "pick_account";
+  /** One entry per account shown (the chosen one, else all); `plan`, `cap` and `cap_cost` below follow the chosen or only account, and are empty with several accounts and no filter. */
+  account_caps: AccountCapDto[];
+  room_left: RoomLeftDto[];
   /** The environment filter as asked; null is all. */
   environment: string | null;
   environments: UsageEnvironmentDto[];

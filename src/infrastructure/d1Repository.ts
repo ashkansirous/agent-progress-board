@@ -27,7 +27,7 @@ import { ARCHIVED_NOTE } from "../domain/archive";
 import { COUNTED_CHECK_STATUSES } from "../domain/checks";
 import type { CapReading } from "../domain/cap";
 import type { Fix, FixTarget } from "../domain/impact";
-import { foldedKind, type UsageSample } from "../domain/usage";
+import { accountOf, foldedKind, type UsageSample } from "../domain/usage";
 import { SYNC_LEFT_NOTE, type SyncRow, type SyncWrite } from "../domain/docSync";
 import {
   DOC_SYNC_SOURCE,
@@ -447,13 +447,13 @@ const SESSION_WINDOWS = `SELECT key, environment, start_at, end_at FROM (
 ) WHERE rn <= ?3 ORDER BY end_at DESC, environment`;
 
 const INSERT_SAMPLE = `INSERT OR IGNORE INTO usage_samples (agent_key, model, environment, record_at,
-  reported_at, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, task_key, agent_kind, step, label)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`;
+  reported_at, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, task_key, agent_kind, step, label, account)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`;
 
 const INSERT_SERIES = "INSERT OR IGNORE INTO usage_series (kind, value, first_seen) VALUES (?1, ?2, ?3)";
 
-const INSERT_CAP_READING = `INSERT OR IGNORE INTO cap_readings (taken_at, plan, window_kind, percent, reset_at, source)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6)`;
+const INSERT_CAP_READING = `INSERT OR IGNORE INTO cap_readings (taken_at, plan, window_kind, percent, reset_at, source, account)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`;
 
 /**
  * ?1 from: every sample since (time index), and, only for the series that have a sample since,
@@ -466,11 +466,11 @@ const INSERT_CAP_READING = `INSERT OR IGNORE INTO cap_readings (taken_at, plan, 
 export const SAMPLES_FROM =`SELECT * FROM usage_samples WHERE record_at >= ?1
   UNION ALL
   SELECT b.* FROM (
-    SELECT DISTINCT agent_key, model, COALESCE(environment, '') AS env
+    SELECT DISTINCT account, agent_key, model, COALESCE(environment, '') AS env
     FROM usage_samples INDEXED BY idx_usage_samples_time WHERE record_at >= ?1
   ) g JOIN usage_samples b ON b.id = (
     SELECT p.id FROM usage_samples p
-    WHERE p.agent_key = g.agent_key AND p.model = g.model
+    WHERE p.account = g.account AND p.agent_key = g.agent_key AND p.model = g.model
       AND COALESCE(p.environment, '') = g.env AND p.record_at < ?1
     ORDER BY p.record_at DESC LIMIT 1)`;
 
@@ -478,7 +478,7 @@ export const SAMPLES_FROM =`SELECT * FROM usage_samples WHERE record_at >= ?1
 const THIN_BAND_DAYS = 3;
 const MS_PER_DAY = 86_400_000;
 
-const SERIES_WINDOW = "PARTITION BY agent_key, model, COALESCE(environment, '') ORDER BY record_at, id";
+const SERIES_WINDOW = "PARTITION BY account, agent_key, model, COALESCE(environment, '') ORDER BY record_at, id";
 const WENT_DOWN = (column: string): string => `${column} < LAG(${column}) OVER (${SERIES_WINDOW})`;
 
 /**
@@ -496,9 +496,9 @@ export const THIN_ROWS =`SELECT id FROM (
     LEAD(restart) OVER (${SERIES_WINDOW}) AS next_restart,
     LEAD(task_key) OVER (${SERIES_WINDOW}) AS next_task,
     LEAD(agent_kind) OVER (${SERIES_WINDOW}) AS next_kind FROM (
-    SELECT id, record_at, agent_key, model, environment, task_key, agent_kind,
+    SELECT id, record_at, account, agent_key, model, environment, task_key, agent_kind,
       ${["input_tokens", "cache_write_tokens", "cache_read_tokens", "output_tokens"].map(WENT_DOWN).join(" OR ")} AS restart,
-      ROW_NUMBER() OVER (PARTITION BY agent_key, model, COALESCE(environment, ''), substr(record_at, 1, 13)
+      ROW_NUMBER() OVER (PARTITION BY account, agent_key, model, COALESCE(environment, ''), substr(record_at, 1, 13)
         ORDER BY record_at DESC, id DESC) AS hour_rank
     FROM usage_samples WHERE record_at >= ?2 AND record_at < ?1
   )
@@ -519,6 +519,7 @@ interface UsageSampleRow {
   agent_kind: string | null;
   step: string | null;
   label: string | null;
+  account: string;
 }
 
 /** ?1 a JSON list of keys. A part's slice (its `parent_key`) is read with it, so the part's title can name both. */
@@ -546,6 +547,7 @@ interface CapReadingRow {
   percent: number;
   reset_at: string | null;
   source: string | null;
+  account: string;
 }
 
 export class D1ItemRepository implements ItemRepository, UsageRepository, ArchiveRepository, FixRepository {
@@ -567,7 +569,7 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
   async saveCapReadings(readings: CapReading[]): Promise<number> {
     const insert = this.db.prepare(INSERT_CAP_READING);
     const results = await this.db.batch(
-      readings.map((r) => insert.bind(r.takenAt, r.plan, r.windowKind, r.percent, r.resetAt, r.source)),
+      readings.map((r) => insert.bind(r.takenAt, r.plan, r.windowKind, r.percent, r.resetAt, r.source, accountOf(r))),
     );
     return results.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0);
   }
@@ -1056,7 +1058,7 @@ function upsertParams({ insert, input, now, ifStepsText }: ItemWrite): (string |
 function sampleParams(s: UsageSample, now: string): (string | number | null)[] {
   return [
     s.agentKey, s.model, s.environment, s.recordAt, now, s.totals.input, s.totals.cache_write,
-    s.totals.cache_read, s.totals.output, s.taskKey, s.agentKind, s.step, s.label ?? null,
+    s.totals.cache_read, s.totals.output, s.taskKey, s.agentKind, s.step, s.label ?? null, accountOf(s),
   ];
 }
 
@@ -1104,6 +1106,7 @@ function toUsageSample(row: UsageSampleRow): UsageSample {
     agentKind: row.agent_kind,
     step: row.step,
     label: row.label,
+    account: row.account,
   };
 }
 
@@ -1115,6 +1118,7 @@ function toCapReading(row: CapReadingRow): CapReading {
     percent: row.percent,
     resetAt: row.reset_at,
     source: row.source,
+    account: row.account,
   };
 }
 

@@ -18,6 +18,27 @@ function reading(hour: number, percent: number, resetAt: string | null = RESET_1
   return { takenAt: at(hour), plan, windowKind: WEEKLY_WINDOW, percent, resetAt, source: null };
 }
 
+describe("cap readings per account (Slice 86)", () => {
+  const own = (account: string, hour: number, percent: number): CapReading => ({ ...reading(hour, percent), account });
+
+  it("keeps a lower reading of another account in the same window and moment", () => {
+    const { windows, verdicts } = evaluateAll([own("a", 1, 60), own("b", 1, 20), own("b", 2, 30)], LOW_MARK);
+    expect(verdicts.every((v) => v.accepted)).toBe(true);
+    expect(windows.map((w) => [w.account, w.peak])).toEqual([["a", 60], ["b", 30]]);
+  });
+
+  it("still drops a stale reading inside one account", () => {
+    const { verdicts } = evaluateAll([own("a", 1, 60), own("a", 2, 55), own("b", 2, 10)], LOW_MARK);
+    expect(verdicts.filter((v) => !v.accepted)).toHaveLength(1);
+  });
+
+  it("counts a reading with no account as default", () => {
+    const { windows } = evaluateAll([reading(1, 10), { ...reading(2, 12), account: "default" }], LOW_MARK);
+    expect(windows).toHaveLength(1);
+    expect(windows[0]?.account).toBe("default");
+  });
+});
+
 describe("cap readings", () => {
   it("starts a new window when 98 falls to 1 with a new reset time", () => {
     const { windows, verdicts } = evaluateReadings([reading(1, 98), reading(2, 1, RESET_2)], LOW_MARK);

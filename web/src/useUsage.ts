@@ -13,16 +13,16 @@ import { INITIAL_USAGE_STATE, usageReducer } from "./usageState";
 export function useUsage(params: UsageParams) {
   const [state, dispatch] = useReducer(usageReducer, INITIAL_USAGE_STATE);
   const running = useRef<AbortController | null>(null);
-  const { range, plan, environment } = params;
+  const { range, plan, environment, account = null } = params;
 
   const load = useCallback(async () => {
     running.current?.abort();
     const controller = new AbortController();
     running.current = controller;
-    dispatch({ type: "start", question: usageQuery({ range, plan, environment }, 0) });
+    dispatch({ type: "start", question: usageQuery({ range, plan, environment, account }, 0) });
     const slowTimer = setTimeout(() => dispatch({ type: "slow" }), SLOW_AFTER_MS);
     try {
-      const data = await fetchUsage({ range, plan, environment }, controller.signal);
+      const data = await fetchUsage({ range, plan, environment, account }, controller.signal);
       if (!controller.signal.aborted) dispatch({ type: "success", data, at: new Date() });
     } catch (error) {
       const status = error instanceof LoadError ? error.status : null;
@@ -30,7 +30,7 @@ export function useUsage(params: UsageParams) {
     } finally {
       clearTimeout(slowTimer);
     }
-  }, [range, plan, environment]);
+  }, [range, plan, environment, account]);
 
   useEffect(() => {
     void load();

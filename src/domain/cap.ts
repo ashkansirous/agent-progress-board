@@ -4,8 +4,12 @@
  * of one plan and window kind in order of the time they were taken. So a late older reading
  * re-orders by itself and a retry changes nothing.
  */
+import { accountOf } from "./usage";
+
 export const WEEKLY_WINDOW = "weekly";
 export const SHORT_WINDOW = "short";
+/** How long the short window lasts; the weekly one lasts `WINDOW_HOURS` (`forecast.ts`). */
+export const SHORT_WINDOW_HOURS = 5;
 /** Slice 67: a window kind of the form `weekly:<model>` is that model's own cap (a name part of the model, case ignored). */
 export const OWN_CAP_PREFIX = `${WEEKLY_WINDOW}:`;
 
@@ -37,6 +41,8 @@ export interface CapReading {
   /** ISO time the window resets, when the client knew it. */
   resetAt: string | null;
   source: string | null;
+  /** Slice 86: the Claude account that took it; absent counts as `default`. */
+  account?: string;
 }
 
 export interface CapVerdict {
@@ -48,6 +54,8 @@ export interface CapVerdict {
 }
 
 export interface CapWindow {
+  /** Slice 86; absent counts as `default`. */
+  account?: string;
   plan: string;
   windowKind: string;
   /** The reset that started this window when known (the previous window's reset time), else the first reading's time. */
@@ -110,6 +118,7 @@ function openWindow(reading: CapReading, previous: CapWindow | undefined): CapWi
   const reset = previous?.resetAt ?? null;
   const startedAt = reset !== null && reset <= reading.takenAt ? reset : reading.takenAt;
   return {
+    account: accountOf(reading),
     plan: reading.plan,
     windowKind: reading.windowKind,
     startedAt,
@@ -125,11 +134,11 @@ function addToWindow(window: CapWindow, reading: CapReading): void {
   window.resetAt = reading.resetAt ?? window.resetAt;
 }
 
-/** Every plan and window kind on its own: a plan change mid-window never mixes two plans' numbers. */
+/** Every account, plan and window kind on its own (Slice 86): two accounts never mix, nor does a plan change mid-window. */
 export function evaluateAll(readings: CapReading[], lowMarkPercent: number): CapEvaluation {
   const groups = new Map<string, CapReading[]>();
   for (const reading of readings) {
-    const key = JSON.stringify([reading.plan, reading.windowKind]);
+    const key = JSON.stringify([accountOf(reading), reading.plan, reading.windowKind]);
     groups.set(key, [...(groups.get(key) ?? []), reading]);
   }
   const results = [...groups.values()].map((group) => evaluateReadings(group, lowMarkPercent));

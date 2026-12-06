@@ -263,11 +263,12 @@ function markRefused(stateDir, clock) {
 
 // Read one cap and send it. Returns { sent: true } or { skipped: <reason> }. Never throws except
 // what `touch` throws (the caller's lock lost), which must stop the run.
-export async function sendCapReading({ config, claudeDir, stateDir = claudeDir, clock = Date.now, touch = () => {}, options = {} }) {
+// `account` (Slice 86) is the Claude account label; with none the board counts the reading under `default`.
+export async function sendCapReading({ config, claudeDir, stateDir = claudeDir, clock = Date.now, touch = () => {}, options = {}, account = '' }) {
   const reading = await readCap({ claudeDir, stateDir, clock, touch, options });
   if (!reading) return { skipped: 'no reading' };
   touch();
-  const outcome = await callTool(config, CAP_TOOL, reading, options);
+  const outcome = await callTool(config, CAP_TOOL, account ? { ...reading, account } : reading, options);
   if (outcome.ok) markSent(stateDir, reading, clock);
   else if (reading.source === SOURCE_API) markRefused(stateDir, clock);
   return outcome.ok ? { sent: true, source: reading.source } : { skipped: outcome.error };

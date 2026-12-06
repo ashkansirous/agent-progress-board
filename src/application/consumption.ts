@@ -5,6 +5,7 @@ import { environmentIdentity, MAX_PLACE_WINDOWS } from "../domain/capCost";
 import { type Forecast, forecastOf, windowResetMs } from "../domain/forecast";
 import { type ChartSeries, colorIndexOf, foldTop, spreadOverBuckets, type ThreadFacts, threadFactsOf, threadNameOf, threadOfDelta, useByThread, valuesByBucket } from "../domain/threads";
 import {
+  accountOf,
   type Bucket,
   BucketUnit,
   bucketsBetween,
@@ -27,7 +28,10 @@ import {
   type Costing,
   fitFor,
   historyStart,
+  inAccount,
   loadCap,
+  accountNames,
+  capScopeOf,
   placeChatGrowth,
   rangeDeltas,
   rangeStart,
@@ -270,17 +274,32 @@ export function earlierTime(a: string, b: string): string {
   return Date.parse(a) < Date.parse(b) ? a : b;
 }
 
+/**
+ * The cap, range start and samples of the one account Consumption prices. With several accounts (cap readings or samples
+ * alone) and none chosen it is the newest reporting one: the newest reading's, else the newest sample's, so one is always shown.
+ */
+async function pricedAccount(repo: UsageRepository, query: UsageQuery, config: UsageConfig, now: Date) {
+  const load = async (cap: Awaited<ReturnType<typeof loadCap>>) => {
+    const from = clampedStart(rangeStart(query.range, now, cap), now);
+    const start = historyStart(from, now, config);
+    return { cap, from, start, samples: await repo.usageSamplesFrom(start) };
+  };
+  const first = await load(await loadCap(repo, query, config, now, true));
+  if (first.cap.account !== null || accountNames(first.cap, first.samples).length < 2) return first;
+  const newest = first.samples.reduce((best, s) => (Date.parse(s.recordAt) > Date.parse(best.recordAt) ? s : best));
+  return load(await loadCap(repo, { ...query, account: accountOf(newest) }, config, now, true));
+}
+
 /** The whole Consumption answer for one request (Slice 68): per thread, in the chosen range, in tokens and in points of the cap. */
 export async function readConsumption(repo: UsageRepository & ItemRepository & FixRepository, query: UsageQuery, config: UsageConfig, clock: Clock): Promise<ConsumptionResponse> {
   const now = clock.now();
-  const cap = await loadCap(repo, query, config, now);
-  const from = clampedStart(rangeStart(query.range, now, cap), now);
-  const start = historyStart(from, now, config);
-  const history = usageDeltas(await repo.usageSamplesFrom(start));
+  // Consumption prices one account: with several and none chosen it shows the one that reported most recently.
+  const { cap, from, start, samples } = await pricedAccount(repo, query, config, now);
+  const history = usageDeltas(inAccount(samples, cap.account));
   // One base for the page and the fit: the busiest environment of the whole history, never of the range.
   const base = config.baseEnvironment ?? busiestEnvironment(history);
   const known = withBaseEnvironment(history, base);
-  const deltas = rangeDeltas(known, cap, from, now.toISOString());
+  const deltas = rangeDeltas(known, cap, from, now.toISOString(), query.range);
   // The Usage page's own fit and chat placement (Slice 9, 16, 67), so a thread's points are the points that page prices with.
   const fitted = fitFor(cap, known, config, base);
   const [order, windows] = await Promise.all([repo.seriesNames(), fitted.fit === null ? Promise.resolve([]) : repo.sessionWindowsFrom(start, MAX_PLACE_WINDOWS)]);
@@ -313,6 +332,9 @@ export async function readConsumption(repo: UsageRepository & ItemRepository & F
     range: query.range,
     from,
     plan: cap.plan,
+    account: cap.account,
+    accounts: accountNames(cap, samples),
+    cap_scope: capScopeOf(cap),
     bucket_unit: BUCKET_UNITS[query.range],
     buckets: buckets.map(({ key, startMs, endMs }) => ({ key, start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() })),
     resets: resetsIn(cap, from, now),

@@ -101,6 +101,17 @@ test.describe("consumption page", () => {
     expect(page.url()).toContain("#/consumption");
   });
 
+  test("several accounts: the picker shows the Worker's pick and asks for another account (Slice 86 check pass #1)", async ({ page }) => {
+    const urls = await openConsumption(page, (url) => ({ ...demoConsumption(rangeOf(url)), accounts: ["a", "b"], account: url.searchParams.get("account") ?? "b" }));
+    const accounts = page.getByRole("group", { name: "Account" });
+    await expect(accounts.getByRole("button", { name: "b" })).toHaveAttribute("aria-pressed", "true");
+    await expect(accounts.getByRole("button", { name: /All/ })).toHaveCount(0);
+    expect(urls[0]?.searchParams.has("account")).toBe(false);
+    await accounts.getByRole("button", { name: "a" }).click();
+    await expect.poll(() => urls.some((url) => url.searchParams.get("account") === "a")).toBe(true);
+    await expect(accounts.getByRole("button", { name: "a" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("this week: the header, both tiles, the legend, and a table that matches the data", async ({ page }) => {
     const urls = await openConsumption(page);
     const data = demoConsumption(UsageRange.Window);

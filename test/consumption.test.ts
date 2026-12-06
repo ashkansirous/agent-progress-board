@@ -102,6 +102,42 @@ async function reportChat(key: string, status: `${ItemStatus.InProgress}` | `${I
   );
 }
 
+describe("GET /api/consumption with several accounts (Slice 86 check 1)", () => {
+  async function seedTwoAccounts(): Promise<void> {
+    const cap = (account: string, takenAt: string, plan: string) => reportCap(repo(), { taken_at: takenAt, plan, account, windows: [{ kind: "weekly", percent: 10, reset_at: SECOND_RESET }] });
+    await cap("a", hour(10), "plan-a");
+    await cap("b", hour(20), "plan-b");
+    const usage = (account: string, key: string, at: number) =>
+      reportUsage(repo(), { agent_key: key, model: "model-large", record_at: hour(at), input_tokens: 1000, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0, account }, clock);
+    await usage("a", "demo-app/session-a", 12);
+    await usage("b", "demo-app/session-b", 22);
+  }
+
+  it("shows the account that reported most recently when none is chosen, and the chosen one on request", async () => {
+    await seedTwoAccounts();
+    const byDefault = await getConsumption("?range=30d");
+    expect(byDefault.account).toBe("b");
+    expect(byDefault.cap_scope).toBe("account");
+    expect(byDefault.plan).toBe("plan-b");
+    expect(byDefault.accounts).toEqual(["a", "b"]);
+    expect(byDefault.threads.map((thread) => thread.key)).toEqual(["demo-app/session-b"]);
+    const onA = await getConsumption("?range=30d&account=a");
+    expect([onA.account, onA.plan, onA.threads.map((thread) => thread.key)]).toEqual(["a", "plan-a", ["demo-app/session-a"]]);
+  });
+
+  it("names the newest sample's account when only one account has cap readings (Slice 86 check 2 #4)", async () => {
+    await reportCap(repo(), { taken_at: hour(10), plan: "plan-a", account: "a", windows: [{ kind: "weekly", percent: 10, reset_at: SECOND_RESET }] });
+    const usage = (account: string, key: string, at: number) =>
+      reportUsage(repo(), { agent_key: key, model: "model-large", record_at: hour(at), input_tokens: 1000, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0, account }, clock);
+    await usage("a", "demo-app/session-a", 12);
+    await usage("b", "demo-app/session-b", 22);
+    const data = await getConsumption("?range=30d");
+    expect(data.accounts).toEqual(["a", "b"]);
+    expect(data.account).toBe("b");
+    expect(data.threads.map((thread) => thread.key)).toEqual(["demo-app/session-b"]);
+  });
+});
+
 describe("GET /api/consumption", () => {
   it("folds a helper into its thread and prices each thread in points of the cap", async () => {
     await seedWeekWithReset();

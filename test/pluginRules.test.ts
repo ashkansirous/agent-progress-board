@@ -7,6 +7,8 @@ import pluginJsonText from "../plugin/.claude-plugin/plugin.json?raw";
 import mcpJsonText from "../plugin/.mcp.json?raw";
 // @ts-expect-error Vite's ?raw import has no type declaration in this project's tsconfig.
 import reporterText from "../plugin/scripts/report-progress.mjs?raw";
+// @ts-expect-error Vite's ?raw import has no type declaration in this project's tsconfig.
+import tickText from "../plugin/scripts/usage-tick.mjs?raw";
 import { SERVER_INSTRUCTIONS } from "../src/mcp/instructions";
 
 const RULES_BEGIN = "<!-- BEGIN RULES -->";
@@ -32,9 +34,9 @@ describe("plugin skill rules", () => {
   it("declares the options the MCP entry and the scripts use, each read by name in the scripts", () => {
     const manifest = JSON.parse(String(pluginJsonText)) as { userConfig: Record<string, { sensitive?: boolean; default?: boolean }> };
     const mcp = String(mcpJsonText);
-    expect(Object.keys(manifest.userConfig).sort()).toEqual(["board_token", "board_url", "environment", "read_plan_cap", "report_usage"]);
+    expect(Object.keys(manifest.userConfig).sort()).toEqual(["account", "board_token", "board_url", "environment", "read_plan_cap", "report_usage"]);
     for (const option of Object.keys(manifest.userConfig)) {
-      expect(String(reporterText)).toContain(`CLAUDE_PLUGIN_OPTION_${option.toUpperCase()}`);
+      expect(String(reporterText) + String(tickText)).toContain(`CLAUDE_PLUGIN_OPTION_${option.toUpperCase()}`);
     }
     expect(manifest.userConfig.read_plan_cap?.default).toBe(false);
     expect(manifest.userConfig.board_token?.sensitive).toBe(true);

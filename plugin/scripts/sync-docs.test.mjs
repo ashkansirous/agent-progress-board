@@ -562,7 +562,32 @@ describe('review fixes', () => {
     assert.equal(owner[0].title, 'Slice 9: press the button');
   });
 
-  test('a `[phone] **You:**` line is an owner step, a `[x] **You:**` line stays a check', () => {
+  test('an owner line under a Parked `## ` section makes no Waiting-for-you item, an open section keeps its card', () => {
+    const unverifiedText = [
+      '## For the owner', '', '### Slice 9: x', '', '- [owner] **You:** press the button', '',
+      '## Demo Product', '', '*Parked, maintenance mode: no check is run.*', '',
+      '### Slice 8: y', '', '- [owner] **You:** parked step', '- [agent] parked check', '',
+      '# Appendix', '', '### Slice 6: w', '', '- [owner] **You:** after heading', '',
+      '## Other Product', '', '### Slice 7: z', '', '- [owner] **You:** open step', '',
+    ].join('\n');
+    const planText = tableOf('| 9 | Nine | planned | | | |\n| 8 | Eight | planned | | | |\n| 7 | Seven | planned | | | |\n| 6 | Six | planned | | | |');
+    const built = byKey(buildItems({ project: PROJECT, planText, unverifiedText }));
+    const titles = Object.values(built).filter((item) => item.type === 'waiting_for_me').map((item) => item.title).sort();
+    assert.deepEqual(titles, ['Slice 6: after heading', 'Slice 7: open step', 'Slice 9: press the button']);
+    assert.equal(built['demo-app/slice-8'].checks.length, 1, 'the parked slice keeps its check');
+  });
+
+  test('a done slice whose block is only parked owner lines makes no empty Built item; one with a check keeps it', () => {
+    const doneText = '# Slices done\n\n| Slice | Title | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n'
+      + '| 07 | Seven | built | #1 | | |\n| 08 | Eight | built | #2 | | |\n';
+    const unverifiedText = ['## Demo Product', '', '*Parked, maintenance mode.*', '',
+      '### Slice 7: s', '', '- [owner] **You:** parked step', '', '### Slice 8: e', '', '- [owner] **You:** parked', '- [agent] real check', ''].join('\n');
+    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 5 | Five | planned | | | |'), unverifiedText, doneText }));
+    assert.equal(built['demo-app/slice-7'], undefined);
+    assert.equal(built['demo-app/slice-8'].checks.length, 1);
+  });
+
+  test('a `[phone] **You:**` line is an owner step,a `[x] **You:**` line stays a check', () => {
     const unverifiedText = '### Slice 9: x\n\n- [phone] **You:** tap it\n- [x] **You:** done already\n';
     const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | planned | | | |'), unverifiedText }));
     assert.equal(built['demo-app/slice-9'].checks.length, 1);

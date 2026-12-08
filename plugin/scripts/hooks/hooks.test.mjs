@@ -1506,6 +1506,15 @@ describe('Slice 29: background-agent state', () => {
     assert.equal(existsSync(join(root, 'sess-1.stopped')), false);
   });
 
+  test('Slice 87: removing the goal also removes the owner-cards cache', () => {
+    const root = folder();
+    writeFileSync(join(root, 'sess-1.owner-cards.json'), '{}');
+    writeFileSync(join(root, 'sess-10.owner-cards.json'), '{}');
+    removeGoal('sess-1', root);
+    assert.equal(existsSync(join(root, 'sess-1.owner-cards.json')), false);
+    assert.equal(existsSync(join(root, 'sess-10.owner-cards.json')), true);
+  });
+
   test('Slice 79: removing the goal also removes a leftover .stale- cost lock, and keeps unrelated files', () => {
     const root = folder();
     writeFileSync(join(root, 'sess-1.cost.lock'), 'x');

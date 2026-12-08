@@ -81,6 +81,24 @@ with the direct link, are its description. A line with no `|` is all title. The 
 followed by an interactive session, a deploy, a merge, CI, a PR or another slice ("waits for the deploy to finish")
 is work, not the person's, and no card is raised; if the reason also names the user, the owner or "you", the card stays.
 
+## When the owner answers
+
+On each owner message the plugin's hook lists the owner's open Needs-you cards of the project. When the message answers
+one ("I did X", "the answer is Y"), in the same turn:
+
+- A card that exists only to ask the owner (a doc-synced owner card or a waiting card) is closed with `mark_done` (the
+  owner's words in the note), and its line in the repo's plan is marked done with the owner's words and the date: a
+  text-only docs change. A doc-synced owner card's line is an `[owner] **You:**` line under that slice in
+  `docs/plan/unverified.md` (or the slice file); the hook prints the text to match.
+- Your own running task card (the hook lists only yours; another session's card is never yours to change) whose question
+  was answered is not closed: send `report_progress` with `needs_you` null and keep working.
+- A grouped card (one card per slice with several owner lines) is closed with `mark_done` only when every line on it is
+  answered. Otherwise edit the answered line, merge, and run the repo's doc sync so the card's list shrinks (a
+  `mark_done` would hide the open lines).
+- Do the next step the answer unblocks yourself, in the same turn, never queued for a later run. A step that needs the
+  owner's own ask (a store submission, a push to main) is asked for in that same reply.
+- The board stays one-way: never ask the owner to act on the board (no button, no reply box).
+
 ## How to apply them
 
 The rules above are the whole procedure. What they leave to you:

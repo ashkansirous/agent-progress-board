@@ -44,6 +44,13 @@ describe("plugin skill rules", () => {
     expect(mcp).toContain("Bearer ${user_config.board_token}");
   });
 
+  it("has a 'When the owner answers' section outside the rules markers (Slice 87)", () => {
+    const text = String(skillText).replace(/\r\n/g, "\n");
+    const at = text.indexOf("## When the owner answers");
+    expect(at).toBeGreaterThan(text.indexOf(RULES_END));
+    expect(text.slice(at)).toContain("one-way");
+  });
+
   it("holds no version, so every commit reaches clients", () => {
     const manifest = JSON.parse(String(pluginJsonText)) as Record<string, unknown>;
     expect(manifest).not.toHaveProperty("version");

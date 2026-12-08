@@ -29,6 +29,7 @@ const COMPACTING_SUFFIX = '.compacting.json';
 // The step-cost files of a session (step-cost.mjs, Slice 54): the stored costs, the lock, and one transcript state per transcript.
 export const COST_SUFFIX = '.costs.json';
 export const COST_LOCK_SUFFIX = '.cost.lock';
+export const OWNER_CARDS_SUFFIX = '.owner-cards.json';
 export const COST_STATE_INFIX = '.cost-';
 
 export function parseInput(text) {
@@ -227,7 +228,7 @@ function removeStoppedFolder(id, root) {
 function removeCostFiles(id, root) {
   const safe = safeId(id);
   if (!safe) return;
-  const own = new Set([`${safe}${COST_SUFFIX}`, `${safe}${COST_LOCK_SUFFIX}`]);
+  const own = new Set([`${safe}${COST_SUFFIX}`, `${safe}${COST_LOCK_SUFFIX}`, `${safe}${OWNER_CARDS_SUFFIX}`]); // the owner-cards cache (Slice 87) goes with them
   const stealGuard = `${safe}${COST_LOCK_SUFFIX}.steal`; // the steal guard directory of a hook that died while holding it (Slice 84)
   const staleLock = `${safe}${COST_LOCK_SUFFIX}.stale-`; // a lock file renamed away by the pre-Slice-84 steal whose hook died before removing it (Slice 79)
   try {

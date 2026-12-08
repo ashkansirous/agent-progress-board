@@ -142,7 +142,7 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
   `web/src/cards.ts`; never a second copy (Slice 43: docs/plan/slices/43-owner-cards-read-right.md).
 - `<board address>` is resolved only at read on the page (`resolveBoardAddress` / `fillBoardAddress`), never stored: the
   host name stays out of the repo and the items (Slice 43: docs/plan/slices/43-owner-cards-read-right.md).
-- The owner-step title rule (`**You:** <action> | <steps>` into `Slice N: <action>` plus details) is only `ownerTitleFields` (`plugin/scripts/sync-docs.mjs`), the steps text only `ownerStepDetails` (`web/src/cards.ts`). One English string table, no locale picking (Slice 44:
+- The owner-step title rule (`**You:** <action> | <steps>` into `Slice N: <action>` plus details) is only `ownerTitleFields` (`plugin/scripts/sync-docs.mjs`), the steps text only `ownerStepDetails` (`web/src/cards.ts`). One card per slice: all `**You:**` lines of a block are one item `<project>/slice-<N>/owner` (several lines: title `Slice N: <k> things for you: ...`, one bullet each in `details_md`, only `ownerGroupFields`), and an owner line under a `## ` section whose lead line says Parked sends none (Slice 519, ReadTheStupidText). One English string table, no locale picking (Slice 44:
   docs/plan/slices/44-english-only-owner-steps.md).
 - A doc-synced waiting item's `details_md` follows the document line: a non-null value replaces it, null clears it. The rule is `detailsOf` in `src/domain/docSync.ts` (Slice 45: docs/plan/slices/45-night-1602-follow-ups.md).
 - Board freshness after a page arrival is `isFreshLoad` / `isFreshData` in `web/src/boardState.ts`, from the `settles`

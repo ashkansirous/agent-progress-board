@@ -26,10 +26,11 @@ export function isQuestion(item: BoardItemDto): boolean {
   return item.needs_you != null || item.blocked_on_owner === true;
 }
 
-const OWNER_STEP_KEY = /\/slice-[^/]+\/check-[^/]+$/;
+const OWNER_STEP_KEY = /\/slice-[^/]+\/(?:check-[^/]+|owner)$/;
 
 /**
- * A step the doc sync made from a `**You:**` line (Slice 43): a waiting item keyed `<project>/slice-<N>/check-<hash>`.
+ * A step the doc sync made from a `**You:**` line (Slice 43): a waiting item keyed `<project>/slice-<N>/owner` (one per slice),
+ * or the older `<project>/slice-<N>/check-<hash>` (one per line).
  * It is the owner's own step, not a question an agent asked, so its card says "Your step".
  */
 export function isOwnerStep(item: BoardItemDto): boolean {
@@ -57,6 +58,13 @@ export function cardQuestion(item: BoardItemDto, t: Translate): string | null {
 /** The steps under an owner step's title (the doc sync's `details_md`, Slice 44), or null when it has none or is not an owner step. */
 export function ownerStepDetails(item: BoardItemDto): string | null {
   return isOwnerStep(item) && item.details_md ? item.details_md : null;
+}
+
+/** An owner step's details as the lines a card lists: a one-line text is one line; a bulleted text (one bullet per owner line, Slice 519) loses its `- ` and bold marks. */
+export function ownerStepLines(details: string): string[] {
+  const lines = details.split("\n").filter((line) => line.trim() !== "");
+  if (lines.length < 2) return lines; // an old one-line step is shown as written
+  return lines.map((line) => line.replace(/^\s*-\s+/, "").replace(/\*\*/g, ""));
 }
 
 const STEP_URL = /https?:\/\/(?:[^\s<>()[\]`]|\([^\s<>()[\]`]*\)|\[[^\s<>()[\]`]*\])+/g;

@@ -2,7 +2,7 @@ import type { MouseEvent } from "react";
 import type { BoardItemDto } from "../../src/api/boardDto";
 import { StepState } from "../../src/domain/stepTypes";
 import { OutcomeLine } from "./ActiveCard";
-import { cardLabel, cardQuestion, fillBoardAddress, isOwnerStep, ownerStepDetails, resolveBoardAddress, sessionLabel, stepUrls, waitingText, withoutBoardPages } from "./cards";
+import { cardLabel, cardQuestion, fillBoardAddress, isOwnerStep, ownerStepDetails, ownerStepLines, resolveBoardAddress, sessionLabel, stepUrls, waitingText, withoutBoardPages } from "./cards";
 import { projectLabel } from "./model";
 import { isSafeHttpUrl } from "./safeUrl";
 import { breachText, firstBreach, isOwnerBlocked } from "./stepsText";
@@ -94,7 +94,8 @@ export function QuestionCard({ item, onOpen }: CardProps) {
   const work = item.title !== question ? item.title : null;
   const why = item.why && item.why !== question ? item.why : null;
   const steps = ownerStepDetails(item);
-  const links = cardLinks([work, question, why, item.after_answer, steps], steps, item.links);
+  const stepText = steps ? ownerStepLines(steps).join("\n") : null; // the text the card shows, so a bold mark never sticks to an address
+  const links = cardLinks([work, question, why, item.after_answer, stepText], stepText, item.links);
   // The whole card opens the drawer (a tap on its padding too); the button keeps the keyboard and the screen reader
   // path, and a link inside the card follows its own address.
   const openFromPadding = (event: MouseEvent<HTMLDivElement>) => {
@@ -118,7 +119,13 @@ export function QuestionCard({ item, onOpen }: CardProps) {
         {work && <span className="question-work"><AddressText text={work} asText /></span>}
         {question ? <span className="question-text"><AddressText text={question} asText /></span> : <span className="question-text question-none">{t("noQuestionRecorded")}</span>}
         {why && <span className="question-why"><AddressText text={why} asText /></span>}
-        {steps && <span className="question-why question-steps"><AddressText text={steps} asText /></span>}
+        {steps && (
+          <span className="question-why question-steps">
+            {ownerStepLines(steps).map((line, index) => (
+              <span key={index} className="question-step-line"><AddressText text={line} asText /></span>
+            ))}
+          </span>
+        )}
         {item.after_answer && <span className="question-after">{t("afterThen", { text: addressAsText(item.after_answer) })}</span>}
         {item.needs_you ? <span className="question-asked">{phone ? asked : `${asked} · ${t("answerInSession")}`}</span> : null}
       </button>

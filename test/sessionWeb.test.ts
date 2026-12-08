@@ -7,6 +7,7 @@ import {
   fillBoardAddress,
   historyWords,
   isOwnerStep,
+  ownerStepLines,
   isQuestion,
   isStaleSession,
   isWorkingCard,
@@ -223,6 +224,15 @@ describe("history in plain words", () => {
     expect(ownerStepFallback(step)).toBe("Connect the phone");
     expect(ownerStepFallback(item({ ...step, key: "p/waiting-9c1e" }))).toBeNull();
     expect(ownerStepFallback(item({ ...step, key: "p/waiting-9c1e", why: "Because" }))).toBe("Connect the phone");
+  });
+
+  it("a slice's one owner card (key slice-N/owner) is an owner step and its bulleted details list one line per bullet (Slice 519)", () => {
+    const step = item({ key: "p/slice-4/owner", type: ItemType.WaitingForMe, agent: null, status: ItemStatus.Open, details_md: "- **Listen**: play it\n- Pick the store" });
+    expect(isOwnerStep(step)).toBe(true);
+    expect(ownerStepLines(ownerStepDetails(step) ?? "")).toEqual(["Listen: play it", "Pick the store"]);
+    expect(ownerStepLines("Go to the page.")).toEqual(["Go to the page."]);
+    expect(ownerStepLines("- keep **this** dash")).toEqual(["- keep **this** dash"]);
+    expect(stepUrls(ownerStepLines("- **open https://x.example/a**: go\n- two").join("\n"))).toEqual(["https://x.example/a"]);
   });
 
   it("an owner step's details_md is its steps; no other card has steps, and its links are read from the text (Slice 44)", () => {

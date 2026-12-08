@@ -22,6 +22,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
+| 87 | An owner's answer in chat closes its Needs-you card at the source | planned | | | [87](docs/plan/slices/87-owner-answer-closes-card.md) |
 
 Finished rows are in [slices-done.md](docs/plan/notes/slices-done.md).
 

@@ -74,6 +74,8 @@ const TRAILING_ATTRIBUTION = /\s*\(\s*(?:user|owner)\s*,\s*\d{4}-\d{2}-\d{2}\s*\
 const PARK_NOTE = /^\s*(?:\*{1,3}|_{1,3})\s*(?:parked|waiting on the user)\b[^\n]*/i;
 const PARKED_LINE = /^\s*[-*]\s*slice\s+(\d+[a-z]*)\s*:\s*(.+?)\s*$/gim;
 const UNVERIFIED_HEADING = /^###\s+slice\s+(\d+[a-z]*)\s*:/i;
+// A `## ` product section is parked when its first non-blank line starts "Parked" (after any `*`, `_` or `>` marks).
+const PARKED_SECTION_LEAD = /^[\s*_>]*parked\b/i;
 const HASH_LENGTH = 8;
 const MAX_PARTS = 26; // the board's limit: one capital letter A to Z each
 export const MAX_CHECKS = 100; // the board's limit of checks under one slice (src/domain/checks.ts)
@@ -288,9 +290,6 @@ function addBullet(block, line) {
 
 // `### Slice N: ...` blocks of docs/plan/unverified.md: each top-level bullet is one check
 // ({ line, nested }); the hash covers the first line only.
-// A block under a `## ` product section whose lead line (the first non-blank line after the heading) says Parked
-// (`*Parked, maintenance mode ...*`) is `parked`: its owner lines make no Waiting-for-you item (Slice 519 item 3).
-const PARKED_SECTION_LEAD = /^\s*(?:\*{1,3}|_{1,3})?\s*parked\b/i;
 
 export function parseUnverified(text) {
   const blocks = [];
@@ -595,16 +594,24 @@ function actionBar(raw) {
 // The owner's steps of a block stay items of their own, as before checks moved into the slice item. Each says what
 // the step is (title), for which slice and what it unblocks (why), and links to the slice file.
 function ownerItems(project, blocks, notices, rows, repoUrl) {
-  return dedupe(blocks.flatMap((block) => {
-    const row = rows.find((candidate) => candidate.number === block.number);
-    if (block.parked) return []; // a parked product's owner lines stay in the file, no card
+  // Blocks that repeat a slice number are one card: their owner lines are gathered per number, an identical line once.
+  const byNumber = new Map();
+  for (const block of blocks) {
+    if (block.parked) continue; // a parked product's owner lines stay in the file, no card
     const steps = withTitle(block.lines.filter(isOwnerStep), `unverified.md slice ${block.number}`, notices);
+    if (!steps.length) continue;
+    if (!byNumber.has(block.number)) byNumber.set(block.number, []);
+    const gathered = byNumber.get(block.number);
+    for (const step of steps) if (!gathered.some((seen) => seen.line === step.line)) gathered.push(step);
+  }
+  return [...byNumber].flatMap(([number, steps]) => {
+    const row = rows.find((candidate) => candidate.number === number);
     if (!row) {
-      if (steps.length) notices.push(`sync-docs: slice ${block.number} has owner steps in unverified.md but no status row, not sent\n`);
+      notices.push(`sync-docs: slice ${number} has owner steps in unverified.md but no status row, not sent\n`);
       return [];
     }
-    return steps.map((entry) => ownerItem(project, block, row, entry, repoUrl));
-  }));
+    return [ownerItem(project, { number }, row, steps, repoUrl)];
+  });
 }
 
 // "<short action> | <steps>" splits at the first " | " outside a code span; a line with no bar is all action. The title is
@@ -612,6 +619,19 @@ function ownerItems(project, blocks, notices, rows, repoUrl) {
 // the whole text. An empty action makes the steps the action; no text at all gives null (the caller falls back to the
 // entry's own title).
 function ownerTitleFields(number, raw) {
+  const parts = ownerParts(number, raw);
+  if (!parts) return null;
+  const { action, steps } = parts;
+  const heading = `Slice ${number}: ${action}`;
+  const cut = heading.length > OWNER_TITLE_LIMIT ? codePointBoundary(heading, OWNER_TITLE_LIMIT - 1) : heading.length;
+  const title = cut < heading.length ? `${heading.slice(0, cut).trimEnd()}…` : heading;
+  const description = [cut < heading.length ? `…${heading.slice(cut).trim()}` : '', steps].filter(Boolean).join(' ');
+  // No steps sends an explicit null, so a line edited down to its action clears the steps text the card kept (Slice 45 #3).
+  return { title, details_md: description ? description.slice(0, codePointBoundary(description, DETAILS_LIMIT)) : null };
+}
+
+// The action and the steps of one owner line, or null when it has no text.
+function ownerParts(number, raw) {
   const bar = actionBar(raw);
   const before = flatten(plain(bar < 0 ? raw : raw.slice(0, bar)));
   const after = bar < 0 ? '' : flatten(plain(raw.slice(bar + 1)));
@@ -621,25 +641,37 @@ function ownerTitleFields(number, raw) {
   const lead = before.replace(prefix, '');
   const action = lead || after.replace(prefix, '');
   const steps = lead ? after : '';
-  if (!action) return null;
-  const heading = `Slice ${number}: ${action}`;
-  const cut = heading.length > OWNER_TITLE_LIMIT ? codePointBoundary(heading, OWNER_TITLE_LIMIT - 1) : heading.length;
-  const title = cut < heading.length ? `${heading.slice(0, cut).trimEnd()}…` : heading;
-  const description = [cut < heading.length ? `…${heading.slice(cut).trim()}` : '', steps].filter(Boolean).join(' ');
-  // No steps sends an explicit null, so a line edited down to its action clears the steps text the card kept (Slice 45 #3).
-  return { title, details_md: description ? description.slice(0, codePointBoundary(description, DETAILS_LIMIT)) : null };
+  return action ? { action, steps } : null;
 }
 
-function ownerItem(project, block, row, entry, repoUrl) {
+// Several owner lines of one slice: "Slice N: <k> things for you: <action>, <action>" cut like a one-line title, and one
+// Markdown bullet per line in file order, `- **<action>**: <steps>` (`- <action>` with no steps), cut at DETAILS_LIMIT.
+function ownerGroupFields(number, parts) {
+  const heading = `Slice ${number}: ${parts.length} things for you: ${parts.map((part) => part.action).join(', ')}`;
+  const cut = heading.length > OWNER_TITLE_LIMIT ? codePointBoundary(heading, OWNER_TITLE_LIMIT - 1) : heading.length;
+  const title = cut < heading.length ? `${heading.slice(0, cut).trimEnd()}…` : heading;
+  const bullets = parts.map((part) => (part.steps ? `- **${part.action}**: ${part.steps}` : `- ${part.action}`)).join('\n');
+  return { title, details_md: bullets.slice(0, codePointBoundary(bullets, DETAILS_LIMIT)) };
+}
+
+// All owner lines of one slice block are one card, key `<project>/slice-<N>/owner`; one line reads as it always did.
+function ownerItem(project, block, row, allEntries, repoUrl) {
+  // A line with no action text (`**You:** |`) adds nothing to a group; it counts only when no line has text.
+  const withText = allEntries.filter((candidate) => ownerParts(block.number, ownerStepRaw(candidate)));
+  const entries = withText.length ? withText : allEntries.slice(0, 1);
+  const entry = entries[0];
   const full = ownerStepFull(entry);
   const rowTitle = clip(row.title, TITLE_LIMIT);
   const sliceName = rowTitle ? `Slice ${block.number}: ${rowTitle}` : `Slice ${block.number}`;
-  const unblocks = SO_THAT.exec(full);
+  const unblocks = entries.length === 1 ? SO_THAT.exec(full) : null;
   const links = sliceLinks(row, repoUrl);
+  const fields = entries.length > 1
+    ? ownerGroupFields(block.number, entries.map((each) => ownerParts(block.number, ownerStepRaw(each))))
+    : (clip(full, TITLE_LIMIT) && ownerTitleFields(block.number, ownerStepRaw(entry))) || { title: entryTitle(entry), details_md: null };
   return {
-    key: `${project}/slice-${block.number}/check-${checkHash(entry.line)}`, project,
+    key: `${project}/slice-${block.number}/owner`, project,
     type: 'waiting_for_me', status: 'open',
-    ...((clip(full, TITLE_LIMIT) && ownerTitleFields(block.number, ownerStepRaw(entry))) || { title: entryTitle(entry), details_md: null }),
+    ...fields,
     why: clip(unblocks ? `${sliceName} — ${unblocks[0]}` : `Not yet verified for ${sliceName}`, WHY_LIMIT),
     parent: `Slice ${block.number} · Not yet verified`,
     ...(links.length ? { links } : {}),

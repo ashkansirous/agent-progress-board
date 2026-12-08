@@ -76,6 +76,14 @@
   color: var(--sub);
 }
 
+.question-step-line {
+  display: block;
+}
+
+.question-step-line + .question-step-line {
+  margin-top: 4px;
+}
+
 .question-none {
   color: var(--muted);
   font-weight: 500;

@@ -824,24 +824,33 @@ function isRetryable(error) {
   return isCallTimeout(error) || Boolean(error && error.status == null && SPAWN_RETRY_CODES.has(error.code));
 }
 
-// The cause's own words for the stderr line (first line, bounded), so a failure is named, not only classed (Slice 515 item 12).
-export function causeDetail(cause) {
-  const text = String((cause && (cause.code || cause.message)) || '').split(/\r?\n/)[0].trim();
-  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+const DETAIL_LIMIT = 120;
+const ELLIPSIS = '...';
+const NEWLINE_BYTE = 0x0a;
+
+function firstLine(value) {
+  return String(value || '').split(/\r?\n/).find((line) => line.trim())?.trim() || '';
 }
 
-// One `git cat-file --batch` answer for one object name: null for `<name> missing`, '' for a tree or other non-blob, else
-// the blob's text. Anything else (a short or malformed answer) throws, so it is never read as "absent".
+// The cause's own words for the stderr line (first line, bounded), so a failure is named, not only classed (Slice 515 item 12).
+// git's own message (its stderr, e.g. "fatal: not a git repository") comes before the command line the error message starts with.
+export function causeDetail(cause) {
+  const text = cause ? firstLine(cause.stderr) || firstLine(cause.code) || firstLine(cause.message) : '';
+  return text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT - ELLIPSIS.length)}${ELLIPSIS}` : text;
+}
+
+// One `git cat-file --batch` answer for one object name: null for `<name> missing`, else the blob's text. A tree or a
+// submodule throws (it is not a file), and so does a short or malformed answer, so neither is read as "absent" or empty.
 export function parseBatchBlob(output) {
   const buffer = Buffer.isBuffer(output) ? output : Buffer.from(String(output), 'utf8');
-  const headerEnd = buffer.indexOf(10);
+  const headerEnd = buffer.indexOf(NEWLINE_BYTE);
   if (headerEnd < 0) throw new Error('git cat-file gave no header');
   const header = buffer.subarray(0, headerEnd).toString('utf8').trim().split(' ');
   if (header[header.length - 1] === 'missing') return null;
   const [, type, size] = header;
   const length = Number(size);
   if (!type || !Number.isInteger(length)) throw new Error('git cat-file gave an unreadable header');
-  if (type !== 'blob') return '';
+  if (type !== 'blob') throw new Error(`git object is a ${type}, not a file`);
   if (buffer.length < headerEnd + 1 + length) throw new Error('git cat-file answer was cut short');
   return buffer.subarray(headerEnd + 1, headerEnd + 1 + length).toString('utf8');
 }
@@ -852,7 +861,7 @@ export function gitSource(repo, ref, deadlineMs = GIT_DEADLINE_MS, exec = execFi
     const left = deadline - Date.now();
     if (left <= 0) throw new Error('git read deadline passed');
     const stdin = extra.input === undefined ? 'ignore' : 'pipe';
-    const run = () => exec('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', stdio: [stdin, 'pipe', 'ignore'], timeout: Math.min(GIT_CALL_TIMEOUT_MS, Math.max(deadline - Date.now(), 1)), maxBuffer: 32 * 1024 * 1024, windowsHide: true, ...extra });
+    const run = () => exec('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', stdio: [stdin, 'pipe', 'pipe'], timeout: Math.min(GIT_CALL_TIMEOUT_MS, Math.max(deadline - Date.now(), 1)), maxBuffer: 32 * 1024 * 1024, windowsHide: true, ...extra });
     try {
       return run();
     } catch (error) {

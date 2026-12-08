@@ -4,7 +4,7 @@
 // Run: node --test skills/report-progress/sync-docs.test.mjs
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -1220,7 +1220,8 @@ describe('Slice 31: plan sync reads the documents right', () => {
     const blob = Buffer.concat([Buffer.from(`abc123 blob ${Buffer.byteLength(body)}\n`), Buffer.from(body), Buffer.from('\n')]);
     assert.equal(parseBatchBlob(blob), body);
     assert.equal(parseBatchBlob(Buffer.from('main:x.md missing\n')), null);
-    assert.equal(parseBatchBlob(Buffer.from('abc123 tree 10\n')), '');
+    assert.throws(() => parseBatchBlob(Buffer.from('abc123 tree 10\n')), /not a file/);
+    assert.throws(() => parseBatchBlob(Buffer.from('abc123 commit 10\n')), /not a file/);
     assert.throws(() => parseBatchBlob(Buffer.from('abc123 blob 99\nshort\n')));
     assert.throws(() => parseBatchBlob(Buffer.from('')));
   });
@@ -1242,6 +1243,36 @@ describe('Slice 31: plan sync reads the documents right', () => {
     assert.equal(causeDetail(Object.assign(new Error('x'), { code: 'EAGAIN' })), 'EAGAIN');
     assert.equal(causeDetail(new Error('y'.repeat(300))).length, 120);
     assert.equal(causeDetail(undefined), '');
+    assert.equal(causeDetail(Object.assign(new Error('Command failed: git -C x'), { stderr: Buffer.from('\nfatal: bad thing\nhint: more') })), 'fatal: bad thing');
+  });
+
+  function realRepo() {
+    const repo = mkdtempSync(join(tmpdir(), 'sync-real-git-'));
+    cpSync(FIXTURE, repo, { recursive: true });
+    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'ignore' });
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-q', '-m', 'fixture');
+    return repo;
+  }
+
+  test('gitSource against a real repo: a file reads as text, an absent path is null, a directory throws (Slice 515 items 2 and 3)', () => {
+    const repo = realRepo();
+    const source = gitSource(repo, 'main');
+    const unixEnds = (text) => text.replace(/\r\n/g, '\n');
+    assert.equal(unixEnds(source.read('plan.md')), unixEnds(readFileSync(join(FIXTURE, 'plan.md'), 'utf8')));
+    assert.equal(source.read('no-such-file.md'), null);
+    assert.throws(() => source.read('docs'), (error) => error instanceof SourceError && /not a file/.test(error.cause.message));
+  });
+
+  test('a real failing git read prints git\'s own message as the cause, not the command line (Slice 515 item 1)', async () => {
+    const missing = await runSync(['--repo', join(tmpdir(), 'sync-no-such-repo-dir'), '--ref', 'main', '--project', PROJECT, '--dry-run'], {});
+    assert.match(missing.stderr, /could not read plan\.md \(git error status 128: fatal: /);
+    assert.doesNotMatch(missing.stderr, /Command failed/);
+    const badRef = await runSync(['--repo', realRepo(), '--ref', 'no-such-ref', '--project', PROJECT, '--dry-run'], {});
+    assert.match(badRef.stderr, /git error status 128: fatal: /);
+    assert.doesNotMatch(badRef.stderr, /Command failed/);
+    assert.equal(badRef.stdout, '');
   });
 
   test('a dry run of 201 items prints all of them, with no cap line', async () => {

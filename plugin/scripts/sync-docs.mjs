@@ -265,7 +265,9 @@ export function parseDoneRows(doneText) {
 // slice with open checks under Built, not In progress. A done-file row with no block stays out and the board closes it.
 export function builtWithChecks(doneText, unverifiedText, openRows) {
   const open = new Set(openRows.map((row) => row.number));
-  const withBlock = new Set(parseUnverified(unverifiedText || '').map((block) => block.number));
+  // A parked block whose lines are all owner steps carries no check and (parked) no owner card: no empty Built item.
+  const sendsSomething = (block) => !block.parked || block.lines.some((entry) => !isOwnerStep(entry));
+  const withBlock = new Set(parseUnverified(unverifiedText || '').filter(sendsSomething).map((block) => block.number));
   return parseDoneRows(doneText).filter((row) => withBlock.has(row.number) && !open.has(row.number));
 }
 
@@ -288,16 +290,18 @@ function addBullet(block, line) {
 
 // `### Slice N: ...` blocks of docs/plan/unverified.md: each top-level bullet is one check
 // ({ line, nested }); the hash covers the first line only.
+
 export function parseUnverified(text) {
   const blocks = [];
   let current = null;
-  let section = { parked: false, lead: true }; // the `## ` product section; its lead line says whether it is parked
+  let sectionParked = false;
+  let awaitingLead = false; // true from a `## ` heading until its first non-blank line
   for (const line of text.split(/\r?\n/)) {
+    if (awaitingLead && line.trim()) { sectionParked = PARKED_SECTION_LEAD.test(line); awaitingLead = false; }
     const heading = UNVERIFIED_HEADING.exec(line);
-    if (heading) { current = { number: normaliseSliceNumber(heading[1]), lines: [], parked: section.parked }; blocks.push(current); continue; }
-    if (/^##\s/.test(line)) { section = { parked: false, lead: false }; current = null; continue; }
-    if (/^#{1,3}\s/.test(line)) { current = null; continue; }
-    if (!section.lead && line.trim()) { section.lead = true; section.parked = PARKED_SECTION_LEAD.test(line); }
+    if (heading) { current = { number: normaliseSliceNumber(heading[1]), lines: [], parked: sectionParked }; blocks.push(current); continue; }
+    if (/^##\s/.test(line)) { sectionParked = false; awaitingLead = true; current = null; continue; }
+    if (/^#{1,3}\s/.test(line)) { current = null; if (/^#\s/.test(line)) { sectionParked = false; awaitingLead = false; } continue; }
     if (current && /^\s*[-*]\s+\S/.test(line)) addBullet(current, line);
   }
   return blocks;
@@ -593,7 +597,7 @@ function ownerItems(project, blocks, notices, rows, repoUrl) {
   // Blocks that repeat a slice number are one card: their owner lines are gathered per number, an identical line once.
   const byNumber = new Map();
   for (const block of blocks) {
-    if (block.parked) continue; // a parked product section sends no owner cards; its checks stay in the file
+    if (block.parked) continue; // a parked product's owner lines stay in the file, no card
     const steps = withTitle(block.lines.filter(isOwnerStep), `unverified.md slice ${block.number}`, notices);
     if (!steps.length) continue;
     if (!byNumber.has(block.number)) byNumber.set(block.number, []);

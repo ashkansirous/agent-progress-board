@@ -22,7 +22,6 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
-| 87 | An owner's answer in chat closes its Needs-you card at the source | planned | | | [87](docs/plan/slices/87-owner-answer-closes-card.md) |
 
 Finished rows are in [slices-done.md](docs/plan/notes/slices-done.md).
 
@@ -81,6 +80,7 @@ Notes:
 - Live state (read 2026-12-04 ~00:15Z): every slice through 85 is built and no planned row remains. origin/main head e17fce1 (2026-12-04T00:11Z, docs only); the end-of-run batched release reported { released: true, sha d56ab363407838fdcb0792171b0119e20bf07735, runs: [], errors: [] }, watch exit 0 (no runs). Worker: newest `npx wrangler deployments list` entry is version 0e437df5 at 2026-12-03T23:30:26Z; the last Worker-path commit (`workerPaths` in .claude/merge-gate.json) is 2b5b980 at 2026-12-03T20:44Z, so no Worker change waits. Plugin: installed agent-board plugin is 1a97a7d13937 (installed_plugins.json, lastUpdated 2026-12-03T18:39Z); last commit under plugin/ on origin/main is 884c8eb (Slice 85 tests, 2026-12-03T23:58Z) and 8 or more plugin commits (Slices 81, 83, 84, 85 and a cost-file fix) are newer than the installed one. Owner step, not done by the check (a running night's agents use those scripts): `claude plugin update agent-board@agent-progress-board`, then restart Claude Code. D1: not re-read (no migration newer than 0017). Live checks stay in unverified.md.
 - **You:** decide Slice 65 6a: when a step's run is older than an item's newest 1000 step runs (`STEP_RUNS_FOR`, `src/infrastructure/d1Repository.ts`), should the page show a mark such as "older runs not shown"? It needs a reply field and a design in `docs/design/`. Until decided, behaviour stays (the step shows no cost). Owner design decision, no slice waits on it.
 - **Ideas from the 2026-11-18 survey, still none built, no slice** ([note](docs/plan/notes/2026-11-18-similar-tools.md)), checked 2026-12-03 (re-checked 21:10Z, same result): (1) Claude Code OpenTelemetry metrics as a usage source: no OTLP code in src/plugin/web; only named as a later spin-off in the Slices 52-57 line; needs a check that the Worker can take OTLP and keep the per-model split. (2) A board answer that goes back to the waiting agent: OWNER DECISION still open (breaks the read-mostly rule in CLAUDE.md); no owner statement found; no slice until the owner says yes. (3) Backlog.md folders as a second `sync_snapshot` plan format: not built, no code.
+- sync-docs: a slice with several owner lines loses its 'so that' outcome in the grouped card's `why` (check pass after PR #309, `plugin/scripts/sync-docs.mjs` around `ownerGroupFields`); a fix slice is still to be written.
 
 **Watch (checked by plan-cleanup):**
 

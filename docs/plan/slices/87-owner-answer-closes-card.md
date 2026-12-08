@@ -1,6 +1,6 @@
 ### Slice 87 — an owner's answer in chat closes its Needs-you card at the source
 
-*Planned.*
+*Built, merged as PR #308 (85144f4).*
 
 **Touches:** `plugin/scripts/hooks/owner-cards.mjs` (new), `plugin/scripts/hooks/owner-cards.test.mjs` (new), `plugin/hooks/hooks.json`, `plugin/skills/agent-board/SKILL.md`, `plugin/.claude-plugin/plugin.json`, `test/pluginRules.test.ts`, `docs/plan/slices/87-owner-answer-closes-card.md`
 

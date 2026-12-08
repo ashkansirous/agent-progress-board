@@ -10,6 +10,7 @@
 //          [--parked <parked.md>] [--repo-url <https url>] [--dry-run]
 // --root reads the documents from a folder instead of a git ref (tests, fixtures).
 // --dry-run prints the snapshot items as JSON and sends nothing.
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -823,12 +824,35 @@ function isRetryable(error) {
   return isCallTimeout(error) || Boolean(error && error.status == null && SPAWN_RETRY_CODES.has(error.code));
 }
 
+// The cause's own words for the stderr line (first line, bounded), so a failure is named, not only classed (Slice 515 item 12).
+export function causeDetail(cause) {
+  const text = String((cause && (cause.code || cause.message)) || '').split(/\r?\n/)[0].trim();
+  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+}
+
+// One `git cat-file --batch` answer for one object name: null for `<name> missing`, '' for a tree or other non-blob, else
+// the blob's text. Anything else (a short or malformed answer) throws, so it is never read as "absent".
+export function parseBatchBlob(output) {
+  const buffer = Buffer.isBuffer(output) ? output : Buffer.from(String(output), 'utf8');
+  const headerEnd = buffer.indexOf(10);
+  if (headerEnd < 0) throw new Error('git cat-file gave no header');
+  const header = buffer.subarray(0, headerEnd).toString('utf8').trim().split(' ');
+  if (header[header.length - 1] === 'missing') return null;
+  const [, type, size] = header;
+  const length = Number(size);
+  if (!type || !Number.isInteger(length)) throw new Error('git cat-file gave an unreadable header');
+  if (type !== 'blob') return '';
+  if (buffer.length < headerEnd + 1 + length) throw new Error('git cat-file answer was cut short');
+  return buffer.subarray(headerEnd + 1, headerEnd + 1 + length).toString('utf8');
+}
+
 export function gitSource(repo, ref, deadlineMs = GIT_DEADLINE_MS, exec = execFileSync) {
   const deadline = Date.now() + deadlineMs;
-  const git = (args) => {
+  const git = (args, extra = {}) => {
     const left = deadline - Date.now();
     if (left <= 0) throw new Error('git read deadline passed');
-    const run = () => exec('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: Math.min(GIT_CALL_TIMEOUT_MS, Math.max(deadline - Date.now(), 1)), maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+    const stdin = extra.input === undefined ? 'ignore' : 'pipe';
+    const run = () => exec('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', stdio: [stdin, 'pipe', 'ignore'], timeout: Math.min(GIT_CALL_TIMEOUT_MS, Math.max(deadline - Date.now(), 1)), maxBuffer: 32 * 1024 * 1024, windowsHide: true, ...extra });
     try {
       return run();
     } catch (error) {
@@ -842,8 +866,11 @@ export function gitSource(repo, ref, deadlineMs = GIT_DEADLINE_MS, exec = execFi
     // null only when a successful listing shows no such entry; any failed git call throws.
     read: (path) => {
       try {
-        if (!tree(path).length) return null;
-        return git(['show', `${ref}:${path}`]);
+        // One call per file: `cat-file --batch` answers "missing" for an absent path and the blob otherwise (was ls-tree + show).
+        const text = parseBatchBlob(git(['cat-file', '--batch'], { input: Buffer.from(`${ref}:${path}\n`, 'utf8'), encoding: undefined }));
+        // "missing" is also what git says for a listed path whose blob is gone: only an absent tree entry means absent.
+        if (text === null && tree(path).length) throw new Error(`git object for ${path} is missing`);
+        return text;
       } catch (error) {
         throw new SourceError(path, error);
       }
@@ -1022,7 +1049,7 @@ export async function main(argv, env = process.env) {
     snapshot = collect(parsed, env);
   } catch (error) {
     if (!(error instanceof SourceError)) throw error;
-    return process.stderr.write(`sync-docs: could not read ${error.path} (${failureReason(error.cause)}), nothing sent\n`);
+    return process.stderr.write(`sync-docs: could not read ${error.path} (${failureReason(error.cause)}: ${causeDetail(error.cause) || 'no detail'}), nothing sent\n`);
   }
   if (!snapshot) return process.stderr.write('sync-docs: no plan.md with a recognised status table, nothing sent\n');
   reportNotices(snapshot);

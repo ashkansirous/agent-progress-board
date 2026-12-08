@@ -3,6 +3,7 @@
 // local fake board. The real board and the real token are never touched.
 // Run: node --test skills/report-progress/sync-docs.test.mjs
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -11,7 +12,7 @@ import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sliceKey } from './report-progress.mjs';
-import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, chunkOperations, collect, docHash, expandedCount, failureReason, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
+import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, causeDetail, chunkOperations, collect, docHash, expandedCount, failureReason, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseBatchBlob, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const SCRIPT = join(here, 'sync-docs.mjs');
@@ -1212,6 +1213,35 @@ describe('Slice 31: plan sync reads the documents right', () => {
     const late = failing(timeout());
     assert.throws(() => gitSource(FIXTURE, 'HEAD', 200, (...args) => { const end = Date.now() + 250; while (Date.now() < end); return late.exec(...args); }).list('docs'), SourceError);
     assert.equal(late.calls.length, 1);
+  });
+
+  test('parseBatchBlob reads a cat-file --batch answer: blob text by byte size, missing as null, a tree as empty, a short answer throws (Slice 515 item 12)', () => {
+    const body = 'héllo\nworld';
+    const blob = Buffer.concat([Buffer.from(`abc123 blob ${Buffer.byteLength(body)}\n`), Buffer.from(body), Buffer.from('\n')]);
+    assert.equal(parseBatchBlob(blob), body);
+    assert.equal(parseBatchBlob(Buffer.from('main:x.md missing\n')), null);
+    assert.equal(parseBatchBlob(Buffer.from('abc123 tree 10\n')), '');
+    assert.throws(() => parseBatchBlob(Buffer.from('abc123 blob 99\nshort\n')));
+    assert.throws(() => parseBatchBlob(Buffer.from('')));
+  });
+
+  test('gitSource reads a file with one git call (cat-file --batch), and an absent path is null, a path whose blob is gone throws (Slice 515 item 12)', () => {
+    const calls = [];
+    const exec = (_git, args) => { calls.push(args.slice(-2)); return Buffer.from('abc blob 3\nhey\n'); };
+    assert.equal(gitSource(FIXTURE, 'HEAD', 30000, exec).read('plan.md'), 'hey');
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], ['cat-file', '--batch']);
+    const gone = (_git, args) => (args.includes('cat-file') ? Buffer.from('HEAD:plan.md missing\n') : 'plan.md\n');
+    assert.throws(() => gitSource(FIXTURE, 'HEAD', 30000, gone).read('plan.md'), SourceError);
+    const absent = (_git, args) => (args.includes('cat-file') ? Buffer.from('HEAD:plan.md missing\n') : '');
+    assert.equal(gitSource(FIXTURE, 'HEAD', 30000, absent).read('plan.md'), null);
+  });
+
+  test('the stderr line carries the cause detail, not only its class (Slice 515 item 12)', () => {
+    assert.equal(causeDetail(Object.assign(new Error('boom\nsecond line'), {})), 'boom');
+    assert.equal(causeDetail(Object.assign(new Error('x'), { code: 'EAGAIN' })), 'EAGAIN');
+    assert.equal(causeDetail(new Error('y'.repeat(300))).length, 120);
+    assert.equal(causeDetail(undefined), '');
   });
 
   test('a dry run of 201 items prints all of them, with no cap line', async () => {

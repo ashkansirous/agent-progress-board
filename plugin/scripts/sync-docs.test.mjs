@@ -3,7 +3,8 @@
 // local fake board. The real board and the real token are never touched.
 // Run: node --test skills/report-progress/sync-docs.test.mjs
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { Buffer } from 'node:buffer';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sliceKey } from './report-progress.mjs';
-import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, chunkOperations, collect, docHash, expandedCount, failureReason, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
+import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, causeDetail, chunkOperations, collect, docHash, expandedCount, failureReason, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseBatchBlob, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const SCRIPT = join(here, 'sync-docs.mjs');
@@ -1212,6 +1213,110 @@ describe('Slice 31: plan sync reads the documents right', () => {
     const late = failing(timeout());
     assert.throws(() => gitSource(FIXTURE, 'HEAD', 200, (...args) => { const end = Date.now() + 250; while (Date.now() < end); return late.exec(...args); }).list('docs'), SourceError);
     assert.equal(late.calls.length, 1);
+  });
+
+  test('parseBatchBlob reads a cat-file --batch answer: blob text by byte size, missing as null, a tree or commit throws, a short answer throws (Slice 515 item 12)', () => {
+    const body = 'héllo\nworld';
+    const blob = Buffer.concat([Buffer.from(`abc123 blob ${Buffer.byteLength(body)}\n`), Buffer.from(body), Buffer.from('\n')]);
+    assert.equal(parseBatchBlob(blob), body);
+    assert.equal(parseBatchBlob(Buffer.from('main:x.md missing\n')), null);
+    assert.throws(() => parseBatchBlob(Buffer.from('abc123 tree 10\n')), /not a file/);
+    assert.throws(() => parseBatchBlob(Buffer.from('abc123 commit 10\n')), /not a file/);
+    assert.throws(() => parseBatchBlob(Buffer.from('abc123 blob 99\nshort\n')));
+    assert.throws(() => parseBatchBlob(Buffer.from('')));
+  });
+
+  test('gitSource reads a file with one git call (cat-file --batch), and an absent path is null, a path whose blob is gone throws (Slice 515 item 12)', () => {
+    const calls = [];
+    const exec = (_git, args) => { calls.push(args.slice(-2)); return Buffer.from('abc blob 3\nhey\n'); };
+    assert.equal(gitSource(FIXTURE, 'HEAD', 30000, exec).read('plan.md'), 'hey');
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], ['cat-file', '--batch']);
+    const gone = (_git, args) => (args.includes('cat-file') ? Buffer.from('HEAD:plan.md missing\n') : 'plan.md\n');
+    assert.throws(() => gitSource(FIXTURE, 'HEAD', 30000, gone).read('plan.md'), SourceError);
+    const absent = (_git, args) => (args.includes('cat-file') ? Buffer.from('HEAD:plan.md missing\n') : '');
+    assert.equal(gitSource(FIXTURE, 'HEAD', 30000, absent).read('plan.md'), null);
+  });
+
+  test('the stderr line carries the cause detail, not only its class (Slice 515 item 12)', () => {
+    assert.equal(causeDetail(Object.assign(new Error('boom\nsecond line'), {})), 'boom');
+    assert.equal(causeDetail(Object.assign(new Error('x'), { code: 'EAGAIN' })), 'EAGAIN');
+    assert.equal(causeDetail(new Error('y'.repeat(300))).length, 120);
+    assert.equal(causeDetail(undefined), '');
+    assert.equal(causeDetail(Object.assign(new Error('Command failed: git -C x'), { stderr: Buffer.from('\nfatal: bad thing\nhint: more') })), 'fatal: bad thing');
+    assert.equal(causeDetail(Object.assign(new Error('x'), { stderr: 'warning: unable to access x\nhint: y\nfatal: the real cause' })), 'fatal: the real cause');
+    assert.equal(causeDetail(Object.assign(new Error('x'), { stderr: 'warning: first\nsecond' })), 'warning: first');
+  });
+
+  function realRepo() {
+    const repo = mkdtempSync(join(tmpdir(), 'sync-real-git-'));
+    cpSync(FIXTURE, repo, { recursive: true });
+    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' });
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-q', '--no-verify', '-m', 'fixture');
+    return repo;
+  }
+
+  // Runs the body with a real repo and removes its folder after, pass or fail.
+  async function withRealRepo(body) {
+    const repo = realRepo();
+    try {
+      return await body(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }
+
+  test('a slice whose File cell or file name is a folder gets a notice and the rest of the sync goes on (Slice 515 item 12)', async () => {
+    await withRealRepo((repo) => {
+      const rows = '| 1 | One | planned | | | [f](docs/plan/slices/one) |\n| 2 | Two | planned | | | |\n';
+      mkdirSync(join(repo, 'docs/plan/slices/one'), { recursive: true });
+      writeFileSync(join(repo, 'docs/plan/slices/one/y.md'), 'y');
+      mkdirSync(join(repo, 'docs/plan/slices/02-two.md'), { recursive: true });
+      writeFileSync(join(repo, 'docs/plan/slices/02-two.md/x.md'), 'x');
+      writeFileSync(join(repo, 'plan.md'), table(rows));
+      execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'add', '.'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'dirs'], { stdio: 'ignore' });
+      const snapshot = collect({ repo, ref: 'main', project: PROJECT }, {});
+      assert.equal(snapshot.items.length, 2);
+      assert.equal(snapshot.notices.filter((notice) => /not a file, not read/.test(notice)).length, 2);
+    });
+  });
+
+  test('a folder source treats a folder path as a SourceError that is not-a-file, not a crash (Slice 515 item 12)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sync-dir-'));
+    try {
+      mkdirSync(join(root, 'docs/plan/slices/one'), { recursive: true });
+      writeFileSync(join(root, 'plan.md'), table('| 1 | One | planned | | | [f](docs/plan/slices/one) |\n'));
+      const snapshot = collect({ root, project: PROJECT }, {});
+      assert.equal(snapshot.items.length, 1);
+      assert.match(snapshot.notices.join(''), /slice 1 names docs\/plan\/slices\/one, which is not a file/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('gitSource against a real repo: a file reads as text, an absent path is null, a directory throws (Slice 515 items 2 and 3)', async () => {
+    await withRealRepo((repo) => {
+      const source = gitSource(repo, 'main');
+      const unixEnds = (text) => text.replace(/\r\n/g, '\n');
+      assert.equal(unixEnds(source.read('plan.md')), unixEnds(readFileSync(join(FIXTURE, 'plan.md'), 'utf8')));
+      assert.equal(source.read('no-such-file.md'), null);
+      assert.throws(() => source.read('docs'), (error) => error instanceof SourceError && /not a file/.test(error.cause.message));
+    });
+  });
+
+  test('a real failing git read prints git\'s own message as the cause, not the command line (Slice 515 item 1)', async () => {
+    const missing = await runSync(['--repo', join(tmpdir(), 'sync-no-such-repo-dir'), '--ref', 'main', '--project', PROJECT, '--dry-run'], {});
+    assert.match(missing.stderr, /could not read plan\.md \(git error status 128: fatal: /);
+    assert.doesNotMatch(missing.stderr, /Command failed/);
+    await withRealRepo(async (repo) => {
+      const badRef = await runSync(['--repo', repo, '--ref', 'no-such-ref', '--project', PROJECT, '--dry-run'], {});
+      assert.match(badRef.stderr, /git error status 128: fatal: /);
+      assert.doesNotMatch(badRef.stderr, /Command failed/);
+      assert.equal(badRef.stdout, '');
+    });
   });
 
   test('a dry run of 201 items prints all of them, with no cap line', async () => {

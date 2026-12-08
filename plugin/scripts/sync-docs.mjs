@@ -10,9 +10,10 @@
 //          [--parked <parked.md>] [--repo-url <https url>] [--dry-run]
 // --root reads the documents from a folder instead of a git ref (tests, fixtures).
 // --dry-run prints the snapshot items as JSON and sends nothing.
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { callTool, normaliseSliceNumber, parseArgs, projectSlug, resolveConfig, slugify } from './report-progress.mjs';
@@ -795,7 +796,11 @@ export function buildItems(documents) {
 
 function folderSource(root) {
   return {
-    read: (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null),
+    read: (path) => {
+      if (!existsSync(join(root, path))) return null;
+      if (statSync(join(root, path)).isDirectory()) throw new SourceError(path, new NotAFileError('a folder'));
+      return readFileSync(join(root, path), 'utf8');
+    },
     list: (dir) => (existsSync(join(root, dir)) ? readdirSync(join(root, dir)) : []),
   };
 }
@@ -823,12 +828,57 @@ function isRetryable(error) {
   return isCallTimeout(error) || Boolean(error && error.status == null && SPAWN_RETRY_CODES.has(error.code));
 }
 
+const DETAIL_LIMIT = 120;
+const ELLIPSIS = '...';
+const NEWLINE_BYTE = 0x0a;
+
+function firstLine(value) {
+  return String(value || '').split(/\r?\n/).find((line) => line.trim())?.trim() || '';
+}
+
+// git prints `warning:` and `hint:` lines before the `fatal:` or `error:` one that names the cause: that line, else the first.
+function fatalLine(value) {
+  const lines = String(value || '').split(/\r?\n/).map((line) => line.trim());
+  return lines.find((line) => /^(fatal|error):/.test(line)) || firstLine(value);
+}
+
+// The cause's own words for the stderr line (first line, bounded), so a failure is named, not only classed (Slice 515 item 12).
+// git's own message (its stderr, e.g. "fatal: not a git repository") comes before the command line the error message starts with.
+export function causeDetail(cause) {
+  const text = cause ? fatalLine(cause.stderr) || firstLine(cause.code) || firstLine(cause.message) : '';
+  return text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT - ELLIPSIS.length)}${ELLIPSIS}` : text;
+}
+
+// A path that names a folder (or another non-file) where a document was expected: one cell's fault, not the source's.
+export class NotAFileError extends Error {
+  constructor(what) {
+    super(`git object is ${what}, not a file`);
+  }
+}
+
+// One `git cat-file --batch` answer for one object name: null for `<name> missing`, else the blob's text. A tree or a
+// submodule throws (it is not a file), and so does a short or malformed answer, so neither is read as "absent" or empty.
+export function parseBatchBlob(output) {
+  const buffer = Buffer.isBuffer(output) ? output : Buffer.from(String(output), 'utf8');
+  const headerEnd = buffer.indexOf(NEWLINE_BYTE);
+  if (headerEnd < 0) throw new Error('git cat-file gave no header');
+  const header = buffer.subarray(0, headerEnd).toString('utf8').trim().split(' ');
+  if (header[header.length - 1] === 'missing') return null;
+  const [, type, size] = header;
+  const length = Number(size);
+  if (!type || !Number.isInteger(length)) throw new Error('git cat-file gave an unreadable header');
+  if (type !== 'blob') throw new NotAFileError(`a ${type}`);
+  if (buffer.length < headerEnd + 1 + length) throw new Error('git cat-file answer was cut short');
+  return buffer.subarray(headerEnd + 1, headerEnd + 1 + length).toString('utf8');
+}
+
 export function gitSource(repo, ref, deadlineMs = GIT_DEADLINE_MS, exec = execFileSync) {
   const deadline = Date.now() + deadlineMs;
-  const git = (args) => {
+  const git = (args, extra = {}) => {
     const left = deadline - Date.now();
     if (left <= 0) throw new Error('git read deadline passed');
-    const run = () => exec('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: Math.min(GIT_CALL_TIMEOUT_MS, Math.max(deadline - Date.now(), 1)), maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+    const stdin = extra.input === undefined ? 'ignore' : 'pipe';
+    const run = () => exec('git', ['-C', repo, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', stdio: [stdin, 'pipe', 'pipe'], timeout: Math.min(GIT_CALL_TIMEOUT_MS, Math.max(deadline - Date.now(), 1)), maxBuffer: 32 * 1024 * 1024, windowsHide: true, ...extra });
     try {
       return run();
     } catch (error) {
@@ -842,8 +892,11 @@ export function gitSource(repo, ref, deadlineMs = GIT_DEADLINE_MS, exec = execFi
     // null only when a successful listing shows no such entry; any failed git call throws.
     read: (path) => {
       try {
-        if (!tree(path).length) return null;
-        return git(['show', `${ref}:${path}`]);
+        // One call for a file that exists: `cat-file --batch` gives the blob (was ls-tree + show); an absent path costs a second call, the ls-tree below.
+        const text = parseBatchBlob(git(['cat-file', '--batch'], { input: Buffer.from(`${ref}:${path}\n`, 'utf8'), encoding: undefined }));
+        // "missing" is also what git says for a listed path whose blob is gone: only an absent tree entry means absent.
+        if (text === null && tree(path).length) throw new Error(`git object for ${path} is missing`);
+        return text;
       } catch (error) {
         throw new SourceError(path, error);
       }
@@ -891,6 +944,18 @@ export function filesForSlice(names, number) {
   });
 }
 
+// One slice document: a path that names a folder is that row's own fault, so it gets a notice and no text; any other
+// failed read still throws and aborts the sync (a snapshot built on a half read would close cards).
+function readCell(source, path, number, notices) {
+  try {
+    return source.read(path);
+  } catch (error) {
+    if (!(error instanceof SourceError && error.cause instanceof NotAFileError)) throw error;
+    notices.push(`sync-docs: slice ${number} names ${path}, which is not a file, not read\n`);
+    return null;
+  }
+}
+
 // { texts, notices }. The File cell's link wins; else the one file whose name starts with the slice's number. Two
 // such files are ambiguous: neither is read and a notice names them.
 function readSliceTexts(source, rows) {
@@ -902,11 +967,11 @@ function readSliceTexts(source, rows) {
     if (seen.has(row.number)) continue;
     seen.add(row.number);
     const byLink = safeLinkPath(row.file);
-    const linked = byLink ? source.read(byLink) : null;
+    const linked = byLink ? readCell(source, byLink, row.number, notices) : null;
     if (linked) { texts[row.number] = linked; continue; }
     const named = filesForSlice(names, row.number);
     if (named.length > 1) { notices.push(`sync-docs: slice ${row.number} matches ${named.length} files (${named.join(', ')}), none read\n`); continue; }
-    const text = named.length ? source.read(`${SLICES_DIR}/${named[0]}`) : null;
+    const text = named.length ? readCell(source, `${SLICES_DIR}/${named[0]}`, row.number, notices) : null;
     if (text) texts[row.number] = text;
   }
   return { texts, notices };
@@ -1022,7 +1087,7 @@ export async function main(argv, env = process.env) {
     snapshot = collect(parsed, env);
   } catch (error) {
     if (!(error instanceof SourceError)) throw error;
-    return process.stderr.write(`sync-docs: could not read ${error.path} (${failureReason(error.cause)}), nothing sent\n`);
+    return process.stderr.write(`sync-docs: could not read ${error.path} (${failureReason(error.cause)}: ${causeDetail(error.cause) || 'no detail'}), nothing sent\n`);
   }
   if (!snapshot) return process.stderr.write('sync-docs: no plan.md with a recognised status table, nothing sent\n');
   reportNotices(snapshot);

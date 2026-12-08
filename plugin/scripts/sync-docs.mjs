@@ -263,7 +263,9 @@ export function parseDoneRows(doneText) {
 // slice with open checks under Built, not In progress. A done-file row with no block stays out and the board closes it.
 export function builtWithChecks(doneText, unverifiedText, openRows) {
   const open = new Set(openRows.map((row) => row.number));
-  const withBlock = new Set(parseUnverified(unverifiedText || '').map((block) => block.number));
+  // A parked block whose lines are all owner steps carries no check and (parked) no owner card: no empty Built item.
+  const sendsSomething = (block) => !block.parked || block.lines.some((entry) => !isOwnerStep(entry));
+  const withBlock = new Set(parseUnverified(unverifiedText || '').filter(sendsSomething).map((block) => block.number));
   return parseDoneRows(doneText).filter((row) => withBlock.has(row.number) && !open.has(row.number));
 }
 
@@ -286,13 +288,21 @@ function addBullet(block, line) {
 
 // `### Slice N: ...` blocks of docs/plan/unverified.md: each top-level bullet is one check
 // ({ line, nested }); the hash covers the first line only.
+// A block under a `## ` product section whose lead line (the first non-blank line after the heading) says Parked
+// (`*Parked, maintenance mode ...*`) is `parked`: its owner lines make no Waiting-for-you item (Slice 519 item 3).
+const PARKED_SECTION_LEAD = /^\s*(?:\*{1,3}|_{1,3})?\s*parked\b/i;
+
 export function parseUnverified(text) {
   const blocks = [];
   let current = null;
+  let sectionParked = false;
+  let awaitingLead = false; // true from a `## ` heading until its first non-blank line
   for (const line of text.split(/\r?\n/)) {
+    if (awaitingLead && line.trim()) { sectionParked = PARKED_SECTION_LEAD.test(line); awaitingLead = false; }
     const heading = UNVERIFIED_HEADING.exec(line);
-    if (heading) { current = { number: normaliseSliceNumber(heading[1]), lines: [] }; blocks.push(current); continue; }
-    if (/^#{1,3}\s/.test(line)) { current = null; continue; }
+    if (heading) { current = { number: normaliseSliceNumber(heading[1]), lines: [], parked: sectionParked }; blocks.push(current); continue; }
+    if (/^##\s/.test(line)) { sectionParked = false; awaitingLead = true; current = null; continue; }
+    if (/^#{1,3}\s/.test(line)) { current = null; if (/^#\s/.test(line)) { sectionParked = false; awaitingLead = false; } continue; }
     if (current && /^\s*[-*]\s+\S/.test(line)) addBullet(current, line);
   }
   return blocks;
@@ -587,6 +597,7 @@ function actionBar(raw) {
 function ownerItems(project, blocks, notices, rows, repoUrl) {
   return dedupe(blocks.flatMap((block) => {
     const row = rows.find((candidate) => candidate.number === block.number);
+    if (block.parked) return []; // a parked product's owner lines stay in the file, no card
     const steps = withTitle(block.lines.filter(isOwnerStep), `unverified.md slice ${block.number}`, notices);
     if (!row) {
       if (steps.length) notices.push(`sync-docs: slice ${block.number} has owner steps in unverified.md but no status row, not sent\n`);

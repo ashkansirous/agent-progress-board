@@ -130,9 +130,10 @@ describe("tools store the canonical project (Slice 89)", () => {
     expect(await countRows("items")).toBe(1);
   });
 
-  it("a key prefix spelled as the project is stored under the id; another known project's prefix is refused", async () => {
+  it("a key whose prefix is another spelling of the project is stored exactly as sent; another known project's prefix is refused", async () => {
     expect((await call("report_progress", { key: "recipes_v2/task-1", project: "recipe-box", type: "unplanned", title: "t" })).isError).toBe(false);
-    expect((await call("get_item", { key: "recipe-box/task-1" })).isError).toBe(false);
+    expect((await call("get_item", { key: "recipes_v2/task-1" })).isError).toBe(false);
+    expect((await call("get_item", { key: "recipe-box/task-1" })).isError).toBe(true);
     const refused = await call("report_progress", { key: "home-lab/task-2", project: "recipe-box", type: "unplanned", title: "t" });
     expect(refused.isError).toBe(true);
     expect(await countRows("items")).toBe(1);
@@ -154,11 +155,11 @@ describe("review fixes (Slice 89)", () => {
     expect((await call("query_runs", { project: "recipe-box" })).isError).toBe(false);
   });
 
-  it("without a project, a key prefix spelled as a known project is stored under the id", async () => {
+  it("a key is never rewritten: an alias-spelled key and the id-spelled key are two exact keys", async () => {
     await call("report_progress", { key: "recipe-box/task-9", project: "recipe-box", type: "unplanned", title: "t", status: "in_progress" });
-    const again = await call("report_progress", { key: "recipes_v2/task-9", status: "in_progress" });
-    expect(again.isError).toBe(false);
-    expect(await countRows("items")).toBe(1);
+    const other = await call("report_progress", { key: "recipes_v2/task-9", project: "recipe-box", type: "unplanned", title: "t", status: "in_progress" });
+    expect(other.isError).toBe(false);
+    expect(await countRows("items")).toBe(2);
   });
 
   it("sync_snapshot refuses an item of another project, writing nothing", async () => {
@@ -171,9 +172,57 @@ describe("review fixes (Slice 89)", () => {
   it("apply_batch checks each operation's key prefix against its project", async () => {
     const refused = await call("apply_batch", {
       project: "recipe-box",
-      operations: [{ op: "upsert", item: { ...slice("home-lab", 1), key: "recipe-box/slice-1" } }],
+      operations: [{ op: "upsert", item: { ...slice("recipe-box", 1), key: "home-lab/slice-1" } }],
     });
     expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("starts with project home-lab");
+    expect(await countRows("items")).toBe(0);
+  });
+
+  it("a key whose prefix is no known project is refused when a list is set, accepted without one, and chats stays known", async () => {
+    const args = { key: "garden/task-1", project: "recipe-box", type: "unplanned", title: "t", status: "in_progress" };
+    const refused = await call("report_progress", args);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("unknown project garden");
+    expect(await countRows("items")).toBe(0);
+    expect((await call("report_progress", args, "{}")).isError).toBe(false);
+    const chats = await call("report_progress", { ...args, key: "chats/task-2", project: "chats" });
+    expect(chats.isError).toBe(false);
+  });
+});
+
+describe("review round 2 fixes (Slice 89)", () => {
+  beforeEach(resetBoard);
+
+  it("a report under an alias-spelled key is stored with that exact key and the id as project; mark_done on it works", async () => {
+    const first = await call("report_progress", { key: "Recipe_Box/task-x", project: "recipe box", type: "unplanned", title: "t", status: "in_progress" });
+    expect(first.isError).toBe(false);
+    const stored = await call("get_item", { key: "Recipe_Box/task-x" });
+    expect(stored.text).toContain('"key":"Recipe_Box/task-x"');
+    expect(stored.text).toContain('"project":"recipe-box"');
+    expect(await countRows("items")).toBe(1);
+    expect((await call("mark_done", { key: "Recipe_Box/task-x" })).isError).toBe(false);
+  });
+
+  it("sync_snapshot closes a doc-sync row stored under an alias spelling that the snapshot no longer lists", async () => {
+    await call("sync_snapshot", { project: "Recipe Box App", items: [{ ...slice("Recipe Box App", 1), key: "Recipe Box App/slice-1" }] }, "{}");
+    const stored = await call("get_item", { key: "Recipe Box App/slice-1" });
+    expect(stored.text).toContain('"status":"open"');
+    const synced = await call("sync_snapshot", { project: "recipe-box", items: [] });
+    expect(synced.isError).toBe(false);
+    expect((await call("get_item", { key: "Recipe Box App/slice-1" })).text).toContain('"status":"done"');
+  });
+
+  it("apply_batch refuses an upsert item of another project than the batch's, writing nothing", async () => {
+    const refused = await call("apply_batch", {
+      project: "recipe-box",
+      operations: [
+        { op: "upsert", item: slice("recipe-box", 1) },
+        { op: "upsert", item: { ...slice("home-lab", 2), key: "home-lab/slice-2" } },
+      ],
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("home-lab/slice-2");
     expect(await countRows("items")).toBe(0);
   });
 });

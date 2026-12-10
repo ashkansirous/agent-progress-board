@@ -48,6 +48,18 @@ const question = (key: string, asked: number) => item(key, { status: ItemStatus.
 const only = (items: GroupItem[], checks: CheckRow[] = []) => groupBoard(items, checks, [PROJECT])[0]!;
 
 describe("groupBoard", () => {
+  it("groups a row stored under a legacy spelling with its project when a resolver maps it (Slice 89)", () => {
+    const canonical = (stored: string) => (stored === "Demo App" ? PROJECT : stored);
+    const groups = groupBoard(
+      [item("a", { project: "Demo App" }), item("b"), item("c", { project: "Other" })],
+      [check("k", null, { project: "Demo App" })],
+      [PROJECT],
+      canonical,
+    );
+    expect(groups.map((g) => g.id)).toEqual([PROJECT, "Other"]);
+    expect(groupBoard([item("a", { project: "Demo App" }), item("b")], [], [], canonical).map((g) => g.id)).toEqual([PROJECT]);
+  });
+
   it("gives the numbers of a quiet project: 1 needs you, nothing running, 2 planned", () => {
     const group = only([question("q", 3), slice(1), slice(2)]);
     expect(group.summary).toEqual({ needs_you: 1, working: 0, planned: 2, built: 0, problems: 0, checks_not_tried: 0 });

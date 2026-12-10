@@ -106,7 +106,7 @@ which git ignores), then edit:
 - `projects`: one `{ "id", "label" }` per project the person works on, with an optional `"aliases"` list of other
   names for it. An item's key starts with its project id. A report's `project` is matched against each id and alias
   (case and punctuation ignored) and stored under the id; `chats` is always known. A name that matches none is
-  refused (`unknown project <name>; known: <ids>`) and creates no card. With no `projects` at all, every name is
+  refused (`unknown project <name>; known: <ids>`; a spelling already stored on old cards must be listed as an alias, or those cards are not found by the project filters) and creates no card. With no `projects` at all, every name is
   accepted.
 - `types`, `palettes`, `statuses`, `priorities`, `usage`: optional; leave out what you do not change. Left out,
   `palettes`, `statuses`, `priorities` and `usage` take built-in defaults; `types` takes none.

@@ -110,7 +110,7 @@ export interface ItemRepository {
    */
   save(write: ItemWrite): Promise<Item>;
   /** Every item of the project plus any item with one of the keys (whatever its project). */
-  loadForSync(project: string, keys: string[]): Promise<SyncRow[]>;
+  loadForSync(project: string, keys: string[], projectNames?: readonly string[]): Promise<SyncRow[]>;
   /**
    * The writes plus the close of the given rows (set-based, a fixed number of statements) in
    * one atomic batch: a failure leaves nothing half applied. Each write and close applies only

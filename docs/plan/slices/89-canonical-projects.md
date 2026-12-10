@@ -25,7 +25,9 @@ The owner approved archiving the stray cards (done 2026-12-10) and planning this
   when `projects` is empty (a fresh board) is every project accepted, as today.
 - The plugin never guesses: outside a git repo `projectSlug()` returns null and the report is skipped (fail open, no
   error), the same as a git timeout today. `AGENT_BOARD_PROJECT` still wins.
-- Keys keep their own prefix; only the `project` field is mapped. Archived items are not migrated.
+- Keys keep their own prefix (it must resolve to the same project); only the `project` field is mapped. A prefix naming
+  another known project is refused. Archived items are not migrated; live rows stored under a legacy spelling are grouped by their resolved id
+  at read, so they make no stray group.
 
 **Work**
 - [x] Server: `readProjects` accepts `aliases: string[]`; one `resolveProject(config, raw)` maps a raw name to an id or
@@ -38,6 +40,9 @@ The owner approved archiving the stray cards (done 2026-12-10) and planning this
 - [x] Plugin `projectSlug()`: not a repo (or git missing) gives null instead of the folder name; update its tests and
       every caller that assumed a non-null slug (`plugin/scripts/hooks/hook-input.mjs`, `plugin/scripts/hooks/owner-cards.mjs`,
       `usage-tick.mjs`, `sync-docs.mjs`) to skip quietly.
+- [x] Board page grouping: `groupBoard` takes a `canonical` resolver (`resolveProject(config, stored) ?? stored`, passed by
+      `boardResponse`), so rows stored as "Demo App" and "demo-app" make one group; the group label stays the configured one.
+      Test in `test/boardGroups.test.ts`.
 - [ ] Live config: add the owner's aliases to the live `BOARD_CONFIG` through the normal config path, and list every
       project id the board's open items use today, so none is refused after the release.
 
@@ -52,8 +57,8 @@ The owner approved archiving the stray cards (done 2026-12-10) and planning this
   id and refuses an unknown project before any write ("unknown project <raw>; known: <ids>").
 - Read tools (`list_open`, `list_synced`, `query_runs`, `process_stats`) resolve the filter and match the id plus its
   aliases case-insensitively, so rows stored under a legacy spelling still show.
-- Key prefixes are canonicalized: an alias prefix becomes the id, a prefix that is another known project is refused,
-  also when no `project` is sent. `sync_snapshot` refuses an item whose project differs from the snapshot's.
+- Key prefixes are validated, never rewritten: a prefix that resolves to another known project than the item's `project`
+  is refused. `sync_snapshot` refuses an item whose project differs from the snapshot's.
 - `readProjects` rejects an empty, duplicate or `chats` slug, logs it and uses no list.
 - Plugin `projectSlug` returns null on any git failure and when the common dir is not named `.git` (bare repo,
   submodule). `usage-tick.mjs` skips records with no `cwd`.
@@ -73,6 +78,17 @@ The owner approved archiving the stray cards (done 2026-12-10) and planning this
 - Skipped #6 (`reviews/canonical-projects-medium.md`): "hand-kept ROW_READS name list" - the list is kept by hand; reconstructed, the fixer's reason was not kept.
 - Skipped #7 (`reviews/canonical-projects-medium.md`): "Usage records with no saved cwd are skipped for good" - this is the slice Decision "outside a git repo `projectSlug()` returns null and the report is skipped (fail open, no error)".
 - Skipped #8 (`reviews/canonical-projects-medium.md`): "rootSlug still derives the project from the folder name" - `sync-docs --root` takes the folder name and the server canonicalizes it.
+- Key rewriting was dropped after findings 1-4 of `reviews/canonical-projects-check2.md`: keys are stored as sent and their prefix is only validated.
+- Skipped #5 (`reviews/canonical-projects-check2.md`): "src/infrastructure/d1Repository.ts:116-124, nit. Reads match legacy rows only by name or" - legacy spellings must be listed as aliases in the config; `docs/setup/own-board.md` says so.
+- Skipped #6 (`reviews/canonical-projects-check2.md`): "src/mcp/tools.ts:522, nit. Check-then-write in rewrittenKey is not atomic: two concurrent" - the lookup it names was removed with key rewriting.
+- Skipped #1 (`reviews/canonical-projects-check3.md`): "src/mcp/tools.ts:511, important. A key is stored exactly as sent, so alias spell" - keys are kept exactly as sent (a rewrite was dropped after three review rounds); the plugin sends id-spelled keys, and a legacy-spelled key keeps addressing its own existing card.
+- Skipped #3 (`reviews/canonical-projects-check3.md`): "src/mcp/tools.ts:518, nit. withProject skips the prefix check when project is no" - an update without project changes no project; its key was checked when the card was created.
+- Skipped #4 (`reviews/canonical-projects-check3.md`): "src/infrastructure/d1Repository.ts:117, nit. Filtered reads match legacy rows by" - legacy spellings must be listed as aliases in the config (docs/setup/own-board.md).
+- Skipped #5 (`reviews/canonical-projects-check3.md`): "src/infrastructure/d1Repository.ts:117, nit. The `lower(project)` branch cannot " - the board table is small (a few thousand rows); a scan per filtered read is cheap; no index added.
+- Skipped #7 (`reviews/canonical-projects-check3.md`): "src/mcp/tools.ts:590, pre_existing. ROW_READS is hand-kept; archive_item, mark_d" - pre-existing and outside this slice; recorded under Outstanding work in the index pass.
+- Fixed #2, #6 (`reviews/canonical-projects-check3.md`): a key prefix that resolves to no known project is refused when a list is set; the apply_batch test now reaches checkKeyPrefix.
+- Skipped #1 (`reviews/canonical-projects-check4.md`): "src/mcp/tools.ts:512, nit. The new unknown-prefix refusal gives no alias hint." - the refusal already lists the known projects, and `docs/setup/own-board.md` says legacy spellings go in as aliases.
+- Skipped #2 (`reviews/canonical-projects-check4.md`): "src/mcp/tools.ts:583, nit. apply_batch close and archive operations get no key-prefix check." - close and archive only act on a card that already exists, whose key was checked when it was created.
 
 #### For CLAUDE.md
 

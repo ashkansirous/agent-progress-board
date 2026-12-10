@@ -1,7 +1,7 @@
 import defaultConfigFile from "../../config/board.example.json";
 import { type Clock, listBoardRows } from "../application/board";
 import type { BoardRow, ItemRepository } from "../application/ports";
-import { type BoardConfig, configFromRecord } from "../config";
+import { type BoardConfig, configFromRecord, resolveProject } from "../config";
 import { groupBoard } from "../domain/boardGroups";
 import { withBreaches } from "../domain/budgets";
 import { type CheckRow, type CheckView, checksBySlice, countedChecks } from "../domain/checks";
@@ -225,7 +225,7 @@ export async function boardResponse(
     config: pageConfigOf(config),
     working_count: items.filter((item) => item.working).length,
     items,
-    groups: groupBoard(items, checkRows, config.projects.map((project) => project.id)),
+    groups: groupBoard(items, checkRows, config.projects.map((project) => project.id), (stored) => resolveProject(config, stored) ?? stored),
   };
   return Response.json(body, { headers: { "Cache-Control": "no-store" } });
 }

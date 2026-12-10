@@ -685,7 +685,7 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     return Boolean(row?.archived_at);
   }
 
-  async loadForSync(project: string, keys: string[]): Promise<SyncRow[]> {
+  async loadForSync(project: string, keys: string[], projectNames?: readonly string[]): Promise<SyncRow[]> {
     const { results } = await this.db
       .prepare(`WITH RECURSIVE sub(key, depth) AS (
            SELECT value, 0 FROM json_each(?2)
@@ -694,8 +694,8 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
            SELECT value, 0 FROM json_each(?2)
            UNION SELECT p.key, up.depth + 1 FROM items p JOIN items c ON c.parent_key = p.key JOIN up ON c.key = up.key WHERE up.depth < ${DESCENDANT_LEVELS})
          SELECT * FROM items
-         WHERE (project = ?1 AND in_doc_sync = 1) OR key IN (SELECT key FROM sub) OR key IN (SELECT key FROM up)`)
-      .bind(project, JSON.stringify(keys))
+         WHERE (${projectIs("?1")} AND in_doc_sync = 1) OR key IN (SELECT key FROM sub) OR key IN (SELECT key FROM up)`)
+      .bind(projectMatch(project, projectNames), JSON.stringify(keys))
       .all<SyncItemRow>();
     return results.map(toSyncRow);
   }

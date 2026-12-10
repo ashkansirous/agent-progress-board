@@ -253,16 +253,23 @@ function hasAnything(group: ProjectGroups): boolean {
  * their order, then any other project by id. This is the only place items are sorted into Needs you,
  * Working now, Planned, Problems and Done; the page draws what it is given and never regroups.
  */
-export function groupBoard(items: GroupItem[], checks: CheckRow[], configured: string[]): ProjectGroups[] {
+export function groupBoard(
+  items: GroupItem[],
+  checks: CheckRow[],
+  configured: string[],
+  /** The id a stored project name groups under (Slice 89); a row stored under a legacy spelling joins its project's group. */
+  canonical: (stored: string) => string = (stored) => stored,
+): ProjectGroups[] {
   const known = new Set(configured);
-  const found = [...new Set([...items.map((item) => item.project), ...checks.map((check) => check.project)])];
+  const inGroup = (stored: string, id: string) => canonical(stored) === id;
+  const found = [...new Set([...items.map((item) => canonical(item.project)), ...checks.map((check) => canonical(check.project))])];
   const extra = found.filter((id) => !known.has(id)).sort();
   return [...configured, ...extra]
     .map((id) =>
       groupProject(
         id,
-        items.filter((item) => item.project === id),
-        checks.filter((check) => check.project === id),
+        items.filter((item) => inGroup(item.project, id)),
+        checks.filter((check) => inGroup(check.project, id)),
       ),
     )
     .filter(hasAnything);

@@ -23,6 +23,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
 | 88 | A night run shows every running session, with slice names and times the hooks saw | planned | | | [slice](docs/plan/slices/88-night-run-sessions-names-observed-times.md) |
+| 89 | The board files work only under known projects, so no stray groups appear | planned | | | [slice](docs/plan/slices/89-canonical-projects.md) |
 
 Finished rows are in [slices-done.md](docs/plan/notes/slices-done.md).
 

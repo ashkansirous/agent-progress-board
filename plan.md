@@ -23,7 +23,6 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
 | 88 | A night run shows every running session, with slice names and times the hooks saw | planned | | | [slice](docs/plan/slices/88-night-run-sessions-names-observed-times.md) |
-| 89 | The board files work only under known projects, so no stray groups appear | planned | | | [slice](docs/plan/slices/89-canonical-projects.md) |
 
 Finished rows are in [slices-done.md](docs/plan/notes/slices-done.md).
 
@@ -83,6 +82,7 @@ Notes:
 - **You:** decide Slice 65 6a: when a step's run is older than an item's newest 1000 step runs (`STEP_RUNS_FOR`, `src/infrastructure/d1Repository.ts`), should the page show a mark such as "older runs not shown"? It needs a reply field and a design in `docs/design/`. Until decided, behaviour stays (the step shows no cost). Owner design decision, no slice waits on it.
 - **Ideas from the 2026-11-18 survey, still none built, no slice** ([note](docs/plan/notes/2026-11-18-similar-tools.md)), checked 2026-12-03 (re-checked 21:10Z, same result): (1) Claude Code OpenTelemetry metrics as a usage source: no OTLP code in src/plugin/web; only named as a later spin-off in the Slices 52-57 line; needs a check that the Worker can take OTLP and keep the per-model split. (2) A board answer that goes back to the waiting agent: OWNER DECISION still open (breaks the read-mostly rule in CLAUDE.md); no owner statement found; no slice until the owner says yes. (3) Backlog.md folders as a second `sync_snapshot` plan format: not built, no code.
 - sync-docs: a slice with several owner lines loses its 'so that' outcome in the grouped card's `why` (check pass after PR #309, `plugin/scripts/sync-docs.mjs` around `ownerGroupFields`); a fix slice is still to be written.
+- `archive_item` and `mark_done` read cards through the raw key, so the doc-sync child guard can miss children stored under another project spelling (pre-existing; reviews/canonical-projects-check3.md #7; Slice 89).
 
 **Watch (checked by plan-cleanup):**
 

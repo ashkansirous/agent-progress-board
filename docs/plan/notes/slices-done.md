@@ -90,3 +90,4 @@ Rows moved out of `plan.md`'s status table once built.
 | 85 | Plugin scripts: tests that prove Slices 83 and 84 | built (merged 2026-12-04; plugin tests only) | #297 | | [85](../slices/85-plugin-exit-and-lock-test-gaps.md) |
 | 86 | Usage and capacity per Claude account, with a combined view | built (merged 2026-12-06) | #304 | | [86](../slices/86-per-account-usage.md) |
 | 87 | An owner's answer in chat closes its Needs-you card at the source | built (merged as PR #308, 85144f4) | #308 | | [87](../slices/87-owner-answer-closes-card.md) |
+| 89 | The board files work only under known projects, so no stray groups appear | built (merged 2026-12-10, 2c61df6; live-checked) | #313 | | [89](../slices/89-canonical-projects.md) |

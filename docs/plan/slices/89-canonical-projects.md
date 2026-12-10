@@ -1,6 +1,6 @@
 ### Slice 89 — The board files work only under known projects, so no stray groups appear
 
-*Built 2026-12-10 on `feat/canonical-projects`, not merged; the live-config item and the live checks are still open.*
+*Built and merged as PR #313 (2c61df6, Workers Builds success), 2026-12-10. Live check 2026-12-10: `BOARD_CONFIG` now holds a projects list with aliases; a report with project "Agent Progress Board" was stored under agent-progress-board; a report with project "s74" was refused with "unknown project s74; known: ...".*
 
 **Touches:** `src/config.ts`, `src/mcp/tools.ts`, `src/mcp/instructions.ts`, `src/application/board.ts`, `plugin/skills/agent-board/SKILL.md`, `config/board.example.json`, `plugin/scripts/report-progress.mjs`, `plugin/scripts/*.test.mjs`, `plugin/scripts/hooks/*.mjs`, `test/**`, `docs/setup/own-board.md`, `docs/clients.md`
 
@@ -90,13 +90,11 @@ The owner approved archiving the stray cards (done 2026-12-10) and planning this
 - Skipped #1 (`reviews/canonical-projects-check4.md`): "src/mcp/tools.ts:512, nit. The new unknown-prefix refusal gives no alias hint." - the refusal already lists the known projects, and `docs/setup/own-board.md` says legacy spellings go in as aliases.
 - Skipped #2 (`reviews/canonical-projects-check4.md`): "src/mcp/tools.ts:583, nit. apply_batch close and archive operations get no key-prefix check." - close and archive only act on a card that already exists, whose key was checked when it was created.
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-10)
 
 - A project name sent to the board is resolved by `resolveProject` in `src/config.ts` against `BOARD_CONFIG.projects` ids and aliases; a new tool that writes or filters by project must go through it (write tools: before any write), never store the raw name. (Slice 89: docs/plan/slices/89-canonical-projects.md)
 - `plugin/scripts/report-progress.mjs` `projectSlug()` returns null when git fails or the repo's common dir is not `.git`; every caller skips the report and never falls back to the folder name. (Slice 89: docs/plan/slices/89-canonical-projects.md)
 
 #### Not yet verified
 
-- [session] Live config: add the owner's aliases to the live `BOARD_CONFIG` and list every project id the board's open items use, so none is refused after the release (the coordinator does this after the release).
-- [session] Live, after the release: `report_progress` with an alias lands under its id.
-- [session] Live, after the release: an unknown project is refused and `list_open` for it stays empty.
+None open: the three live checks (config with aliases, alias lands under its id, unknown project refused) were done 2026-12-10, see the status line.

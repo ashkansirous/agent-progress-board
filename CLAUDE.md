@@ -32,6 +32,9 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
   which changed files count as a Worker change is `workerPaths` in `.claude/merge-gate.json`, so a new folder that
   changes what `npm run deploy:ci` builds is added there too.
 
+- **A project name sent to the board is resolved by `resolveProject` in `src/config.ts`** against `BOARD_CONFIG.projects` ids and aliases; a new tool that writes or filters by project goes through it (write tools: before any write), never storing the raw name (Slice 89: docs/plan/slices/89-canonical-projects.md).
+- **`projectSlug()` in `plugin/scripts/report-progress.mjs`** returns null when git fails or the repo's common dir is not `.git`; every caller skips the report and never falls back to the folder name (Slice 89: docs/plan/slices/89-canonical-projects.md).
+
 - **This repo has no PR checks** (only Workers Builds on a push to `main`): tell a merge agent so it does not wait
   ([note](docs/plan/notes/2026-11-16-1402-feedback-loop.md)).
 

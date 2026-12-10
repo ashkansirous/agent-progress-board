@@ -29,7 +29,7 @@ export interface ArchiveRepository {
    */
   applyBatch(writes: SyncWrite[], closes: SyncRow[], archive: ArchiveRequest, now: string): Promise<BatchApplied>;
   /** Up to `limit` top-level doc-sync rows (archived ones too, on purpose) of the project with a key after `afterKey`, by key, with their stored parts and checks. */
-  syncedPage(project: string, afterKey: string | null, limit: number): Promise<SyncedPage>;
+  syncedPage(project: string, afterKey: string | null, limit: number, projectNames?: readonly string[]): Promise<SyncedPage>;
   /**
    * Removes up to `limit` items archived before `cutoff` with their events, in one batch; returns how many items went and
    * how many other (not doc-synced) rows lost their link to one of them.

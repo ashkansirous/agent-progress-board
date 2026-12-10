@@ -38,7 +38,7 @@ import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TASK_MAX_AGE_MS, TASK_STATUS, callTool, sendCardReport, projectSlug, readPlanCapEnabled, reportUsageEnabled, resolveConfig, resolveEnvironment, slugify, stateRoot, taskFilePath } from './report-progress.mjs';
+import { TASK_MAX_AGE_MS, TASK_STATUS, callTool, sendCardReport, projectSlug, readPlanCapEnabled, reportUsageEnabled, resolveConfig, resolveEnvironment, stateRoot, taskFilePath } from './report-progress.mjs';
 
 // The hook call (this script run directly without --run) only reads the gate and, when due, starts the
 // background run: it never loads the modules that only the run needs (Slice 30). Anything else that
@@ -428,7 +428,7 @@ function recordAtToSend(totals) {
 // One report per model whose totals changed since the last send.
 function reportsOfEntry(path, state, context) {
   const reports = [];
-  const project = state.cwd ? context.projectOf(state.cwd) : slugify(state.folder || '');
+  const project = state.cwd ? context.projectOf(state.cwd) : null; // no cwd: skipped, never a name guessed from the folder (Slice 89)
   if (!project) return reports;
   const goal = state.sessionId ? readGoal(state.sessionId, context.taskRoot) : null;
   const sessionKey = (goal && goal.key) || `${project}/session-${state.sessionId}`; // the plugin's card key when the session reported one

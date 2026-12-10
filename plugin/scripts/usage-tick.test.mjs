@@ -336,6 +336,13 @@ describe('runTick', () => {
     assert.deepEqual(Object.keys(states), ['good']);
   });
 
+  test('a record with no cwd is skipped, never filed under a name guessed from its folder (Slice 89)', () => {
+    const totals = { input: 0, cacheWrite: 0, cacheRead: 0, output: 1, recordAt: AT };
+    const states = { nocwd: { sessionId: 'z', folder: 'd--some-worktrees', models: { [OPUS]: totals } } };
+    const found = pendingReports(states, { projectOf: (cwd) => cwd, taskRoot });
+    assert.deepEqual(found, []);
+  });
+
   test('malformed saved state is dropped, never thrown on (review 4)', async () => {
     writeSession('s1', recordLine(OPUS, { output_tokens: 6 }, AT));
     const statePath = join(claudeDir, STATE_FILE);
@@ -644,11 +651,11 @@ describe('the background run', () => {
     assert.equal(reports[1].args.output_tokens, 5, 'only the line newer than the previous run counts');
   });
 
-  test('a record file with no working folder is reported under its folder name', async () => {
+  test('a record file with no working folder is skipped, never reported under its folder name (Slice 89)', async () => {
     const line = JSON.stringify({ type: 'assistant', timestamp: AT, message: { model: OPUS, usage: { output_tokens: 3 } } }) + '\n';
     writeSession('s1', line);
     await tick();
-    assert.equal(reports[0].args.agent_key, 'proj/session-s1');
+    assert.equal(reports.length, 0);
   });
 });
 

@@ -13,6 +13,8 @@ export const LIST_EVENT_LIMIT = 20;
 
 export interface BoardFilter {
   project?: string;
+  /** Other spellings of `project` whose stored rows count too, compared ignoring case (Slice 89). */
+  projectNames?: readonly string[];
   type?: ItemType;
   /** Done items count only when done_at is later than this ISO time. */
   cutoff: string;
@@ -108,7 +110,7 @@ export interface ItemRepository {
    */
   save(write: ItemWrite): Promise<Item>;
   /** Every item of the project plus any item with one of the keys (whatever its project). */
-  loadForSync(project: string, keys: string[]): Promise<SyncRow[]>;
+  loadForSync(project: string, keys: string[], projectNames?: readonly string[]): Promise<SyncRow[]>;
   /**
    * The writes plus the close of the given rows (set-based, a fixed number of statements) in
    * one atomic batch: a failure leaves nothing half applied. Each write and close applies only
@@ -154,6 +156,8 @@ export interface StepListPage {
 
 export interface StepListFilter {
   project?: string;
+  /** Other spellings of `project` whose stored rows count too, compared ignoring case (Slice 89). */
+  projectNames?: readonly string[];
   since: string;
   limit: number;
 }

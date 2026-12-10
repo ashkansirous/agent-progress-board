@@ -46,7 +46,9 @@ Every script fails open: a missing address or token, a timeout (2 s) or a board 
 Config comes from the plugin options (`CLAUDE_PLUGIN_OPTION_BOARD_URL`, `CLAUDE_PLUGIN_OPTION_BOARD_TOKEN`), else the
 environment (`AGENT_BOARD_URL`, `AGENT_BOARD_TOKEN`); there is no built-in address. Small per-session files go in
 `CLAUDE_PLUGIN_DATA/state`, never the plugin folder. The project name is the main checkout's folder name unless
-`AGENT_BOARD_PROJECT` is set.
+`AGENT_BOARD_PROJECT` is set; outside a git repo the hooks send nothing. The board maps a project name to a
+configured id (case and punctuation ignored, `aliases` included) and refuses an unknown one with a message that lists
+the known ids and creates no card; `chats` is always known (Slice 89).
 
 | Hook event | What it does |
 | --- | --- |

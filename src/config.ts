@@ -13,6 +13,34 @@ export const DEFAULT_WINDOW: WindowConfig = { defaultHours: 12, maxHours: 72 };
 export interface ProjectConfig {
   id: string;
   label: string;
+  /** Other names a report may use for this project; matched like the id, and stored under the id (Slice 89). */
+  aliases?: string[];
+}
+
+/** The project every board knows, with or without a `projects` list (Slice 89). */
+export const CHATS_PROJECT = "chats";
+
+/** The matching form of a project name: lower case, runs of non-alphanumerics as "-", no edge "-" (the plugin's `slugify`). */
+export function projectSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+/**
+ * The id a report's project name is stored under (Slice 89): matched by `projectSlug` against each id and alias, and
+ * "chats" is always known. With no `projects` list every name is accepted as sent. An unknown name gives null.
+ */
+export function resolveProject(config: Pick<BoardConfig, "projects">, raw: string): string | null {
+  if (config.projects.length === 0) return raw;
+  const wanted = projectSlug(raw);
+  if (wanted === CHATS_PROJECT) return CHATS_PROJECT;
+  const match = config.projects.find((project) => [project.id, ...(project.aliases ?? [])].some((name) => projectSlug(name) === wanted));
+  return match ? match.id : null;
+}
+
+/** The ids a report may name, for the refusal text. */
+export function knownProjectIds(config: Pick<BoardConfig, "projects">): string[] {
+  const ids = config.projects.map((project) => project.id);
+  return ids.includes(CHATS_PROJECT) ? ids : [...ids, CHATS_PROJECT];
 }
 
 /** A background, text and border colour: a type tile or a priority badge in one colour scheme. */
@@ -567,10 +595,31 @@ function isPriorityEntry(value: unknown): boolean {
 function readProjects(raw: unknown): ProjectConfig[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || !raw.every(isProject)) {
-    console.error("BOARD_CONFIG projects: need a list of {id, label} strings; using none");
+    console.error("BOARD_CONFIG projects: need a list of {id, label} strings, with optional aliases (a list of strings); using none");
+    return [];
+  }
+  const problem = projectNameProblem(raw);
+  if (problem) {
+    console.error(`BOARD_CONFIG projects: ${problem}; using none`);
     return [];
   }
   return raw;
+}
+
+/** Why a project list cannot match names (an empty or shared slug, or one that is "chats"), or null. */
+function projectNameProblem(projects: ProjectConfig[]): string | null {
+  const owners = new Map<string, string>();
+  for (const project of projects) {
+    for (const name of [project.id, ...(project.aliases ?? [])]) {
+      const slug = projectSlug(name);
+      if (slug === "") return `"${name}" of ${project.id} has no letters or digits`;
+      if (slug === CHATS_PROJECT) return `"${name}" of ${project.id} is the reserved name ${CHATS_PROJECT}`;
+      const owner = owners.get(slug);
+      if (owner !== undefined && owner !== project.id) return `"${name}" of ${project.id} is also a name of ${owner}`;
+      owners.set(slug, project.id);
+    }
+  }
+  return null;
 }
 
 function readTypes(raw: unknown): BoardConfig["types"] {
@@ -586,7 +635,8 @@ function readTypes(raw: unknown): BoardConfig["types"] {
 
 function isProject(value: unknown): value is ProjectConfig {
   const entry = asRecord(value);
-  return typeof entry.id === "string" && typeof entry.label === "string";
+  const aliasesOk = entry.aliases === undefined || (Array.isArray(entry.aliases) && entry.aliases.every((alias) => typeof alias === "string"));
+  return typeof entry.id === "string" && typeof entry.label === "string" && aliasesOk;
 }
 
 function isTypeEntry(name: string, value: unknown): boolean {

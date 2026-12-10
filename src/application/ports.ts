@@ -13,6 +13,8 @@ export const LIST_EVENT_LIMIT = 20;
 
 export interface BoardFilter {
   project?: string;
+  /** Other spellings of `project` whose stored rows count too, compared ignoring case (Slice 89). */
+  projectNames?: readonly string[];
   type?: ItemType;
   /** Done items count only when done_at is later than this ISO time. */
   cutoff: string;
@@ -154,6 +156,8 @@ export interface StepListPage {
 
 export interface StepListFilter {
   project?: string;
+  /** Other spellings of `project` whose stored rows count too, compared ignoring case (Slice 89). */
+  projectNames?: readonly string[];
   since: string;
   limit: number;
 }

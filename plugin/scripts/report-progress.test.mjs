@@ -42,18 +42,27 @@ describe('keys and config', () => {
     assert.equal(projectSlug(join(repo, 'sub'), {}, loadSafeMs), 'demo-repo');
   });
 
-  test('projectSlug: a git timeout gives null (no guessed slug); a clean "not a repo" answer gives the folder name (Slice 65 item 8)', () => {
+  test('projectSlug: a timeout, "not a repo" and a missing git all give null, never the folder name (Slice 89)', () => {
     const folder = join(trackedTemp('board-wt-'), 'Plain Folder');
     mkdirSync(folder);
     const timedOut = () => { throw Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }); };
     assert.equal(projectSlug(folder, {}, 10, timedOut), null);
     const notARepo = () => { throw Object.assign(new Error('fatal: not a git repository'), { status: 128 }); };
-    assert.equal(projectSlug(folder, {}, 10, notARepo), 'plain-folder');
+    assert.equal(projectSlug(folder, {}, 10, notARepo), null);
     const noGit = () => { throw Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' }); };
-    assert.equal(projectSlug(folder, {}, 10, noGit), 'plain-folder');
+    assert.equal(projectSlug(folder, {}, 10, noGit), null);
+    assert.equal(projectSlug(folder, { AGENT_BOARD_PROJECT: 'Demo App' }, 10, notARepo), 'demo-app');
   });
 
-  test('a git that fails (not a timeout) still reports under the folder name (review 3 finding 1)', async () => {
+  test('projectSlug: a common git dir not named .git (bare repo, submodule) gives null, never the folder name (Slice 89)', () => {
+    const folder = join(trackedTemp('board-bare-'), 'Some Folder');
+    mkdirSync(folder);
+    assert.equal(projectSlug(folder, {}, 10, () => '/srv/repos/demo.git\n'), null);
+    assert.equal(projectSlug(folder, {}, 10, () => '/work/outer/.git/modules/inner\n'), null);
+    assert.equal(projectSlug(folder, {}, 10, () => '/work/Demo App/.git\n'), 'demo-app');
+  });
+
+  test('a git that fails (not a repo) sends nothing and exits 0 (Slice 89)', async () => {
     const root = trackedTemp('board-null-');
     const board = await startFakeBoard();
     try {
@@ -68,7 +77,8 @@ describe('keys and config', () => {
       env.AGENT_BOARD_GIT_TIMEOUT_MS = '10000'; // backstop only: the fake git exits at once, so no load can turn it into a timeout (Slice 76 item 1)
       const result = await runNode(SCRIPT, ['--key', 'x/task-1', '--status', 'in_progress', '--title', 't'], env);
       assert.equal(result.code, 0);
-      assert.doesNotMatch(result.stderr, /project not found/);
+      assert.match(result.stderr, /project not found/);
+      assert.equal(board.requests.length, 0);
     } finally {
       board.server.close();
     }

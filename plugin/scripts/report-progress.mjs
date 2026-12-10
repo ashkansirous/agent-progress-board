@@ -47,7 +47,7 @@
 // --key / --waiting beside it sends nothing: one stderr line, exit 0 (never a report on the whole slice).
 // --slice N builds the key `<project>/slice-N` (leading zeros stripped, see sliceKey);
 // --slice N --waiting builds `<project>/slice-N/waiting`.
-// <project> defaults to AGENT_BOARD_PROJECT, else the repo folder name (see projectSlug).
+// <project> defaults to AGENT_BOARD_PROJECT, else the git repo's folder name (see projectSlug); outside a git repo nothing is sent.
 // Config: CLAUDE_PLUGIN_OPTION_BOARD_URL / CLAUDE_PLUGIN_OPTION_BOARD_TOKEN (set by the plugin), else
 // AGENT_BOARD_URL / AGENT_BOARD_TOKEN. State lives under CLAUDE_PLUGIN_DATA (see stateRoot).
 
@@ -165,29 +165,23 @@ export function slugify(name) {
 // non-alphanumerics as `-`. AGENT_BOARD_PROJECT wins when set.
 export const GIT_SLUG_TIMEOUT_MS = 2000; // a hook must not stall; a test under load passes a longer one (Slice 65 item 8)
 
-// A timeout is the only git failure that gives no slug (spawnSync sets code ETIMEDOUT, or killed on the signal).
-function isGitTimeout(error) {
-  return Boolean(error) && (error.code === 'ETIMEDOUT' || error.killed === true);
-}
-
 // Read only by the CLI entry (main): a test on a loaded host sets it; no hook reads it, so a hook's wait never grows (Slice 76 item 1).
 export function gitTimeoutOf(env = process.env) {
   const value = Number(env.AGENT_BOARD_GIT_TIMEOUT_MS);
   return Number.isFinite(value) && value > 0 ? value : GIT_SLUG_TIMEOUT_MS;
 }
 
-// One git call. A clean answer gives the slug; git missing (ENOENT), not a repo or any other failure gives the
-// folder name. Only a timeout gives null: the caller skips the report rather than file it under a guessed
-// (worktree) folder name (Slice 65, coordinator decision after review 2; review 3 finding 1).
+// One git call. A clean answer gives the slug; a timeout, git missing (ENOENT), not a repo or any other failure gives
+// null: the caller skips the report rather than file it under a guessed folder name (Slice 65; Slice 89).
 export function projectSlug(dir = process.cwd(), env = process.env, timeoutMs = GIT_SLUG_TIMEOUT_MS, git = execFileSync) {
   if (env.AGENT_BOARD_PROJECT) return slugify(env.AGENT_BOARD_PROJECT);
   try {
     const raw = git('git', ['-C', dir, 'rev-parse', '--git-common-dir'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: timeoutMs, windowsHide: true }).trim(); // windowsHide: a detached run has no console, so git would open a window each call
     const common = resolve(dir, raw); // relative to dir on old and new git alike
-    return basename(common) === '.git' ? slugify(basename(dirname(common))) : slugify(basename(resolve(dir)));
-  } catch (error) {
-    return isGitTimeout(error) ? null : slugify(basename(resolve(dir)));
+    return basename(common) === '.git' ? slugify(basename(dirname(common))) : null; // a bare repo, submodule or separate git dir: no guess
+  } catch {
+    return null; // a timeout, git missing or not a repo: never a guessed folder name (Slice 89)
   }
 }
 
@@ -848,7 +842,7 @@ export async function main(argv, env = process.env) {
   const config = resolveConfig(env);
   if (!config) return;
   const project = parsed.project || projectSlug(process.cwd(), env, gitTimeoutOf(env));
-  if (!project) return process.stderr.write('report-progress: project not found (git timed out), nothing sent\n');
+  if (!project) return process.stderr.write('report-progress: project not found (not a git repo, or git timed out), nothing sent\n');
   const problem = partProblem(project, parsed);
   if (problem) return process.stderr.write(`report-progress: ${problem}, nothing sent\n`);
   // mark_done and ask_human take no environment, agent, model or steps; only report_progress carries them.

@@ -2,7 +2,7 @@
   "window": { "default_hours": 12, "max_hours": 72 },
   "staleAfterMinutes": 120,
   "projects": [
-    { "id": "recipe-box", "label": "Recipe Box" },
+    { "id": "recipe-box", "label": "Recipe Box", "aliases": ["Recipe Box App", "recipes"] },
     { "id": "garden-planner", "label": "Garden Planner" },
     { "id": "home-lab", "label": "Home Lab" }
   ],

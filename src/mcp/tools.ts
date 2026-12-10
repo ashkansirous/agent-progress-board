@@ -6,7 +6,7 @@ import { reportFix } from "../application/fixes";
 import type { FixRepository, ItemRepository, UsageRepository } from "../application/ports";
 import { processStats, queryRuns } from "../application/processRuns";
 import { reportCap, reportUsage } from "../application/usage";
-import { parseConfig } from "../config";
+import { type BoardConfig, knownProjectIds, parseConfig, resolveProject } from "../config";
 import { badFieldSteps, MAX_PROCESS_KEY, MAX_STEP_COUNTS } from "../domain/steps";
 import { withoutStepCosts } from "../domain/stepRuns";
 import type { Step } from "../domain/stepTypes";
@@ -340,7 +340,7 @@ function registerSyncSnapshot(server: McpServer, ctx: ToolContext): void {
         "Send one project's full doc-sync set (idempotent, atomic). Doc-sync items missing from it become done; live-only items are never touched. An empty list closes them all.",
       inputSchema: syncSnapshotShape,
     },
-    (args) => run(ctx, Need.Snapshot, () => syncSnapshot(ctx.repo, args, ctx.clock)),
+    (args) => run(ctx, Need.Snapshot, () => syncSnapshot(canonicalRepo(ctx), withProjects(ctx, args), ctx.clock)),
   );
 }
 
@@ -352,7 +352,7 @@ function registerUpsertItem(server: McpServer, ctx: ToolContext): void {
         "Add or update one doc-sync item (idempotent), with its parts and checks, without touching any other item: the one-by-one form of sync_snapshot, and nothing is closed. A key that was archived comes back. Needs the static write token, since only a repo has plan documents.",
       inputSchema: upsertItemShape,
     },
-    (args) => run(ctx, Need.Snapshot, () => upsertItem(ctx.repo, args, ctx.clock), ToolName.UpsertItem),
+    (args) => run(ctx, Need.Snapshot, () => upsertItem(canonicalRepo(ctx), withProject(ctx, args), ctx.clock), ToolName.UpsertItem),
   );
 }
 
@@ -376,7 +376,7 @@ function registerApplyBatch(server: McpServer, ctx: ToolContext): void {
         "Add, update, close and archive many items in one atomic call: a list of operations, each upsert (the item), close (a doc-sync item that left the documents; it and its parts and checks become done) or archive (as archive_item), each key once. At most 200 items together after a slice's parts and checks are counted; a bad operation refuses the whole call and names its key; one result line per operation. Nothing relies on absence, so send only what changed, in as many calls as needed. Upsert and close need the static write token.",
       inputSchema: applyBatchShape,
     },
-    (args) => run(ctx, Need.Write, () => applyBatch(ctx.repo, args, ctx.clock, allows(ctx.scope, Need.Snapshot))),
+    (args) => run(ctx, Need.Write, () => applyBatch(canonicalRepo(ctx), withBatchProjects(ctx, args), ctx.clock, allows(ctx.scope, Need.Snapshot))),
   );
 }
 
@@ -388,7 +388,7 @@ function registerListSynced(server: McpServer, ctx: ToolContext): void {
         "One project's doc-sync items by key, one page at a time: key, status and a hash of what the documents last said about the item (its parts and checks included); an archived item carries archived true. A client that compares the hashes with its own documents sends only what changed. Ask for the next page with after_key = the last key shown; an empty page is the end.",
       inputSchema: listSyncedShape,
     },
-    (args) => run(ctx, Need.Read, async () => fitList(await listSynced(ctx.repo, args))),
+    (args) => run(ctx, Need.Read, async () => fitList(await listSynced(filterRepo(ctx), withFilter(ctx, args)))),
   );
 }
 
@@ -400,13 +400,13 @@ function registerReportProgress(server: McpServer, ctx: ToolContext): void {
         "Create or update one item by its stable key (idempotent). project, type and title are required for a new key. A chat or Claude Design session reports itself here: at the start of a piece of work send key <project>/session-<id>, type unplanned, agent session, environment \"Claude chat\" or \"Claude Design\", the goal as title and its steps; report again when the work changes; the last report ends the work window the board uses to place usage it cannot read.",
       inputSchema: reportProgressShape,
     },
-    (args) => run(ctx, Need.Write, () => reportWithNotice(ctx, args)),
+    (args) => run(ctx, Need.Write, () => reportWithNotice(ctx, withProject(ctx, args))),
   );
 }
 
 /** The saved item; a step whose `process` or `counts` was invalid keeps its stored value, and a second text part names those steps. */
 async function reportWithNotice(ctx: ToolContext, args: Parameters<typeof reportProgress>[1]): Promise<unknown> {
-  const item = await reportProgress(ctx.repo, args, ctx.clock);
+  const item = await reportProgress(canonicalRepo(ctx), args, ctx.clock);
   const bad = badFieldSteps(args.steps ?? undefined);
   if (bad.length === 0) return item;
   return new Truncated(item, `process or counts dropped: ${bad.map((label) => `"${label}"`).join(", ")} sent a process that is not a key (lower-case words joined by "/", at most ${MAX_PROCESS_KEY} characters) or counts that do not fit (at most ${MAX_STEP_COUNTS} lower-case names with whole numbers); the stored values were kept (null clears them; an empty object keeps the counts)`);
@@ -428,7 +428,7 @@ function registerAskHuman(server: McpServer, ctx: ToolContext): void {
         "Create or update a waiting_for_me item: a step only the human can do. Set needs_you to put the question under Needs you on a waiting_for_me item (links say where to act). On a key of another type it sets needs_you (from needs_you, else why, else the title) on that item instead; a part or plan-document item is refused.",
       inputSchema: askHumanShape,
     },
-    (args) => run(ctx, Need.Write, () => askHuman(ctx.repo, args, ctx.clock, () => parseConfig(ctx.rawConfig).staleAfterMinutes)),
+    (args) => run(ctx, Need.Write, () => askHuman(canonicalRepo(ctx), withProject(ctx, args), ctx.clock, () => parseConfig(ctx.rawConfig).staleAfterMinutes)),
   );
 }
 
@@ -440,7 +440,7 @@ function registerListOpen(server: McpServer, ctx: ToolContext): void {
         "The board window: open items plus items done inside the window, with their latest events.",
       inputSchema: listOpenShape,
     },
-    (args) => run(ctx, Need.Read, async () => fitList(await listOpen(ctx.repo, args, parseConfig(ctx.rawConfig).window, ctx.clock))),
+    (args) => run(ctx, Need.Read, async () => fitList(await listOpen(filterRepo(ctx), withFilter(ctx, args), parseConfig(ctx.rawConfig).window, ctx.clock))),
   );
 }
 
@@ -465,7 +465,7 @@ function registerQueryRuns(server: McpServer, ctx: ToolContext): void {
     },
     (args) =>
       run(ctx, Need.Read, async () => {
-        const read = await queryRuns(ctx.repo, args, ctx.clock);
+        const read = await queryRuns(filterRepo(ctx), withFilter(ctx, args), ctx.clock);
         return fitList(read.rows, { what: "runs", advice: RUNS_ADVICE, dropped: runDropped, notice: read.notice });
       }),
   );
@@ -481,7 +481,7 @@ function registerProcessStats(server: McpServer, ctx: ToolContext): void {
     },
     (args) =>
       run(ctx, Need.Read, async () => {
-        const read = await processStats(ctx.repo, args, ctx.clock);
+        const read = await processStats(filterRepo(ctx), withFilter(ctx, args), ctx.clock);
         return fitList(read.rows, { what: "process keys", advice: STATS_ADVICE, dropped: runDropped, notice: read.notice });
       }),
   );
@@ -492,6 +492,128 @@ async function itemWithCosts(ctx: ToolContext, key: string, includeArchived: boo
   const item = await getItemWithArchive(ctx.repo, key, includeArchived);
   await withStepCosts(ctx.repo, [item]);
   return item;
+}
+
+/** The id a report's project name is stored under, or a refusal that names the known ids (Slice 89); nothing is written then. */
+function canonicalProject(config: BoardConfig, raw: string): string {
+  const id = resolveProject(config, raw);
+  if (id === null) throw new DomainError("project", `field project: unknown project ${raw}; known: ${knownProjectIds(config).join(", ")}`);
+  return id;
+}
+
+/**
+ * A key whose prefix (before the first "/") names the project in another spelling is stored under the id; a prefix that
+ * names another known project is refused (Slice 89). A key with no known prefix, or any key with no `projects` list, is kept.
+ */
+function canonicalKey(config: BoardConfig, key: string, project: string): string {
+  const slash = key.indexOf("/");
+  if (slash <= 0 || config.projects.length === 0) return key;
+  const prefix = resolveProject(config, key.slice(0, slash));
+  if (prefix === null) return key;
+  if (prefix !== project) throw new DomainError("key", `field key: ${key} starts with project ${prefix}, but the report is for project ${project}`);
+  return `${prefix}${key.slice(slash)}`;
+}
+
+/** The args with their `project` (when sent) replaced by its canonical id, and a `key` prefix spelled as that project made the id. */
+function withProject<T extends { project?: string | undefined; key?: string | undefined }>(ctx: ToolContext, args: T): T {
+  const config = parseConfig(ctx.rawConfig);
+  if (args.project === undefined) return withKnownPrefix(config, args);
+  const project = canonicalProject(config, args.project);
+  return { ...args, project, ...(args.key === undefined ? {} : { key: canonicalKey(config, args.key, project) }) };
+}
+
+/** A report with no project: a key prefix that resolves to a known project is still stored under the id, so no second card appears (Slice 89). */
+function withKnownPrefix<T extends { key?: string | undefined }>(config: BoardConfig, args: T): T {
+  const slash = args.key === undefined ? -1 : args.key.indexOf("/");
+  if (args.key === undefined || slash <= 0 || config.projects.length === 0) return args;
+  const prefix = resolveProject(config, args.key.slice(0, slash));
+  return prefix === null ? args : { ...args, key: `${prefix}${args.key.slice(slash)}` };
+}
+
+/** The names a stored project may carry for this canonical id: the id and its configured aliases. */
+function namesOf(config: BoardConfig, id: string): string[] {
+  const project = config.projects.find((entry) => entry.id === id);
+  return project ? [project.id, ...(project.aliases ?? [])] : [id];
+}
+
+/**
+ * The repository for the filtered reads: a project filter also matches rows stored under the id's aliases or another case
+ * of the id, in the same query (Slice 89).
+ */
+function filterRepo(ctx: ToolContext): ToolContext["repo"] {
+  const config = parseConfig(ctx.rawConfig);
+  if (config.projects.length === 0) return ctx.repo;
+  return new Proxy(ctx.repo, {
+    get(target, name) {
+      const member = Reflect.get(target, name, target) as unknown;
+      if (typeof member !== "function") return member;
+      const method = member.bind(target) as (...args: unknown[]) => unknown;
+      if (name === "syncedPage") return (project: string, ...rest: unknown[]) => method(project, ...rest, namesOf(config, project));
+      if (name !== "listBoard" && name !== "stepListsSince") return method;
+      return (filter: { project?: string }) => method(filter.project === undefined ? filter : { ...filter, projectNames: namesOf(config, filter.project) });
+    },
+  });
+}
+
+/** A read's optional `project` filter as its canonical id; an unknown name is refused like a write's. */
+function withFilter<T extends { project?: string | undefined }>(ctx: ToolContext, args: T): T {
+  return withProject(ctx, args);
+}
+
+function canonicalItem<I extends { project: string; key: string }>(config: BoardConfig, item: I): I {
+  const project = canonicalProject(config, item.project);
+  return { ...item, project, key: canonicalKey(config, item.key, project) };
+}
+
+/** A snapshot with its own project and every item's project and key made canonical, all checked before anything is written. */
+function withProjects<T extends { project: string; items: { project: string; key: string }[] }>(ctx: ToolContext, args: T): T {
+  const config = parseConfig(ctx.rawConfig);
+  const project = canonicalProject(config, args.project);
+  const items = args.items.map((item) => canonicalItem(config, item));
+  const stray = items.find((item) => item.project !== project);
+  if (stray) throw new DomainError("items", `field items: ${stray.key} is for project ${stray.project}, but the snapshot is for project ${project}`);
+  return { ...args, project, items };
+}
+
+/** A batch with its own project and each operation's item project and key made canonical. */
+function withBatchProjects<T extends { project: string; operations: { op: string }[] }>(ctx: ToolContext, args: T): T {
+  const config = parseConfig(ctx.rawConfig);
+  const project = canonicalProject(config, args.project);
+  const operations = args.operations.map((operation) => {
+    const { item, key } = operation as { item?: { project: string; key: string }; key?: string };
+    if (item) return { ...operation, item: canonicalItem(config, item) };
+    return key === undefined ? operation : { ...operation, key: canonicalKey(config, key, project) };
+  });
+  return { ...args, project, operations };
+}
+
+const ROW_READS: ReadonlySet<string | symbol> = new Set(["find", "findWithArchive", "findWithDocSync", "findWithStepsText", "findChain", "loadForSync"]);
+
+/** A stored row with its project read as the canonical id when it resolves (a row kept under an older spelling), else as stored. */
+function rowAsCanonical(config: BoardConfig, value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((row) => rowAsCanonical(config, row));
+  if (value === null || typeof value !== "object") return value;
+  const row = value as { project?: unknown; item?: unknown };
+  if (typeof row.project === "string") return { ...row, project: resolveProject(config, row.project) ?? row.project };
+  return row.item === undefined ? value : { ...row, item: rowAsCanonical(config, row.item) };
+}
+
+/**
+ * The repository for the write tools: every row read through it carries its project as the canonical id, so a row stored
+ * under another spelling of a known project is not refused as another project's (Slice 89). The next write stores the id.
+ */
+function canonicalRepo(ctx: ToolContext): ToolContext["repo"] {
+  const config = parseConfig(ctx.rawConfig);
+  if (config.projects.length === 0) return ctx.repo;
+  return new Proxy(ctx.repo, {
+    get(target, name) {
+      const member = Reflect.get(target, name, target) as unknown;
+      if (typeof member !== "function") return member;
+      const method = member.bind(target) as (...args: unknown[]) => unknown;
+      if (!ROW_READS.has(name)) return method;
+      return async (...args: unknown[]) => rowAsCanonical(config, await method(...args));
+    },
+  });
 }
 
 async function run(ctx: ToolContext, needed: Need, work: () => Promise<unknown>, tool: ToolName = ToolName.SyncSnapshot): Promise<CallToolResult> {

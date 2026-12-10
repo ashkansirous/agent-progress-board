@@ -109,7 +109,21 @@ interface EventRow extends ItemEvent {
 const COUNTED_CHECK_SQL = COUNTED_CHECK_STATUSES.map((status) => `'${status}'`).join(", ");
 const OPEN_CHECK_OF = (parentKey: string) => `EXISTS (
     SELECT 1 FROM items c WHERE c.parent_key = ${parentKey} AND c.archived_at IS NULL AND c.type = 'check' AND c.status IN (${COUNTED_CHECK_SQL}))`;
-const OWN_FILTERS = "(?2 IS NULL OR project = ?2) AND (?3 IS NULL OR type = ?3)";
+/**
+ * A project filter bound as `projectMatch`'s JSON: the stored project is one of the exact names, or its lower case is one of
+ * the lower-case names (the id's older spellings, Slice 89). `?` is the parameter number holding that JSON, or NULL for none.
+ */
+const projectIs = (param: string) =>
+  `(${param} IS NULL OR project IN (SELECT value FROM json_each(${param}, '$.exact')) OR lower(project) IN (SELECT value FROM json_each(${param}, '$.lower')))`;
+
+/** The JSON a project filter binds: the project exactly, plus (when `names` are given) any stored spelling equal to one of them ignoring case. */
+export function projectMatch(project: string | undefined, names: readonly string[] | undefined): string | null {
+  if (project === undefined) return null;
+  const lower = names === undefined ? [] : [project, ...names].map((name) => name.toLowerCase());
+  return JSON.stringify({ exact: [project], lower });
+}
+
+const OWN_FILTERS = `${projectIs("?2")} AND (?3 IS NULL OR type = ?3)`;
 const LISTED_BY_ITSELF = `(status != 'done' OR done_at > ?1 OR (type = 'slice' AND ${OPEN_CHECK_OF("items.key")}))`;
 /** The slices the page lists (the type filter applies to them), read once as a list, never per row: no correlated probe per part (Slice 34). An archived slice is not listed (Slice 50). */
 const LISTED_SLICES = `SELECT p.key FROM items p WHERE p.type = 'slice' AND p.archived_at IS NULL
@@ -123,7 +137,7 @@ export const BOARD_WHERE_OWN = `archived_at IS NULL AND ${LISTED_BY_ITSELF} AND 
  * `slice` (the whole tile), or their own type.
  */
 export const BOARD_WHERE = `(${BOARD_WHERE_OWN}
-    OR (archived_at IS NULL AND type IN ('part', 'check') AND (type = 'part' OR status != 'done') AND (?2 IS NULL OR project = ?2)
+    OR (archived_at IS NULL AND type IN ('part', 'check') AND (type = 'part' OR status != 'done') AND ${projectIs("?2")}
       AND (?3 IS NULL OR ?3 = 'slice' OR type = ?3)
       AND parent_key IN (${LISTED_SLICES})))`;
 
@@ -357,7 +371,7 @@ const RESTORE_EVENTS = `INSERT INTO events (item_key, at, status, source, note)
  * archived ones too on purpose (the plugin leaves an archived item alone while its hash is unchanged). A part or check is
  * read with its slice (`SYNCED_CHILDREN`), never listed alone.
  */
-const SYNCED_ROWS = `SELECT * FROM items WHERE project = ?1 AND in_doc_sync = 1
+const SYNCED_ROWS = `SELECT * FROM items WHERE ${projectIs("?1")} AND in_doc_sync = 1
   AND type NOT IN ('${ItemType.Part}', '${ItemType.Check}') AND (?2 IS NULL OR key > ?2) ORDER BY key LIMIT ?3`;
 
 /** ?1 a JSON list of slice keys: their doc-sync parts and checks, archived ones too (the hash covers what the documents list). */
@@ -744,8 +758,8 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
     return { item: row ? toItem(row) : null, archivedAt: row?.archived_at ?? null };
   }
 
-  async syncedPage(project: string, afterKey: string | null, limit: number): Promise<SyncedPage> {
-    const { results } = await this.db.prepare(SYNCED_ROWS).bind(project, afterKey, limit).all<SyncItemRow>();
+  async syncedPage(project: string, afterKey: string | null, limit: number, projectNames?: readonly string[]): Promise<SyncedPage> {
+    const { results } = await this.db.prepare(SYNCED_ROWS).bind(projectMatch(project, projectNames), afterKey, limit).all<SyncItemRow>();
     const rows = results.map(toSyncRow);
     if (rows.length === 0) return { rows, children: [] };
     const kids = await this.db.prepare(SYNCED_CHILDREN).bind(JSON.stringify(rows.map((row) => row.key))).all<SyncItemRow>();
@@ -772,7 +786,7 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
   }
 
   async listBoard(filter: BoardFilter): Promise<BoardRow[]> {
-    const where = [filter.cutoff, filter.project ?? null, filter.type ?? null] as const;
+    const where = [filter.cutoff, projectMatch(filter.project, filter.projectNames), filter.type ?? null] as const;
     const listed = filter.withRiders ? BOARD_WHERE : BOARD_WHERE_OWN;
     const statements = [
       this.db.prepare(`SELECT * FROM items WHERE ${listed} ORDER BY created_at DESC, key`).bind(...where),
@@ -846,7 +860,7 @@ export class D1ItemRepository implements ItemRepository, UsageRepository, Archiv
 
   async stepListsSince(filter: StepListFilter): Promise<StepListPage> {
     // One row more than the limit tells whether the read was cut.
-    const { results } = await this.db.prepare(STEP_LISTS_SINCE).bind(filter.since, filter.project ?? null, filter.limit + 1).all<StepListDbRow>();
+    const { results } = await this.db.prepare(STEP_LISTS_SINCE).bind(filter.since, projectMatch(filter.project, filter.projectNames), filter.limit + 1).all<StepListDbRow>();
     const kept = results.slice(0, filter.limit);
     const rows = kept.flatMap((row): StepListRow[] => {
       const steps = parseStoredSteps(row.steps);
@@ -884,7 +898,7 @@ const SUGGESTION_CARDS = `SELECT key, project, type, status, archived_at, create
  * Served by idx_items_steps_updated (migration 0016, the partial index on live rows with steps); `test/stepLists.test.ts`
  * asserts the plan. The older idx_items_updated_at (0013) was read by no other query and is dropped by migration 0017 (Slice 77). */
 export const STEP_LISTS_SINCE = `SELECT key, project, agent, updated_at, steps FROM items
-  WHERE archived_at IS NULL AND steps IS NOT NULL AND updated_at >= ?1 AND (?2 IS NULL OR project = ?2)
+  WHERE archived_at IS NULL AND steps IS NOT NULL AND updated_at >= ?1 AND ${projectIs("?2")}
   ORDER BY updated_at DESC LIMIT ?3`;
 
 /** Slice 69: a fix is stored once; a second report of the same key changes nothing. */

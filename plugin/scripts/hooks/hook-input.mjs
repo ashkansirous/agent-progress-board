@@ -169,7 +169,7 @@ export function sessionContext(input, env) {
   const config = resolveConfig(env);
   if (!id || !config) return null;
   const project = projectSlug(typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd(), env);
-  if (!project) return null; // git timed out: no guessed slug, nothing to report
+  if (!project) return null; // not a repo or git timed out: no guessed slug, nothing to report
   return { config, project, key: sessionKeyOf(project, id), id };
 }
 

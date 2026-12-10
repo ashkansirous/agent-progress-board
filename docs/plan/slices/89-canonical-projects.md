@@ -1,6 +1,6 @@
 ### Slice 89 — The board files work only under known projects, so no stray groups appear
 
-*Planned.*
+*Built 2026-12-10 on `feat/canonical-projects`, not merged; the live-config item and the live checks are still open.*
 
 **Touches:** `src/config.ts`, `src/mcp/tools.ts`, `src/mcp/instructions.ts`, `src/application/board.ts`, `plugin/skills/agent-board/SKILL.md`, `config/board.example.json`, `plugin/scripts/report-progress.mjs`, `plugin/scripts/*.test.mjs`, `plugin/scripts/hooks/*.mjs`, `test/**`, `docs/setup/own-board.md`, `docs/clients.md`
 
@@ -28,14 +28,14 @@ The owner approved archiving the stray cards (done 2026-12-10) and planning this
 - Keys keep their own prefix; only the `project` field is mapped. Archived items are not migrated.
 
 **Work**
-- [ ] Server: `readProjects` accepts `aliases: string[]`; one `resolveProject(config, raw)` maps a raw name to an id or
+- [x] Server: `readProjects` accepts `aliases: string[]`; one `resolveProject(config, raw)` maps a raw name to an id or
       null; every tool that writes an item's project (`report_progress`, `upsert_item`, `apply_batch`, `sync_snapshot`,
       `ask_human`) stores the id and refuses null with "unknown project <raw>; known: <ids>". Unit tests: alias, case,
       punctuation, unknown, empty list.
-- [ ] `src/mcp/instructions.ts` (and its mirror in `plugin/skills/agent-board/SKILL.md`): a chat uses one of the
+- [x] `src/mcp/instructions.ts` (and its mirror in `plugin/skills/agent-board/SKILL.md`): a chat uses one of the
       board's project ids, or `chats`; the refusal names them.
-- [ ] `config/board.example.json`, `docs/setup/own-board.md`, `docs/clients.md`: show `aliases` and the refusal.
-- [ ] Plugin `projectSlug()`: not a repo (or git missing) gives null instead of the folder name; update its tests and
+- [x] `config/board.example.json`, `docs/setup/own-board.md`, `docs/clients.md`: show `aliases` and the refusal.
+- [x] Plugin `projectSlug()`: not a repo (or git missing) gives null instead of the folder name; update its tests and
       every caller that assumed a non-null slug (`plugin/scripts/hooks/hook-input.mjs`, `plugin/scripts/hooks/owner-cards.mjs`,
       `usage-tick.mjs`, `sync-docs.mjs`) to skip quietly.
 - [ ] Live config: add the owner's aliases to the live `BOARD_CONFIG` through the normal config path, and list every
@@ -46,3 +46,41 @@ The owner approved archiving the stray cards (done 2026-12-10) and planning this
 - Live, after the release: `report_progress` with an alias lands under its id; an unknown project is refused and
   `list_open` for it stays empty.
 - A plugin test with a fake git that fails (not a repo) sends nothing.
+
+*Changed while building:*
+- `resolveProject`, `knownProjectIds` and `projectSlug` live in `src/config.ts`. Every write tool stores the canonical
+  id and refuses an unknown project before any write ("unknown project <raw>; known: <ids>").
+- Read tools (`list_open`, `list_synced`, `query_runs`, `process_stats`) resolve the filter and match the id plus its
+  aliases case-insensitively, so rows stored under a legacy spelling still show.
+- Key prefixes are canonicalized: an alias prefix becomes the id, a prefix that is another known project is refused,
+  also when no `project` is sent. `sync_snapshot` refuses an item whose project differs from the snapshot's.
+- `readProjects` rejects an empty, duplicate or `chats` slug, logs it and uses no list.
+- Plugin `projectSlug` returns null on any git failure and when the common dir is not named `.git` (bare repo,
+  submodule). `usage-tick.mjs` skips records with no `cwd`.
+- `src/mcp/instructions.ts` and its mirror `plugin/skills/agent-board/SKILL.md` updated; `MAX_CHARACTERS` in
+  `test/mcpInstructions.test.ts` raised 5300 to 5400.
+- `plugin/CLAUDE.md` line about null on timeout updated (a file outside this slice's *Touches*).
+- Tests: `npm test` green (vitest 1308, plugin 756).
+
+*From review:*
+- review read: `reviews/canonical-projects-high.md` findings 8/8 "Only the write tools map `project`. The read tools take the raw name."
+- review read: `reviews/canonical-projects-medium.md` findings 8/8 "withProject returns args untouched when project is absent"
+- High: fixed 1, 2, 4, 5, 6, 7, 8.
+- Skipped #3 (`reviews/canonical-projects-high.md`): "validates `project` even when the key already exists" - harmless, reconstructed from the fixer's note.
+- Medium: fixed 1, 2, 5.
+- Skipped #3 (`reviews/canonical-projects-medium.md`): "readProjects log and return []" - one bad entry disables the list with only a log line; reconstructed, the fixer's reason was not kept.
+- Skipped #4 (`reviews/canonical-projects-medium.md`): "unreadable by filter and unwritable once a list is set" - this is the slice Decision "A report naming an unknown project is refused"; legacy projects must be listed in the config first.
+- Skipped #6 (`reviews/canonical-projects-medium.md`): "hand-kept ROW_READS name list" - the list is kept by hand; reconstructed, the fixer's reason was not kept.
+- Skipped #7 (`reviews/canonical-projects-medium.md`): "Usage records with no saved cwd are skipped for good" - this is the slice Decision "outside a git repo `projectSlug()` returns null and the report is skipped (fail open, no error)".
+- Skipped #8 (`reviews/canonical-projects-medium.md`): "rootSlug still derives the project from the folder name" - `sync-docs --root` takes the folder name and the server canonicalizes it.
+
+#### For CLAUDE.md
+
+- A project name sent to the board is resolved by `resolveProject` in `src/config.ts` against `BOARD_CONFIG.projects` ids and aliases; a new tool that writes or filters by project must go through it (write tools: before any write), never store the raw name. (Slice 89: docs/plan/slices/89-canonical-projects.md)
+- `plugin/scripts/report-progress.mjs` `projectSlug()` returns null when git fails or the repo's common dir is not `.git`; every caller skips the report and never falls back to the folder name. (Slice 89: docs/plan/slices/89-canonical-projects.md)
+
+#### Not yet verified
+
+- [session] Live config: add the owner's aliases to the live `BOARD_CONFIG` and list every project id the board's open items use, so none is refused after the release (the coordinator does this after the release).
+- [session] Live, after the release: `report_progress` with an alias lands under its id.
+- [session] Live, after the release: an unknown project is refused and `list_open` for it stays empty.

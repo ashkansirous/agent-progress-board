@@ -1068,7 +1068,7 @@ export function collect(parsed, env = process.env) {
   if (planText === null) return null;
   const project = parsed.project || (parsed.root ? rootSlug(parsed.root, env) : projectSlug(repo, env));
   if (!project) {
-    process.stderr.write('sync-docs: project not found (git timed out), nothing sent\n');
+    process.stderr.write('sync-docs: project not found (not a git repo, or git timed out), nothing sent\n');
     return null;
   }
   if (CONFLICT_MARKER.test(planText)) {

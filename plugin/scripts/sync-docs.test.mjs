@@ -1599,3 +1599,55 @@ describe('Slice 43: code spans keep their names', () => {
     assert.equal(checkHash('- set `AGENT_BOARD_URL` first'), checkHash('set AGENTBOARDURL first'));
   });
 });
+
+// Slice 138 D1/D2: the real ReadTheStupidText rows of 2026-12-17 (plan.md and docs/plan/notes/slices-done.md on origin/main).
+describe('Slice 138 D: the ReadTheStupidText rows', () => {
+  const PLAN = [
+    '## Status', '',
+    '| # | Slice | Status | PR | Issue | File |', '| --- | --- | --- | --- | --- | --- |',
+    "| 480 | Dino: record the landscape trailer again, alone on the machine, and make every video recording run alone | planned (items 1, 2, 2a and the check nits built, on main: #1595, #1759, #2132; left: items 3-6, the live VM re-record alone on an idle host, then render, upload and ids; the store push waits on the owner's own ask that turn) | #1595, #1759, #2132 | | [480-dino-rerecord-landscape-trailer-alone.md](docs/plan/slices/480-dino-rerecord-landscape-trailer-alone.md) |",
+    '',
+  ].join('\n');
+  const DONE = [
+    '| # | Slice | Status | PR | Issue | File |', '| --- | --- | --- | --- | --- | --- |',
+    '| 561 | Dino: the iOS checks that need no real iPhone run on the simulator (improvement batch, priority 3) | built, done 2026-12-15: batches 1-12 merged (#1787, #1874); passed/stay lists in the slice file | #1787, #1874 | | [561-dino-ios-checks-on-the-simulator.md](../slices/561-dino-ios-checks-on-the-simulator.md) |',
+    '| 625 | Dino: scripted touch-drag and iOS simulator checks for reorder mode on a long shelf | built, merged #2034 and #2106 (item 5 became Slice 665; real-iPhone drag check in unverified.md) | #2034, #2106 | | [625-dino-reorder-touch-drag-and-ios-simulator-checks.md](../slices/625-dino-reorder-touch-drag-and-ios-simulator-checks.md) |',
+    "| 637 | Dino: render many books' spoken clips in one Gemini batch round | built, merged #2025 (517e0fa6b) after #1997 and #1998; the file route over 15 MB not run live (unverified.md) | #1997, #1998, #2025 | | [637-dino-render-many-books-in-one-batch-round.md](../slices/637-dino-render-many-books-in-one-batch-round.md) |",
+    '',
+  ].join('\n');
+  // The real blocks of docs/plan/unverified.md on origin/main (shortened to one or two lines each).
+  const UNVERIFIED = [
+    '### Slice 561: Dino: the iOS checks that need no real iPhone run on the simulator ([slice](slices/561-x.md))',
+    '- [cloud] The sideways Record page: `ios-landscape-record` failed twice (Slice 651).',
+    "- [owner] Batch 4 lines 676/677 (Slice 323): the Vazirmatn font look is a person's read.", '',
+    '### Slice 625: Dino: scripted touch-drag and iOS simulator checks for reorder mode ([slice](slices/625-x.md))',
+    "- [phone] The lifted cover's drawing order: a lifted cover is drawn above its neighbours while dragged.", '',
+    "### Slice 637: Dino: render many books' spoken clips in one Gemini batch round ([slice](slices/637-x.md))",
+    '- [session] The automatic file route for a total over 15 MB has not run against the real API.', '',
+  ].join('\n');
+
+  // Slice 480's live card on 2026-12-17 (agent-board get_item): type slice, agent `session`, status stale (events:
+  // doc-sync open 12-12, agent in_progress 12-17 00:02, "Heartbeat expired" 00:30). The plan row is `planned`, so sync
+  // sends it open; the card left the plan list in the app because boardGroups counted a stale `session` slice as a
+  // stopped session (fixed in boardGroups.ts, test/boardGroups.test.ts). The sync side was already right.
+  test('D2: Slice 480 is sent as an open slice with its title and no waiting item', () => {
+    const items = buildItems({ project: PROJECT, planText: PLAN });
+    const item = items.find((entry) => entry.key === 'demo-app/slice-480');
+    assert.equal(item.status, 'open');
+    assert.equal(item.type, 'slice');
+    assert.match(item.title, /record the landscape trailer again/);
+    assert.deepEqual(items.filter((entry) => entry.key.startsWith('demo-app/slice-480/')), []);
+  });
+
+  // Regression guard, not a reproduction: on 2026-12-17 the live cards for 561, 625 and 637 were already done, and the
+  // real plan.md, slices-done.md and unverified.md of ReadTheStupidText run through buildItems gave done for all three
+  // with the old code too. No sync path was found that leaves a built row open.
+  test('D1 (regression guard): 561, 625 and 637 are built rows, sent as done with their checks, never open', () => {
+    const items = buildItems({ project: PROJECT, planText: PLAN, doneText: DONE, unverifiedText: UNVERIFIED });
+    for (const n of ['561', '625', '637']) {
+      const item = items.find((entry) => entry.key === `demo-app/slice-${n}`);
+      assert.equal(item.status, 'done', `slice ${n}`);
+      assert.ok(item.checks.length >= 1, `slice ${n} checks`);
+    }
+  });
+});

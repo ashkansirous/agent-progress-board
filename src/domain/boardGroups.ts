@@ -139,8 +139,13 @@ const bySlice = (a: PlannedSlice, b: PlannedSlice) =>
 /** The item asks the owner for something: an open question, or a step blocked on the owner (Slice 51). */
 const asksOwner = (item: GroupItem): boolean => item.needs_you !== null || item.blocked_on_owner === true;
 
-/** A session card that stopped with no question: it counts as finished work, shown dashed. */
+/**
+ * A session card that stopped with no question: it counts as finished work, shown dashed. A slice is never one
+ * (Slice 138 D2): its card is written by the plan, and a stale heartbeat from the session that worked on it
+ * (agent `session`) must not move a planned slice, such as Slice 480, out of the plan list.
+ */
 function isStoppedSession(item: GroupItem): boolean {
+  if (item.type === ItemType.Slice) return false;
   const live = item.status === ItemStatus.InProgress || item.status === ItemStatus.Stale;
   return item.agent === SESSION_AGENT && !asksOwner(item) && live && !item.working;
 }

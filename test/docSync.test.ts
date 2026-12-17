@@ -101,6 +101,19 @@ describe("planItem", () => {
     expect(blocked.item).toMatchObject({ status: ItemStatus.Blocked, doc_status: ItemStatus.Blocked, doc_status_at: T2 });
   });
 
+  it("first sight of blocked docs leaves a live done status alone; a re-sync never overrides a later live report (Slice 137)", () => {
+    const liveDone = synced({
+      in_doc_sync: false, doc_status: null, doc_status_at: null, live_status_at: T1, status: ItemStatus.Done, done_at: T1,
+    });
+    const done = planItem(liveDone, { ...snap, status: ItemStatus.Blocked }, PROJECT, T2)!;
+    expect(done.item).toMatchObject({ status: ItemStatus.Done, done_at: T1, doc_status_at: null });
+    const legacy = synced({
+      doc_status: ItemStatus.Blocked, doc_status_at: null, live_status_at: T2, status: ItemStatus.InProgress,
+    });
+    const resync = planItem(legacy, { ...snap, status: ItemStatus.Blocked }, PROJECT, T3);
+    expect(resync?.item.status ?? ItemStatus.InProgress).toBe(ItemStatus.InProgress);
+  });
+
   it("first sight of done docs wins over a live open status", () => {
     const liveOnly = synced({
       in_doc_sync: false, doc_status: null, doc_status_at: null, live_status_at: T1, status: ItemStatus.InProgress,

@@ -409,15 +409,16 @@ export function archivedAtAfterWrite(parentKey: string | null, outlook: ArchiveO
 
 /**
  * When a sync first saw the doc status. A first sight of an item that already has a live
- * status leaves it empty, which counts as older than any live status; with no live status it
+ * status leaves it empty, which counts as older than any live status, except a first-sight
+ * `blocked` (Slice 137: a parked row is not being worked on, so it is now and the docs' blocked
+ * beats an older live open or in_progress status, never a live `done`); with no live status it
  * is now, and so is a first-sight `done` (docs record a finish only after it happened, so it
  * is never older news than a live open status). After that it moves only when the docs' status
  * changes.
  */
 function nextDocStatusAt(stored: SyncRow, snap: SnapshotItem, now: string): string | null {
-  // Slice 137: a parked row (docs say blocked) is not being worked on, so the docs' blocked beats an older live status,
-  // at first sight and when an earlier first sight left the doc time empty; a later live report still wins.
-  if (snap.status === ItemStatus.Blocked && stored.doc_status_at === null) return now;
+  // Slice 137: first sight only, so a later live report still wins over a plain re-sync.
+  if (stored.doc_status === null && snap.status === ItemStatus.Blocked && stored.status !== ItemStatus.Done) return now;
   if (stored.doc_status === null) {
     return stored.live_status_at === null || snap.status === ItemStatus.Done ? now : null;
   }

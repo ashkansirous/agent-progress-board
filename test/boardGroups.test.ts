@@ -219,10 +219,10 @@ describe("groupBoard", () => {
 });
 
 describe("loose checks and counted checks (Slice 33)", () => {
-  it("does not count the checks of a finished or stopped slice on the board as loose", () => {
+  it("does not count the checks of a slice on the board as loose, even one whose session stopped (Slice 138 D2)", () => {
     const stopped = slice(4, { agent: "session", status: ItemStatus.InProgress });
     const group = only([stopped, slice(9)], [check("c1", stopped.key), check("c2", `${PROJECT}/slice-77`)]);
-    expect(group.loose_checks.map((c) => c.key).sort()).toEqual(["c1", "c2"]);
+    expect(group.loose_checks.map((c) => c.key)).toEqual(["c2"]);
   });
 
   it("shows a counted check whose parent is a known item that is no slice as loose, so it is counted", () => {
@@ -271,6 +271,26 @@ describe("loose checks and counted checks (Slice 33)", () => {
   it("groups a done slice with an open check as Built whatever its steps say (Slice 51)", () => {
     const group = only([slice(5, { status: ItemStatus.Done, done_at: minutesAgo(60) })], [check("c", `${PROJECT}/slice-5`)]);
     expect(group.built.map((s) => s.number)).toEqual([5]);
+    expect(group.planned).toEqual([]);
+  });
+});
+
+describe("Slice 138 D1 and D2: ReadTheStupidText rows of 2026-12-17", () => {
+  const rtst = (n: number, over: Partial<GroupItem> = {}) => slice(n, { project: "readthestupidtext", ...over });
+  const rows = (items: GroupItem[], checks: CheckRow[] = []) => groupBoard(items, checks, ["readthestupidtext"])[0]!;
+
+  it("Slice 480 (plan row 'planned (items 1, 2, 2a ... built ...)', its session's heartbeat stale) stays in Planned", () => {
+    const stale = rtst(480, { agent: "session", status: ItemStatus.Stale, heartbeat_at: minutesAgo(900) });
+    const group = rows([stale]);
+    expect(group.planned.map((s) => [s.number, s.state])).toEqual([[480, SliceState.Planned]]);
+    expect(group.done.count).toBe(0);
+  });
+
+  it("Slices 561, 625 and 637 (built rows with open device checks) are Built, not Planned", () => {
+    const done = [561, 625, 637].map((n) => rtst(n, { status: ItemStatus.Done, done_at: minutesAgo(60) }));
+    const checks = done.map((s) => check(`c${s.slice!.number}`, s.key, { project: "readthestupidtext" }));
+    const group = rows(done, checks);
+    expect(group.built.map((s) => s.number)).toEqual([561, 625, 637]);
     expect(group.planned).toEqual([]);
   });
 });

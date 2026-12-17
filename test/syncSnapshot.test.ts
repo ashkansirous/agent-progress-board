@@ -103,6 +103,32 @@ describe("sync_snapshot", () => {
     expect(await get(1)).toMatchObject({ status: "open" });
   });
 
+  it("a parked row (docs say blocked) turns a hand-made open or in_progress tile blocked, on first sight and on a later sync (Slice 137)", async () => {
+    await callTool("report_progress", { key: "demo-app/slice-1", project: PROJECT, type: "slice", title: "Hand", status: "in_progress", source: "agent" });
+    await callTool("report_progress", { key: "demo-app/slice-2", project: PROJECT, type: "slice", title: "Hand", status: "open", source: "agent" });
+    at(5);
+    await sync([item(1, { status: "blocked" }), item(2, { status: "blocked" })]);
+    expect(await get(1)).toMatchObject({ status: "blocked" });
+    expect(await get(2)).toMatchObject({ status: "blocked" });
+    at(10);
+    expect((await sync([item(1, { status: "blocked" }), item(2, { status: "blocked" })])).data).toMatchObject({ updated: 0, unchanged: 2 });
+    at(15);
+    await callTool("report_progress", { key: "demo-app/slice-1", status: "in_progress", source: "agent" });
+    at(20);
+    await sync([item(1, { status: "blocked" }), item(2, { status: "blocked" })]);
+    expect(await get(1)).toMatchObject({ status: "in_progress" });
+  });
+
+  it("a row an earlier sync left with an empty doc time is fixed by the next sync (Slice 137)", async () => {
+    await callTool("report_progress", { key: "demo-app/slice-1", project: PROJECT, type: "slice", title: "Hand", status: "in_progress", source: "agent" });
+    at(5);
+    await sync([item(1, { status: "in_progress" })]);
+    await env.DB.prepare("UPDATE items SET doc_status = 'blocked', doc_status_at = NULL WHERE key = 'demo-app/slice-1'").run();
+    at(10);
+    await sync([item(1, { status: "blocked" })]);
+    expect(await get(1)).toMatchObject({ status: "blocked" });
+  });
+
   it("adopts a live-only item: the docs' title, but the live blocked status stays on first sync", async () => {
     await callTool("report_progress", { key: "demo-app/slice-1", project: PROJECT, type: "slice", title: "Old", status: "blocked", source: "agent-a" });
     at(5);

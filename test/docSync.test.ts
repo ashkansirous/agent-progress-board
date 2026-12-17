@@ -91,14 +91,14 @@ describe("planItem", () => {
     expect(docChange.item).toMatchObject({ status: ItemStatus.InProgress, doc_status_at: T3, source: DOC_SYNC_SOURCE });
   });
 
-  it("first sight of open or blocked docs loses to a live status", () => {
+  it("first sight of open docs loses to a live status; blocked (parked) docs win (Slice 137)", () => {
     const liveOnly = synced({
       in_doc_sync: false, doc_status: null, doc_status_at: null, live_status_at: T1, status: ItemStatus.InProgress,
     });
-    for (const status of [ItemStatus.Open, ItemStatus.Blocked]) {
-      const write = planItem(liveOnly, { ...snap, status }, PROJECT, T2)!;
-      expect(write.item).toMatchObject({ status: ItemStatus.InProgress, doc_status: status, doc_status_at: null });
-    }
+    const open = planItem(liveOnly, { ...snap, status: ItemStatus.Open }, PROJECT, T2)!;
+    expect(open.item).toMatchObject({ status: ItemStatus.InProgress, doc_status: ItemStatus.Open, doc_status_at: null });
+    const blocked = planItem(liveOnly, { ...snap, status: ItemStatus.Blocked }, PROJECT, T2)!;
+    expect(blocked.item).toMatchObject({ status: ItemStatus.Blocked, doc_status: ItemStatus.Blocked, doc_status_at: T2 });
   });
 
   it("first sight of done docs wins over a live open status", () => {

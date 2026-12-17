@@ -415,6 +415,9 @@ export function archivedAtAfterWrite(parentKey: string | null, outlook: ArchiveO
  * changes.
  */
 function nextDocStatusAt(stored: SyncRow, snap: SnapshotItem, now: string): string | null {
+  // Slice 137: a parked row (docs say blocked) is not being worked on, so the docs' blocked beats an older live status,
+  // at first sight and when an earlier first sight left the doc time empty; a later live report still wins.
+  if (snap.status === ItemStatus.Blocked && stored.doc_status_at === null) return now;
   if (stored.doc_status === null) {
     return stored.live_status_at === null || snap.status === ItemStatus.Done ? now : null;
   }

@@ -105,6 +105,20 @@ export function staleCutoff(now: Date, staleAfterMinutes: number): string {
   return new Date(now.getTime() - staleAfterMinutes * MS_PER_MINUTE).toISOString();
 }
 
+/** The two heartbeat cut-offs the board's liveness rule reads (the configured one, and the session card's shorter one). */
+export interface LiveCutoffs {
+  cutoff: string;
+  sessionCutoff: string;
+}
+
+/** The cut-offs of `isHeartbeatExpired` at `now`, for a SQL rule that must tell a card a session is working on from a stale one. */
+export function liveCutoffs(now: Date, staleAfterMinutes: number): LiveCutoffs {
+  return {
+    cutoff: staleCutoff(now, staleAfterMinutes),
+    sessionCutoff: staleCutoff(now, expiryMinutesFor(SESSION_AGENT, staleAfterMinutes)),
+  };
+}
+
 /**
  * The one heartbeat-age rule: older than the expiry (the session expiry for a session card). Used by
  * `isExpired` and the working-now rule; the `EXPIRED_ROWS` SQL applies the same.

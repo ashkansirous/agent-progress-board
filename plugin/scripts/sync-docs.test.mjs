@@ -435,6 +435,25 @@ describe('snapshot items', () => {
     assert.equal(plan.unchanged, 1);
   });
 
+  test('planOperations closes an unsynced slice card whose number has no open row, never upserts over one, and leaves open-row, done and archived cards alone (Slice 90)', () => {
+    const slice = (number, extra = {}) => ({ key: `demo-app/slice-${number}`, project: PROJECT, type: 'slice', title: `S${number}`, status: 'open', ...extra });
+    const card = (number, extra = {}) => ({ key: `demo-app/slice-${number}`, status: 'stale', hash: '', unsynced: true, ...extra });
+    // 1 has an open row, 2 is in the done file (a done row with checks), 3 is in neither, 4 is a done card, 5 is archived, 6a is a lettered number.
+    const items = [slice(1), slice(2, { status: 'done' }), slice(7)];
+    const remote = [card(1), card(2), card(3), card(4, { status: 'done' }), card(5, { archived: true }), card('6a'), { key: 'demo-app/slice-7', status: 'open', hash: docHash(slice(7)) }];
+    const plan = planOperations(items, remote);
+    assert.deepEqual(plan.operations.map((operation) => [operation.op, operation.item?.key ?? operation.key]), [['close', 'demo-app/slice-2'], ['close', 'demo-app/slice-3'], ['close', 'demo-app/slice-6a']]);
+    assert.ok(!plan.operations.some((operation) => operation.op === 'upsert' && ['demo-app/slice-1', 'demo-app/slice-2'].includes(operation.item.key)), 'no upsert over an unsynced card');
+    assert.equal(planOperations([slice(1)], [card(1)]).operations.length, 0, 'an open row keeps its card and sends nothing');
+  });
+
+  test('planOperations plans no close for an unsynced slice card a session is working on (in_progress), a stale one is closed (Slice 90 review 1)', () => {
+    const live = { key: 'demo-app/slice-8', status: 'in_progress', hash: '', unsynced: true };
+    assert.deepEqual(planOperations([], [live]).operations, []);
+    assert.deepEqual(planOperations([], [{ ...live, status: 'blocked' }]).operations, [], 'a blocked card (an open question) is live too');
+    assert.deepEqual(planOperations([], [{ ...live, status: 'stale' }]).operations, [{ op: 'close', key: 'demo-app/slice-8' }]);
+  });
+
   test('readRemote follows the pages to the end, and one failed page gives no list at all', async () => {
     const held = Object.fromEntries(Array.from({ length: 450 }, (_, i) => [`demo-app/slice-${String(i).padStart(3, '0')}`, 'h']));
     const board = await startFakeBoard({ held });

@@ -479,6 +479,16 @@ export interface SyncedEntry {
   hash: string;
   /** Present (true) only on an archived item: the plugin leaves it archived while its hash is unchanged, and an upsert (a changed hash) brings it back. */
   archived?: true;
+  /** Present (true) only on a slice card the sync did not create (a session made it): its hash is empty, and the plugin may close it when the documents list no open row for its number, never upsert over it (Slice 90). */
+  unsynced?: true;
+}
+
+/** The hash of an unsynced card: it has no stored document description, so it never equals a hash the documents give. */
+export const UNSYNCED_HASH = "";
+
+/** A slice card the plan did not make and that is still live: the plan sync may close it when its number leaves the plan (Slice 90). */
+export function isOrphanCandidate(row: SyncRow): boolean {
+  return row.type === ItemType.Slice && !row.in_doc_sync && row.status !== ItemStatus.Done && !row.archived_at;
 }
 
 const HASH_MASK_HIGH = 2097151;
@@ -564,7 +574,8 @@ export function syncedEntries(rows: SyncRow[], children: SyncRow[]): SyncedEntry
   return rows.map((row) => ({
     key: row.key,
     status: row.status,
-    hash: docHash(storedView(row, byParent.get(row.key) ?? [])),
+    hash: row.in_doc_sync ? docHash(storedView(row, byParent.get(row.key) ?? [])) : UNSYNCED_HASH,
     ...(row.archived_at ? { archived: true as const } : {}),
+    ...(row.in_doc_sync ? {} : { unsynced: true as const }),
   }));
 }

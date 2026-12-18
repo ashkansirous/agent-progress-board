@@ -20,6 +20,7 @@ import { callTool, normaliseSliceNumber, parseArgs, projectSlug, resolveConfig, 
 
 export const SYNC_TIMEOUT_MS = 5000;
 export const MAX_BATCH_ITEMS = 200; // the board's limit of items per apply_batch call, parts and checks counted (src/domain/docSync.ts)
+const LIVE_CARD_STATUSES = new Set(['in_progress', 'blocked']); // the board's EXPIRING_STATUSES (src/domain/stale.ts): a card in one of them is live until its heartbeat expires
 const LIST_SYNCED_LIMIT = 200; // entries per list_synced page (the board's most)
 const TITLE_LIMIT = 300;
 const OWNER_TITLE_LIMIT = 80; // an owner step's title, "Slice N: <action>"
@@ -773,11 +774,31 @@ export function docHash(item) {
 export function planOperations(items, remote) {
   const held = new Map(remote.map((entry) => [entry.key, entry.hash]));
   const listed = new Set(items.map((item) => item.key));
-  const upserts = items.filter((item) => held.get(item.key) !== docHash(item)).map((item) => ({ op: 'upsert', item }));
+  const unsynced = new Set(remote.filter((entry) => entry.unsynced).map((entry) => entry.key));
+  // A card the sync did not create (`unsynced`, Slice 90) is never upserted over: it is closed or left alone, nothing else.
+  const upserts = items.filter((item) => !unsynced.has(item.key) && held.get(item.key) !== docHash(item)).map((item) => ({ op: 'upsert', item }));
   // An archived entry is never closed or re-added for being archived: with an unchanged hash it stays archived (nothing is
   // sent), a changed hash is an upsert, which brings it back; one the documents dropped stays archived until the purge.
-  const closes = remote.filter((entry) => !entry.archived && !listed.has(entry.key)).map((entry) => ({ op: 'close', key: entry.key }));
+  const gone = remote.filter((entry) => !entry.unsynced && !entry.archived && !listed.has(entry.key));
+  const orphans = orphanSliceCards(items, remote);
+  const closes = [...gone, ...orphans].map((entry) => ({ op: 'close', key: entry.key }));
   return { operations: [...upserts, ...closes], unchanged: items.length - upserts.length };
+}
+
+const SLICE_KEY_NUMBER = /\/slice-(\d+[a-z]*)$/i;
+const sliceNumberOf = (key) => SLICE_KEY_NUMBER.exec(key)?.[1]?.toLowerCase() ?? null;
+
+// The board's live slice cards no sync created (`unsynced`) whose number the documents list no open row for (the number is in
+// the done file or in neither): their slice left the plan, whoever made the card. A card whose number has an open row stays, and
+// so does one already done or archived (Slice 90). A card a session works on (status in_progress or blocked) is never sent for
+// closing, since this checkout's plan may lack a slice just planned elsewhere; it is skipped until its heartbeat has expired
+// AND the board marked it stale, then a later sync closes it. The server refuses the close of a live card too (`WORKING_NOW` in d1Repository.ts).
+function orphanSliceCards(items, remote) {
+  const open = new Set(items.filter((item) => item.type === 'slice' && item.status !== 'done').map((item) => sliceNumberOf(item.key)));
+  return remote.filter((entry) => {
+    const number = sliceNumberOf(entry.key);
+    return entry.unsynced && !entry.archived && entry.status !== 'done' && !LIVE_CARD_STATUSES.has(entry.status) && number !== null && !open.has(number);
+  });
 }
 
 // The operations in calls of at most MAX_BATCH_ITEMS items counted the board's way (an upsert is the item with its parts and checks, a close is one).

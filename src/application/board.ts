@@ -540,9 +540,31 @@ function closeOperations(project: string, operations: BatchOperation[], byKey: M
     const row = namedRow(project, operation.key, byKey);
     if (!(row.in_doc_sync || isOrphanCandidate(row)) || row.archived_at) continue;
     keys.add(row.key);
-    rows.push(row, ...[...byKey.values()].filter((child) => child.parent_key === row.key && child.in_doc_sync && !child.archived_at));
+    rows.push(row, ...closableChildren(row, byKey));
   }
   return { rows, keys };
+}
+
+/**
+ * The stored rows a close takes with its card: a doc-synced card's doc-sync parts and checks; an orphan's not-done
+ * parts and checks at any depth (the group the SQL `CLOSE_GROUPS` closes), walked through done ones, doc-synced and
+ * archived rows left out. The SQL decides what closes; this list only keeps the `raced` count true.
+ */
+function closableChildren(row: SyncRow, byKey: Map<string, SyncRow>): SyncRow[] {
+  if (row.in_doc_sync) return [...byKey.values()].filter((child) => child.parent_key === row.key && !child.archived_at && child.in_doc_sync);
+  const members: SyncRow[] = [];
+  const seen = new Set<string>([row.key]);
+  const queue = [row.key];
+  for (let parent = queue.shift(); parent !== undefined; parent = queue.shift()) {
+    for (const child of byKey.values()) {
+      if (child.parent_key !== parent || seen.has(child.key) || child.archived_at || child.in_doc_sync) continue;
+      if (child.type !== ItemType.Part && child.type !== ItemType.Check) continue;
+      seen.add(child.key);
+      queue.push(child.key);
+      if (child.status !== ItemStatus.Done) members.push(child);
+    }
+  }
+  return members;
 }
 
 function archiveOperations(

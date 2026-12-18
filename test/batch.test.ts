@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBatch } from "../src/application/board";
 import { ItemStatus, ItemType } from "../src/domain/item";
 import { BatchOp, checksAfterBatch, docHash, hasStoredOpenCheck, MAX_BATCH_ITEMS, type SnapshotItem, slicesHoldingOpenChecks } from "../src/domain/docSync";
-import { D1ItemRepository } from "../src/infrastructure/d1Repository";
+import { DEFAULT_STALE_AFTER_MINUTES, EXPIRING_STATUSES, isHeartbeatExpired, liveCutoffs, SESSION_AGENT } from "../src/domain/stale";
+import { CLOSE_GROUPS, CLOSE_ROWS, D1ItemRepository, EXPIRED_ROWS, workingNow } from "../src/infrastructure/d1Repository";
 import { callTool, countRows, READ_TOKEN, resetBoard } from "./helpers";
 
 const PROJECT = "demo-app";
@@ -260,6 +261,138 @@ describe("list_synced", () => {
     expect((await stored("demo-app/slice-2"))?.status).toBe("done");
   });
 
+  it("closing an orphan slice card closes its session-made open check with it, with the same note (Slice 90 review 2)", async () => {
+    at(0);
+    await callTool("report_progress", { key: "demo-app/slice-2", project: PROJECT, type: "slice", title: "Claimed", status: "in_progress", agent: "session" });
+    await callTool("report_progress", { key: "demo-app/slice-2/check-1", project: PROJECT, type: "check", title: "Device check", status: "open", parent_key: "demo-app/slice-2" });
+    expect((await stored("demo-app/slice-2/check-1"))?.status).toBe("open");
+    at(60);
+    const reply = await batch([close("demo-app/slice-2")]);
+    expect(reply.isError, reply.text).toBe(false);
+    expect((await stored("demo-app/slice-2"))?.status).toBe("done");
+    expect((await stored("demo-app/slice-2/check-1"))?.status).toBe("done");
+    const note = await env.DB.prepare("SELECT note FROM events WHERE item_key = 'demo-app/slice-2/check-1' ORDER BY id DESC LIMIT 1").first<{ note: string }>();
+    expect(note?.note).toBe("Left the plan");
+  });
+
+  it("a refused orphan close (fresh in progress card) leaves the card and its open check untouched (Slice 90 review 2)", async () => {
+    at(0);
+    await callTool("report_progress", { key: "demo-app/slice-2", project: PROJECT, type: "slice", title: "Claimed", status: "in_progress", agent: "session" });
+    await callTool("report_progress", { key: "demo-app/slice-2/check-1", project: PROJECT, type: "check", title: "Device check", status: "open", parent_key: "demo-app/slice-2" });
+    at(5);
+    await batch([close("demo-app/slice-2")]);
+    expect((await stored("demo-app/slice-2"))?.status).toBe("in_progress");
+    expect((await stored("demo-app/slice-2/check-1"))?.status).toBe("open");
+  });
+
+  describe("the one orphan group rule (Slice 90, redesign after review 3)", () => {
+    const S = "demo-app/slice-2";
+    const add = async (key: string, type: string, status: string, parent: string | null, agent = "helper", minutes = 0) => {
+      at(minutes);
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        "INSERT INTO items (key, project, type, priority, status, title, agent, parent_key, heartbeat_at, live_status_at, created_at, updated_at) VALUES (?1, 'demo-app', ?2, 'P2', ?3, ?1, ?4, ?5, ?6, ?6, ?6, ?6)",
+      ).bind(key, type, status, agent, parent, now).run();
+    };
+    const statuses = async (...keys: string[]) => Promise.all(keys.map(async (key) => (await stored(key))?.status));
+
+    it("a stale group closes whole: a part, its nested check, a direct check, and a check under a done part", async () => {
+      await add(S, "slice", "in_progress", null, "session");
+      await add(`${S}/part-A`, "part", "open", S);
+      await add(`${S}/part-A/check-1`, "check", "open", `${S}/part-A`);
+      await add(`${S}/check-2`, "check", "open", S);
+      await add(`${S}/part-B`, "part", "done", S);
+      await add(`${S}/part-B/check-3`, "check", "open", `${S}/part-B`);
+      at(240);
+      const reply = await batch([close(S)]);
+      expect(reply.isError, reply.text).toBe(false);
+      const keys = [S, `${S}/part-A`, `${S}/part-A/check-1`, `${S}/check-2`, `${S}/part-B`, `${S}/part-B/check-3`];
+      expect(await statuses(...keys)).toEqual(Array(6).fill("done"));
+      expect(reply.data).toMatchObject({ closed: 5, raced: 0 });
+    });
+
+    it("a live child (in progress, fresh heartbeat) keeps the whole group open; a blocked one too", async () => {
+      for (const status of ["in_progress", "blocked"]) {
+        await resetBoard();
+        await add(S, "slice", "in_progress", null, "session");
+        await add(`${S}/part-A`, "part", status, S, "helper", 0);
+        await add(`${S}/part-A/check-1`, "check", "open", `${S}/part-A`);
+        await add(`${S}/check-2`, "check", "open", S);
+        at(60);
+        await batch([close(S)]);
+        expect(await statuses(S, `${S}/part-A`, `${S}/part-A/check-1`, `${S}/check-2`)).toEqual(["in_progress", status, "open", "open"]);
+      }
+    });
+
+    it("a live grandchild keeps the whole group open", async () => {
+      await add(S, "slice", "in_progress", null, "session");
+      await add(`${S}/part-A`, "part", "open", S);
+      await add(`${S}/part-A/check-1`, "check", "in_progress", `${S}/part-A`, "helper", 0);
+      await add(`${S}/check-2`, "check", "open", S);
+      at(60);
+      await batch([close(S)]);
+      expect(await statuses(S, `${S}/part-A`, `${S}/check-2`)).toEqual(["in_progress", "open", "open"]);
+    });
+
+    it("a fresh in-progress parent leaves every child open", async () => {
+      await add(S, "slice", "in_progress", null, "session");
+      await add(`${S}/part-A`, "part", "open", S);
+      await add(`${S}/part-A/check-1`, "check", "open", `${S}/part-A`);
+      at(5);
+      await batch([close(S)]);
+      expect(await statuses(S, `${S}/part-A`, `${S}/part-A/check-1`)).toEqual(["in_progress", "open", "open"]);
+    });
+
+    it("a doc-synced child of an orphan card stays open and does not block the close", async () => {
+      await add(S, "slice", "in_progress", null, "session");
+      await add(`${S}/check-1`, "check", "open", S);
+      await add(`${S}/check-2`, "check", "open", S);
+      await env.DB.prepare("UPDATE items SET in_doc_sync = 1 WHERE key = ?1").bind(`${S}/check-2`).run();
+      at(60);
+      await batch([close(S)]);
+      expect(await statuses(S, `${S}/check-1`, `${S}/check-2`)).toEqual(["done", "done", "open"]);
+    });
+
+    it("a parent that moved after the read is refused and its children stay open (compare-and-set)", async () => {
+      await add(S, "slice", "in_progress", null, "session");
+      await add(`${S}/check-1`, "check", "open", S);
+      const repo = new D1ItemRepository(env.DB);
+      const read = await repo.loadForSync(PROJECT, [S]);
+      at(60);
+      await env.DB.prepare("UPDATE items SET updated_at = '2026-11-15T11:00:00.000Z' WHERE key = ?1").bind(S).run();
+      const applied = await repo.applyBatch([], read.filter((row) => row.key === S || row.key === `${S}/check-1`), { keys: [], canSync: true }, new Date().toISOString());
+      expect(applied.closed).toBe(0);
+      expect(await statuses(S, `${S}/check-1`)).toEqual(["in_progress", "open"]);
+    });
+
+    it("the SQL 'working now' fragment equals the stale sweep's rule and the TS rule, row by row", async () => {
+      const now = new Date(Date.UTC(2026, 10, 15, 12, 0));
+      const iso = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+      const { cutoff, sessionCutoff } = liveCutoffs(now, DEFAULT_STALE_AFTER_MINUTES);
+      let n = 0;
+      for (const status of Object.values(ItemStatus)) {
+        for (const agent of [SESSION_AGENT, "helper"]) {
+          for (const minutes of [1, 14, 16, 100, 119, 121, 500]) {
+            const key = `demo-app/row-${n++}`;
+            await env.DB.prepare(
+              "INSERT INTO items (key, project, type, priority, status, title, agent, heartbeat_at, live_status_at, created_at, updated_at) VALUES (?1, 'demo-app', 'part', 'P2', ?2, 't', ?3, ?4, ?4, ?4, ?4)",
+            ).bind(key, status, agent, iso(minutes)).run();
+          }
+        }
+      }
+      const keysOf = async (where: string, params: unknown[]) =>
+        ((await env.DB.prepare(`SELECT key FROM items WHERE ${where}`).bind(...params).all<{ key: string }>()).results.map((r) => r.key)).sort();
+      const working = await keysOf(workingNow("?1", "?2"), [cutoff, sessionCutoff]);
+      const swept = await keysOf(EXPIRED_ROWS, [cutoff, now.toISOString(), "n", sessionCutoff]);
+      const live = (await keysOf(`status IN ('${ItemStatus.InProgress}', '${ItemStatus.Blocked}')`, []));
+      expect([...working, ...swept].sort()).toEqual(live);
+      expect(working.filter((key) => swept.includes(key))).toEqual([]);
+      const rows = (await env.DB.prepare("SELECT key, status, agent, heartbeat_at FROM items").all<{ key: string; status: ItemStatus; agent: string; heartbeat_at: string }>()).results;
+      const byTs = rows.filter((r) => EXPIRING_STATUSES.includes(r.status) && !isHeartbeatExpired(r.heartbeat_at, DEFAULT_STALE_AFTER_MINUTES, now, r.agent)).map((r) => r.key).sort();
+      expect(working).toEqual(byTs);
+    });
+  });
+
   it("can be read with a read token", async () => {
     await batch([upsert(slice(1))]);
     expect((await callTool("list_synced", { project: PROJECT }, READ_TOKEN)).isError).toBe(false);
@@ -307,5 +440,18 @@ describe("the stored open-check rule and the board's OPEN_CHECK_OF (Slice 59 ite
       const rows = await new D1ItemRepository(env.DB).loadForSync(PROJECT, [sliceKey]);
       expect(hasStoredOpenCheck(rows, sliceKey), `${status} archived=${archived}`).toBe(await listed());
     }
+  });
+});
+
+describe("close statements scale (Slice 90 check 3 finding 1)", () => {
+  const prefilter = "IN (SELECT json_extract(k.value, '$.key') FROM json_each(?1) AS k)";
+
+  it("keeps the listed-key prefilter on the orphan candidates and on the doc-synced close, ahead of the JSON re-scan", () => {
+    const candidates = CLOSE_GROUPS.slice(CLOSE_GROUPS.indexOf("cand(key)"), CLOSE_GROUPS.indexOf("grp(root"));
+    expect(candidates).toContain(`i.key ${prefilter}`);
+    expect(candidates.indexOf(prefilter)).toBeLessThan(candidates.indexOf("EXISTS"));
+    const docSynced = CLOSE_ROWS.slice(0, CLOSE_ROWS.indexOf("OR (in_doc_sync = 0"));
+    expect(docSynced).toContain(`items.key ${prefilter}`);
+    expect(docSynced.indexOf(prefilter)).toBeLessThan(docSynced.indexOf("EXISTS"));
   });
 });

@@ -310,28 +310,50 @@ const ORPHAN_SLICE = `(in_doc_sync = 0 AND type = '${ItemType.Slice}' AND status
  * its expiry, the rule of `isHeartbeatExpired` (?5 the cut-off, ?6 the session card's shorter one). An orphan close
  * never touches it.
  */
-const WORKING_NOW = `(status IN (${LIVE_STATUS_LIST}) AND heartbeat_at >= CASE WHEN agent = '${SESSION_AGENT}' THEN ?6 ELSE ?5 END)`;
+export const workingNow = (cutoff: string, sessionCutoff: string): string =>
+  `(status IN (${LIVE_STATUS_LIST}) AND heartbeat_at >= CASE WHEN agent = '${SESSION_AGENT}' THEN ${sessionCutoff} ELSE ${cutoff} END)`;
+const WORKING_NOW = workingNow("?5", "?6");
+
+/** The row of table alias `t` is still as the close read it: its updated_at and live_status_at equal the entry of its key in the JSON list ?1 (the compare-and-set of every close). */
+const unmoved = (t: string): string => `EXISTS (
+  SELECT 1 FROM json_each(?1) AS r
+  WHERE json_extract(r.value, '$.key') = ${t}.key
+    AND json_extract(r.value, '$.updated_at') IS ${t}.updated_at
+    AND json_extract(r.value, '$.live_status_at') IS ${t}.live_status_at)`;
+
+/** The key prefilter of every close: only the keys listed in ?1 pay for the `unmoved` JSON scan, and the primary key serves the lookup. */
+const listed = (t: string): string => `${t}.key IN (SELECT json_extract(k.value, '$.key') FROM json_each(?1) AS k)`;
 
 /**
- * ?1 is a JSON list of {key, updated_at, live_status_at}: the rows the close read, matched in
- * one statement. Like the write guard, a row whose updated_at or live_status_at moved since
- * the read (a live report, even one with the same status) is left open. ?5 and ?6 are the
- * heartbeat cut-offs of `WORKING_NOW`; an orphan card a session still works on is left open too.
+ * The one orphan decision (Slice 90, redesigned after three failed fix rounds). `cand` is each orphan slice card the
+ * close named whose row did not move since the read; `grp` is it with its parts and checks at any depth, whoever
+ * made them (a doc-synced one is not a member). `eligible` is the cards with no live member (`WORKING_NOW`: in progress
+ * or blocked with a heartbeat inside its expiry, ?5 and ?6 the cut-offs), the parent included. A group closes whole
+ * or not at all, and nothing below re-derives the rule. Every statement that uses it binds ?1, ?5 and ?6.
  */
-const CLOSE_ROWS = `(in_doc_sync = 1 OR (${ORPHAN_SLICE} AND NOT ${WORKING_NOW})) AND archived_at IS NULL
-  AND key IN (SELECT json_extract(k.value, '$.key') FROM json_each(?1) AS k)
-  AND EXISTS (
-  SELECT 1 FROM json_each(?1) AS r
-  WHERE json_extract(r.value, '$.key') = items.key
-    AND json_extract(r.value, '$.updated_at') IS items.updated_at
-    AND json_extract(r.value, '$.live_status_at') IS items.live_status_at)`;
+export const CLOSE_GROUPS = `WITH RECURSIVE
+  cand(key) AS (SELECT i.key FROM items i WHERE i.in_doc_sync = 0 AND i.type = '${ItemType.Slice}'
+    AND i.status != '${ItemStatus.Done}' AND i.archived_at IS NULL AND ${listed("i")} AND ${unmoved("i")}),
+  grp(root, key) AS (SELECT key, key FROM cand
+    UNION SELECT g.root, c.key FROM items c JOIN grp g ON c.parent_key = g.key
+      WHERE c.type IN ('${ItemType.Part}', '${ItemType.Check}') AND c.in_doc_sync = 0 AND c.archived_at IS NULL),
+  eligible(key) AS (SELECT key FROM cand WHERE key NOT IN (
+    SELECT g.root FROM grp g JOIN items m ON m.key = g.key WHERE ${WORKING_NOW}))`;
+
+/**
+ * ?1 is a JSON list of {key, updated_at, live_status_at}: the rows the close read. A doc-synced row closes when it is
+ * listed and unmoved (a live report, even one with the same status, leaves it open); every other row closes only as a
+ * not-done member of an eligible group (`CLOSE_GROUPS`).
+ */
+export const CLOSE_ROWS = `archived_at IS NULL AND ((in_doc_sync = 1 AND ${listed("items")} AND ${unmoved("items")})
+  OR (in_doc_sync = 0 AND status != '${ItemStatus.Done}' AND key IN (SELECT key FROM grp WHERE root IN (SELECT key FROM eligible))))`;
 
 /** ?1 rows, ?2 now, ?3 source, ?4 note, ?5 and ?6 the live cut-offs: one event per row that was not done yet. */
-const CLOSE_EVENTS = `INSERT INTO events (item_key, at, status, source, note)
+const CLOSE_EVENTS = `${CLOSE_GROUPS} INSERT INTO events (item_key, at, status, source, note)
   SELECT key, ?2, 'done', ?3, ?4 FROM items WHERE status != 'done' AND ${CLOSE_ROWS}`;
 
 /** ?1 rows, ?2 now, ?3 source, ?5 and ?6 the live cut-offs (?4 is unused). Leaving the plan is a doc change: doc_status becomes done. */
-const CLOSE_ITEMS = `UPDATE items SET in_doc_sync = 0, doc_status = 'done', doc_status_at = ?2,
+const CLOSE_ITEMS = `${CLOSE_GROUPS} UPDATE items SET in_doc_sync = 0, doc_status = 'done', doc_status_at = ?2,
   done_at = CASE WHEN status = 'done' THEN COALESCE(done_at, ?2) ELSE ?2 END,
   source = CASE WHEN status = 'done' THEN source ELSE ?3 END, status = 'done', updated_at = ?2
   WHERE ${CLOSE_ROWS}`;

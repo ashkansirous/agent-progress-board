@@ -2,7 +2,7 @@ import type { CapReading } from "../domain/cap";
 import type { SyncRow, SyncWrite } from "../domain/docSync";
 import type { Fix } from "../domain/impact";
 import type { Item, ItemEvent, ItemStatus, ItemType, ItemWithEvents } from "../domain/item";
-import type { ExpiryRow } from "../domain/stale";
+import type { ExpiryRow, LiveCutoffs } from "../domain/stale";
 import type { StepRun } from "../domain/stepRuns";
 import type { ModelTokens, Step } from "../domain/stepTypes";
 import type { SuggestionCard } from "../domain/suggestions";
@@ -118,7 +118,7 @@ export interface ItemRepository {
    * Returns what took effect, so the summary counts only that. The closes go in chunks of
    * `CLOSE_CHUNK_ROWS` rows or `CLOSE_CHUNK_BYTES` bytes (one JSON parameter each), all inside the same batch.
    */
-  applySync(writes: SyncWrite[], closes: SyncRow[], now: string): Promise<SyncApplied>;
+  applySync(writes: SyncWrite[], closes: SyncRow[], now: string, live?: LiveCutoffs): Promise<SyncApplied>;
   /**
    * One atomic batch: a history event (status stale) for every item whose heartbeat is older
    * than the cutoff and whose shown status is a live one, then those items set to stale. Both

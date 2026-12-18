@@ -1,6 +1,7 @@
 import { PURGE_CHUNK_ROWS, PURGE_MAX_CHUNKS, purgeCutoff } from "../domain/archive";
 import type { SyncRow, SyncWrite } from "../domain/docSync";
 import { type Item, type ItemEvent, ItemType, type ItemWithEvents } from "../domain/item";
+import type { LiveCutoffs } from "../domain/stale";
 import { DomainError } from "../domain/upsert";
 import type { Clock } from "./board";
 import type { ItemRepository, SyncApplied } from "./ports";
@@ -27,7 +28,7 @@ export interface ArchiveRepository {
    * `applySync` plus the archive of `archiveKeys` and the parts and checks under them, in the one atomic batch: a failure
    * leaves nothing half applied. An already archived row keeps its first time, so the 30 days never restart on a repeat.
    */
-  applyBatch(writes: SyncWrite[], closes: SyncRow[], archive: ArchiveRequest, now: string): Promise<BatchApplied>;
+  applyBatch(writes: SyncWrite[], closes: SyncRow[], archive: ArchiveRequest, now: string, live?: LiveCutoffs): Promise<BatchApplied>;
   /** Up to `limit` top-level doc-sync rows (archived ones too, on purpose) of the project with a key after `afterKey`, by key, with their stored parts and checks. */
   syncedPage(project: string, afterKey: string | null, limit: number, projectNames?: readonly string[]): Promise<SyncedPage>;
   /**

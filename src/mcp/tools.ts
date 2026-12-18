@@ -340,7 +340,7 @@ function registerSyncSnapshot(server: McpServer, ctx: ToolContext): void {
         "Send one project's full doc-sync set (idempotent, atomic). Doc-sync items missing from it become done; live-only items are never touched. An empty list closes them all.",
       inputSchema: syncSnapshotShape,
     },
-    (args) => run(ctx, Need.Snapshot, async () => syncSnapshot(canonicalRepo(ctx), withProjects(ctx, args), ctx.clock)),
+    (args) => run(ctx, Need.Snapshot, async () => syncSnapshot(canonicalRepo(ctx), withProjects(ctx, args), ctx.clock, () => parseConfig(ctx.rawConfig).staleAfterMinutes)),
   );
 }
 
@@ -376,7 +376,7 @@ function registerApplyBatch(server: McpServer, ctx: ToolContext): void {
         "Add, update, close and archive many items in one atomic call: a list of operations, each upsert (the item), close (a doc-sync item that left the documents; it and its parts and checks become done) or archive (as archive_item), each key once. At most 200 items together after a slice's parts and checks are counted; a bad operation refuses the whole call and names its key; one result line per operation. Nothing relies on absence, so send only what changed, in as many calls as needed. Upsert and close need the static write token.",
       inputSchema: applyBatchShape,
     },
-    (args) => run(ctx, Need.Write, async () => applyBatch(canonicalRepo(ctx), withBatchProjects(ctx, args), ctx.clock, allows(ctx.scope, Need.Snapshot))),
+    (args) => run(ctx, Need.Write, async () => applyBatch(canonicalRepo(ctx), withBatchProjects(ctx, args), ctx.clock, allows(ctx.scope, Need.Snapshot), () => parseConfig(ctx.rawConfig).staleAfterMinutes)),
   );
 }
 
@@ -385,7 +385,7 @@ function registerListSynced(server: McpServer, ctx: ToolContext): void {
     ToolName.ListSynced,
     {
       description:
-        "One project's doc-sync items by key, one page at a time: key, status and a hash of what the documents last said about the item (its parts and checks included); an archived item carries archived true. A client that compares the hashes with its own documents sends only what changed. Ask for the next page with after_key = the last key shown; an empty page is the end.",
+        "One project's doc-sync items by key, one page at a time: key, status and a hash of what the documents last said about the item (its parts and checks included); an archived item carries archived true; a live slice card no sync created carries unsynced true and an empty hash (a plan sync may close it when its number is no longer an open row). A client that compares the hashes with its own documents sends only what changed. Ask for the next page with after_key = the last key shown; an empty page is the end.",
       inputSchema: listSyncedShape,
     },
     (args) => run(ctx, Need.Read, async () => fitList(await listSynced(filterRepo(ctx), withFilter(ctx, args)))),

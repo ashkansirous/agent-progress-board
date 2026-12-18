@@ -6,6 +6,7 @@ import {
   closeTargets,
   type CheckAfterBatch,
   checksAfterBatch,
+  isOrphanCandidate,
   isRevived,
   keepsDoneForChecks,
   MAX_BATCH_ITEMS,
@@ -23,7 +24,7 @@ import { type ArchiveRepository, archiveRefused, assertMayArchive, type BatchApp
 import { type Item, ItemStatus, ItemType, type ItemWithEvents } from "../domain/item";
 import { ancestorKeys, isCountedCheck, itemProblem, MAX_PARENT_DEPTH, nestedChecks, type ParentRef } from "../domain/checks";
 import { expandParts } from "../domain/parts";
-import { DEFAULT_STALE_AFTER_MINUTES, expiryMinutesFor, hasOpenQuestion, SESSION_AGENT, staleCutoff, waitingCutoff } from "../domain/stale";
+import { DEFAULT_STALE_AFTER_MINUTES, expiryMinutesFor, hasOpenQuestion, liveCutoffs, SESSION_AGENT, staleCutoff, waitingCutoff } from "../domain/stale";
 import { checkReport, DomainError, newItem, type ReportInput, withQuestion } from "../domain/upsert";
 import { attachStepCosts, type StepRun, stepRunCutoff, stepRunsOf } from "../domain/stepRuns";
 import type { Step } from "../domain/stepTypes";
@@ -177,6 +178,8 @@ export async function markDone(
 /** The stale window, or a getter read only when an ask on another type's item needs it, so a config error cannot fail a create (Slice 45). */
 type StaleAfter = number | (() => number);
 
+const staleWindow = (staleAfter: StaleAfter): number => (typeof staleAfter === "function" ? staleAfter() : staleAfter);
+
 export async function askHuman(
   repo: ItemRepository,
   input: AskHumanInput,
@@ -276,6 +279,7 @@ export async function syncSnapshot(
   repo: ItemRepository,
   input: SyncSnapshotInput,
   clock: Clock,
+  staleAfterMinutes: StaleAfter = DEFAULT_STALE_AFTER_MINUTES,
 ): Promise<SyncSummary> {
   validateSnapshot(input.project, input.items);
   const groups = input.items.map((item) => ({ item, members: expandParts([item, ...nestedChecks(item)]) }));
@@ -303,7 +307,9 @@ export async function syncSnapshot(
   const closes = closeTargets(stored, input.project, listed, partless, checkless, revivedKeys(merges, outlook));
   const changed = merges.flatMap((m) => (m.write ? [m.write] : []));
   const applied =
-    changed.length > 0 || closes.length > 0 ? await repo.applySync(changed, closes, now) : { written: new Set<string>(), closed: 0 };
+    changed.length > 0 || closes.length > 0
+      ? await repo.applySync(changed, closes, now, closes.length > 0 ? liveCutoffs(clock.now(), staleWindow(staleAfterMinutes)) : undefined)
+      : { written: new Set<string>(), closed: 0 };
   const wrote = merges.filter((m) => m.write && applied.written.has(m.write.item.key));
   const created = wrote.filter((m) => !m.existed).length;
   return {
@@ -390,7 +396,13 @@ function assertBatchShape(operations: BatchOperation[], expanded: number): void 
  * anything wrongly. A bad operation refuses the whole call and names its key. Upserts and closes write plan documents, so
  * they need the sync token (`canSync`); an archive needs it only for an item the documents own.
  */
-export async function applyBatch(repo: BatchRepository, input: ApplyBatchInput, clock: Clock, canSync: boolean): Promise<BatchSummary> {
+export async function applyBatch(
+  repo: BatchRepository,
+  input: ApplyBatchInput,
+  clock: Clock,
+  canSync: boolean,
+  staleAfterMinutes: StaleAfter = DEFAULT_STALE_AFTER_MINUTES,
+): Promise<BatchSummary> {
   const { project, operations } = input;
   const upserts = operations.flatMap((operation) => (operation.op === BatchOp.Upsert ? [operation.item] : []));
   validateSnapshot(project, upserts, upserts.length);
@@ -404,7 +416,8 @@ export async function applyBatch(repo: BatchRepository, input: ApplyBatchInput, 
   const byKey = new Map(stored.map((row) => [row.key, row]));
   for (const candidate of candidates) assertSameProject(byKey.get(candidate.key), project);
   const plan = planBatch(project, operations, groups, byKey, now, canSync);
-  const applied = await repo.applyBatch(plan.writes, plan.closes, { keys: plan.archiveKeys, canSync }, now);
+  const live = plan.closes.length > 0 ? liveCutoffs(clock.now(), staleWindow(staleAfterMinutes)) : undefined;
+  const applied = await repo.applyBatch(plan.writes, plan.closes, { keys: plan.archiveKeys, canSync }, now, live);
   if (!canSync && plan.archiveKeys.length > 0 && applied.archived === 0) throw archiveRefused(plan.archiveKeys.join(", "));
   return summarise(project, plan, applied);
 }
@@ -525,7 +538,7 @@ function closeOperations(project: string, operations: BatchOperation[], byKey: M
   for (const operation of operations) {
     if (operation.op !== BatchOp.Close) continue;
     const row = namedRow(project, operation.key, byKey);
-    if (!row.in_doc_sync || row.archived_at) continue;
+    if (!(row.in_doc_sync || isOrphanCandidate(row)) || row.archived_at) continue;
     keys.add(row.key);
     rows.push(row, ...[...byKey.values()].filter((child) => child.parent_key === row.key && child.in_doc_sync && !child.archived_at));
   }

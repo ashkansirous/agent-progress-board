@@ -214,6 +214,52 @@ describe("list_synced", () => {
     expect(((await callTool("list_synced", { project: PROJECT })).data as { hash: string }[])[0]!.hash).not.toBe(before);
   });
 
+  it("lists a live slice card a session made as unsynced with an empty hash, and no other unsynced item (Slice 90)", async () => {
+    await batch([upsert(slice(1))]);
+    await callTool("report_progress", { key: "demo-app/slice-2", project: PROJECT, type: "slice", title: "Claimed", status: "in_progress", agent: "session" });
+    await callTool("report_progress", { key: "demo-app/slice-3", project: PROJECT, type: "slice", title: "Merged", status: "done" });
+    await callTool("report_progress", { key: "demo-app/task-9", project: PROJECT, type: "unplanned", title: "A task", status: "in_progress", agent: "session" });
+    const entries = (await callTool("list_synced", { project: PROJECT })).data as { key: string; hash: string; unsynced?: true }[];
+    expect(entries.map((entry) => entry.key)).toEqual(["demo-app/slice-1", "demo-app/slice-2"]);
+    expect(entries[0]?.unsynced).toBeUndefined();
+    expect(entries[1]).toEqual({ key: "demo-app/slice-2", status: "in_progress", hash: "", unsynced: true });
+  });
+
+  it("a close names an unsynced slice card and finishes it with the note 'Left the plan'; a done one is a no-op (Slice 90)", async () => {
+    await callTool("report_progress", { key: "demo-app/slice-2", project: PROJECT, type: "slice", title: "Claimed", status: "in_progress", agent: "session" });
+    await callTool("report_progress", { key: "demo-app/slice-3", project: PROJECT, type: "slice", title: "Merged", status: "done" });
+    at(60);
+    const reply = await batch([close("demo-app/slice-2"), close("demo-app/slice-3")]);
+    expect(reply.isError, reply.text).toBe(false);
+    expect(reply.data).toMatchObject({ closed: 1, results: [{ outcome: "closed" }, { outcome: "already_closed" }] });
+    expect((await stored("demo-app/slice-2"))?.status).toBe("done");
+    const note = await env.DB.prepare("SELECT note FROM events WHERE item_key = 'demo-app/slice-2' ORDER BY id DESC LIMIT 1").first<{ note: string }>();
+    expect(note?.note).toBe("Left the plan");
+    expect((await callTool("list_synced", { project: PROJECT })).data).toEqual([]);
+  });
+
+  it("refuses the close of an unsynced slice card a session works on now (in progress, fresh heartbeat), then closes it once the heartbeat expires (Slice 90 review 1)", async () => {
+    at(0);
+    await callTool("report_progress", { key: "demo-app/slice-2", project: PROJECT, type: "slice", title: "Claimed", status: "in_progress", agent: "session" });
+    at(5);
+    await batch([close("demo-app/slice-2")]);
+    expect((await stored("demo-app/slice-2"))?.status).toBe("in_progress");
+    at(60);
+    await batch([close("demo-app/slice-2")]);
+    expect((await stored("demo-app/slice-2"))?.status).toBe("done");
+  });
+
+  it("refuses the close of an unsynced slice card that is blocked with a fresh heartbeat, then closes it once the heartbeat expires (Slice 90 check pass 1)", async () => {
+    at(0);
+    await callTool("report_progress", { key: "demo-app/slice-2", project: PROJECT, type: "slice", title: "Asking", status: "blocked", agent: "session" });
+    at(5);
+    await batch([close("demo-app/slice-2")]);
+    expect((await stored("demo-app/slice-2"))?.status).toBe("blocked");
+    at(60);
+    await batch([close("demo-app/slice-2")]);
+    expect((await stored("demo-app/slice-2"))?.status).toBe("done");
+  });
+
   it("can be read with a read token", async () => {
     await batch([upsert(slice(1))]);
     expect((await callTool("list_synced", { project: PROJECT }, READ_TOKEN)).isError).toBe(false);

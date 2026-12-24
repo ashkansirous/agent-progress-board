@@ -1,11 +1,16 @@
 # Design: Agent Progress Board
 
 Source: <https://claude.ai/artifact/X5pQBDTsCpxKTU1khJcuRR> (a claude.ai Design canvas; artifact id
-`X5pQBDTsCpxKTU1khJcuRR`, version `1795872068-7975`). Copied 2026-11-28. This canvas replaces the old one
+`X5pQBDTsCpxKTU1khJcuRR`, uuid `f39e588d-cef1-42ea-b475-19b078e8ff20`, version `1798057994-1e74`). Copied 2026-12-23
+(before that 2026-11-28, version `1795872068-7975`). Boards copied: Main, BoardDark, BoardPhone, BoardPhoneDrawer,
+Active, ActiveDark, ActivePhone, Usage, UsagePhone, Measures, MeasuresPhone, Setup, SetupPhone, BoardStates,
+WorkStates. The five `Consumption*` files are gone: the canvas no longer has them, and the Consumption and old Usage
+pages are merged into Usage. This canvas replaces the old one
 (<https://claude.ai/artifact/PZyqwkfjuwQkE4BE6UfeDd>, last copied 2026-11-18, version `1795013012-daf3`); its note
 says every artboard on it is current. The files here are byte-for-byte copies of the canvas's `project/` files;
 `canvas.json` is its index (pages, artboard names and sizes, notes). Its `notes.dark` entry holds the dark-theme
-values and `notes.consNote` explains the Consumption page.
+and light values, and `notes.boardNote`, `notes.activeNote`, `notes.usageNote` and `notes.measuresNote` explain each
+page.
 
 Files from the old canvas that the new one does not have (`ActiveV3*`, `BoardV2*`, `Phone*`, `States*`) are kept in
 [`old-canvas/`](old-canvas/) only so done slices that name them still resolve; never read a visual value from them.
@@ -20,99 +25,121 @@ script block (`{{ ... }}`) show as written.
 
 | File | Artboard | Size | Section | Line |
 | --- | --- | --- | --- | --- |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h1: Board | 29 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h2: Needs you · {{ allNeedsCount }} | 42 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Needs you · {{ p.needsCount }} | 79 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Working now · {{ p.workingCount }} | 103 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Planned · {{ p.plannedCount }} | 129 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Problems and bugs · {{ p.problemsCount }} | 174 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Findings · {{ p.findingsCount }} | 191 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h2: {{ sel.title }} | 235 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Done so far | 253 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Steps | 259 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: {{ sel.partsHead }} | 269 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: {{ sel.checksHead }} | 279 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: {{ bk.head }} | 289 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Links | 297 |
-| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: History | 301 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h1: Board | 29 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h2: Needs you · {{ allNeedsCount }} | 42 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: Needs you · {{ p.needsCount }} | 79 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: Working now · {{ p.workingCount }} | 103 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: Planned · {{ p.plannedCount }} | 129 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: Problems and bugs · {{ p.problemsCount }} | 174 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: Findings · {{ p.findingsCount }} | 191 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h2: {{ sel.title }} | 235 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: Done so far | 253 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: Steps | 259 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: {{ sel.partsHead }} | 269 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: {{ sel.checksHead }} | 279 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: {{ bk.head }} | 289 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: Links | 297 |
-| BoardDark.dc.html | Board, dark: slice card drawer with steps, cost, budget, blocked and checks | 1440x3300 | h3: History | 301 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h1: Board | 29 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h2: Needs you · {{ allNeedsCount }} | 42 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: Needs you · {{ p.needsCount }} | 79 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: Working now · {{ p.workingCount }} | 103 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: Planned · {{ p.plannedCount }} | 129 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: Problems and bugs · {{ p.problemsCount }} | 174 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: Findings · {{ p.findingsCount }} | 191 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h2: {{ sel.title }} | 235 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: Done so far | 253 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: Steps | 259 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: {{ sel.partsHead }} | 269 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: {{ sel.checksHead }} | 279 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: {{ bk.head }} | 289 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: Links | 297 |
-| BoardPhone.dc.html | Board, phone: Needs you first | 390x4300 | h3: History | 301 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h1: Board | 29 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h2: Needs you · {{ allNeedsCount }} | 42 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: Needs you · {{ p.needsCount }} | 79 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: Working now · {{ p.workingCount }} | 103 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: Planned · {{ p.plannedCount }} | 129 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: Problems and bugs · {{ p.problemsCount }} | 174 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: Findings · {{ p.findingsCount }} | 191 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h2: {{ sel.title }} | 235 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: Done so far | 253 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: Steps | 259 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: {{ sel.partsHead }} | 269 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: {{ sel.checksHead }} | 279 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: {{ bk.head }} | 289 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: Links | 297 |
-| BoardPhoneDrawer.dc.html | Finding detail, phone | 390x844 | h3: History | 301 |
-| Active.dc.html | Active work, light: tap any step to open it | 1440x2600 | h1: Active work | 31 |
-| Active.dc.html | Active work, light: tap any step to open it | 1440x2600 | h2: {{ c.title }} | 49 |
-| Active.dc.html | Active work, light: tap any step to open it | 1440x2600 | h3: {{ c.checksHead }} | 90 |
-| ActiveDark.dc.html | Active work, dark: open rows show times and their source, cost, and what a step waits on | 1440x1700 | h1: Active work | 31 |
-| ActiveDark.dc.html | Active work, dark: open rows show times and their source, cost, and what a step waits on | 1440x1700 | h2: {{ c.title }} | 49 |
-| ActiveDark.dc.html | Active work, dark: open rows show times and their source, cost, and what a step waits on | 1440x1700 | h3: {{ c.checksHead }} | 90 |
-| ActivePhone.dc.html | Active work, phone | 390x3400 | h1: Active work | 31 |
-| ActivePhone.dc.html | Active work, phone | 390x3400 | h2: {{ c.title }} | 49 |
-| ActivePhone.dc.html | Active work, phone | 390x3400 | h3: {{ c.checksHead }} | 90 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h1: Usage | 29 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h2: Weekly cap over this window | 67 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h2: Tokens per day, by model | 75 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h2: What 1% of the week costs on [PLAN NAME] | 111 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h3: Tokens that use 1% of the week | 115 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h3: What one token is worth, compared | 120 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h3: Token kinds within each model, compared with fresh input | 131 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h2: Where the usage comes from | 139 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h3: When the unexplained growth happened | 149 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h2: Cost per task | 156 |
-| Usage.dc.html | Usage and cap cost (unchanged from the old canvas) | 1440x2950 | h2: Cost per agent kind | 180 |
-| UsagePhone.dc.html | Usage, phone: tabs at the top (Slice 43) | 390x2600 | h1: Usage | 26 |
-| UsagePhone.dc.html | Usage, phone: tabs at the top (Slice 43) | 390x2600 | h2: Weekly cap over this window | 40 |
-| UsagePhone.dc.html | Usage, phone: tabs at the top (Slice 43) | 390x2600 | h2: Tokens per day | 44 |
-| UsagePhone.dc.html | Usage, phone: tabs at the top (Slice 43) | 390x2600 | h2: What 1% of the week costs | 50 |
-| UsagePhone.dc.html | Usage, phone: tabs at the top (Slice 43) | 390x2600 | h2: Kinds compared with fresh input | 55 |
-| UsagePhone.dc.html | Usage, phone: tabs at the top (Slice 43) | 390x2600 | h2: Where the usage comes from | 65 |
-| UsagePhone.dc.html | Usage, phone: tabs at the top (Slice 43) | 390x2600 | h2: Cost per task | 73 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h1: Board | 30 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h2: Needs you · {{ allNeedsCount }} | 43 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h2: {{ p.name }} {{ p.summary }} {{ p.foldLabel }} | 64 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Needs you · {{ p.needsCount }} | 80 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Working now · {{ p.workingCount }} | 104 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Planned · {{ p.plannedCount }} | 130 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Problems with no slice yet · {{ p.problemsCount }} | 177 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Findings · {{ p.findingsCount }} | 194 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h2: {{ sel.title }} | 238 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Done so far | 256 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Steps | 262 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: {{ sel.partsHead }} | 272 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: {{ sel.checksHead }} | 282 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: {{ bk.head }} | 292 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: Links | 300 |
+| Main.dc.html | Board, light (fold projects, open Built and Done, tap any card) | 1440x2900 | h3: History | 304 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h1: Board | 30 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h2: Needs you · {{ allNeedsCount }} | 43 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h2: {{ p.name }} {{ p.summary }} {{ p.foldLabel }} | 64 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: Needs you · {{ p.needsCount }} | 80 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: Working now · {{ p.workingCount }} | 104 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: Planned · {{ p.plannedCount }} | 130 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: Problems with no slice yet · {{ p.problemsCount }} | 177 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: Findings · {{ p.findingsCount }} | 194 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h2: {{ sel.title }} | 238 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: Done so far | 256 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: Steps | 262 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: {{ sel.partsHead }} | 272 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: {{ sel.checksHead }} | 282 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: {{ bk.head }} | 292 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: Links | 300 |
+| BoardDark.dc.html | Board, dark: slice card drawer open | 1440x3300 | h3: History | 304 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h1: Board | 30 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h2: Needs you · {{ allNeedsCount }} | 43 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h2: {{ p.name }} {{ p.summary }} {{ p.foldLabel }} | 64 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: Needs you · {{ p.needsCount }} | 80 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: Working now · {{ p.workingCount }} | 104 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: Planned · {{ p.plannedCount }} | 130 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: Problems with no slice yet · {{ p.problemsCount }} | 177 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: Findings · {{ p.findingsCount }} | 194 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h2: {{ sel.title }} | 238 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: Done so far | 256 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: Steps | 262 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: {{ sel.partsHead }} | 272 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: {{ sel.checksHead }} | 282 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: {{ bk.head }} | 292 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: Links | 300 |
+| BoardPhone.dc.html | Board, phone: Needs you first | 412x4300 | h3: History | 304 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h1: Board | 30 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h2: Needs you · {{ allNeedsCount }} | 43 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h2: {{ p.name }} {{ p.summary }} {{ p.foldLabel }} | 64 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: Needs you · {{ p.needsCount }} | 80 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: Working now · {{ p.workingCount }} | 104 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: Planned · {{ p.plannedCount }} | 130 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: Problems with no slice yet · {{ p.problemsCount }} | 177 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: Findings · {{ p.findingsCount }} | 194 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h2: {{ sel.title }} | 238 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: Done so far | 256 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: Steps | 262 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: {{ sel.partsHead }} | 272 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: {{ sel.checksHead }} | 282 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: {{ bk.head }} | 292 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: Links | 300 |
+| BoardPhoneDrawer.dc.html | Card detail, phone, full screen | 412x915 | h3: History | 304 |
+| Active.dc.html | Active work, light: night run card, then one card per task | 1440x3100 | h1: Active work | 32 |
+| Active.dc.html | Active work, light: night run card, then one card per task | 1440x3100 | h2: Night run · started Tue 22 Dec, 23:30 | 41 |
+| Active.dc.html | Active work, light: night run card, then one card per task | 1440x3100 | h2: {{ c.title }} | 57 |
+| Active.dc.html | Active work, light: night run card, then one card per task | 1440x3100 | h3: {{ c.checksHead }} | 98 |
+| ActiveDark.dc.html | Active work, dark: open step rows | 1440x2200 | h1: Active work | 32 |
+| ActiveDark.dc.html | Active work, dark: open step rows | 1440x2200 | h2: Night run · started Tue 22 Dec, 23:30 | 41 |
+| ActiveDark.dc.html | Active work, dark: open step rows | 1440x2200 | h2: {{ c.title }} | 57 |
+| ActiveDark.dc.html | Active work, dark: open step rows | 1440x2200 | h3: {{ c.checksHead }} | 98 |
+| ActivePhone.dc.html | Active work, phone | 412x3900 | h1: Active work | 32 |
+| ActivePhone.dc.html | Active work, phone | 412x3900 | h2: Night run · started Tue 22 Dec, 23:30 | 41 |
+| ActivePhone.dc.html | Active work, phone | 412x3900 | h2: {{ c.title }} | 57 |
+| ActivePhone.dc.html | Active work, phone | 412x3900 | h3: {{ c.checksHead }} | 98 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h1: Usage | 26 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h2: Accounts | 26 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h3: b | 28 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h3: default | 36 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h2: Who used it | 46 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h2: What to change | 64 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h3: Use model-mid for plan-sync steps | 66 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h3: Stop review pass 3 when pass 2 found nothing | 67 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h3: Main session reads only the slices a prompt names | 68 |
+| Usage.dc.html | Usage, light: accounts, who used it, what to change, rates | 1440x3000 | h2: What 1% of the week costs | 71 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h1: Usage | 26 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h2: Accounts | 26 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h3: b | 28 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h3: default | 36 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h2: Who used it | 46 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h2: What to change | 64 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h3: Use model-mid for plan-sync steps | 66 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h3: Stop review pass 3 when pass 2 found nothing | 67 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h3: Main session reads only the slices a prompt names | 68 |
+| UsagePhone.dc.html | Usage, phone | 412x4900 | h2: What 1% of the week costs | 71 |
+| Measures.dc.html | Measures, light: agents and night runs | 1440x2000 | h1: Measures | 26 |
+| Measures.dc.html | Measures, light: agents and night runs | 1440x2000 | h2: Agents | 26 |
+| Measures.dc.html | Measures, light: agents and night runs | 1440x2000 | h2: Night runs | 26 |
+| Measures.dc.html | Measures, light: agents and night runs | 1440x2000 | h3: Night of Tue 22 Dec | 27 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h1: Measures | 26 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h2: Agents | 26 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h3: implement-slice | 26 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h3: code-review-pass | 26 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h3: fix-review-findings | 26 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h3: device-test | 26 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h3: plan-cleanup | 26 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h2: Night runs | 26 |
+| MeasuresPhone.dc.html | Measures, phone | 412x3900 | h3: Night of Tue 22 Dec | 27 |
 | Setup.dc.html | Set up a chat: one Copy, connected apps | 1440x1050 | h1: Set up a chat | 22 |
 | Setup.dc.html | Set up a chat: one Copy, connected apps | 1440x1050 | h2: Everything for the Instructions box | 26 |
 | Setup.dc.html | Set up a chat: one Copy, connected apps | 1440x1050 | h2: Connected apps | 40 |
-| SetupPhone.dc.html | Set up a chat, phone, after Copy | 390x1250 | h1: Set up a chat | 22 |
-| SetupPhone.dc.html | Set up a chat, phone, after Copy | 390x1250 | h2: Everything for the Instructions box | 26 |
-| SetupPhone.dc.html | Set up a chat, phone, after Copy | 390x1250 | h2: Connected apps | 40 |
+| SetupPhone.dc.html | Set up a chat, phone, after Copy | 412x1250 | h1: Set up a chat | 22 |
+| SetupPhone.dc.html | Set up a chat, phone, after Copy | 412x1250 | h2: Everything for the Instructions box | 26 |
+| SetupPhone.dc.html | Set up a chat, phone, after Copy | 412x1250 | h2: Connected apps | 40 |
 | BoardStates.dc.html | Board: loading, empty, failed | 1280x620 | h2: Loading (after 500 ms) | 19 |
 | BoardStates.dc.html | Board: loading, empty, failed | 1280x620 | h2: Empty board | 19 |
 | BoardStates.dc.html | Board: loading, empty, failed | 1280x620 | h2: Failed load | 19 |
@@ -122,46 +149,6 @@ script block (`{{ ... }}`) show as written.
 | WorkStates.dc.html | Active work and Usage: loading, empty, not enough data, failed | 1280x1000 | h2: Usage · empty | 19 |
 | WorkStates.dc.html | Active work and Usage: loading, empty, not enough data, failed | 1280x1000 | h2: Usage · estimate not ready | 19 |
 | WorkStates.dc.html | Active work and Usage: loading, empty, not enough data, failed | 1280x1000 | h2: Usage · failed load | 19 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h1: Consumption | 30 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h2: Consumption over time, by thread | 62 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h2: This week’s cap, and where it is heading | 110 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h2: Suggestions | 136 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h3: {{ g.title }} | 142 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h2: {{ sel.title }} | 172 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h3: Proposed change | 178 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h3: How the estimate is made | 182 |
-| Consumption.dc.html | Consumption, light, this week (switch range and measure, tick suggestions, open Details) | 1440x2000 | h3: Evidence · {{ sel.runs }} runs | 186 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h1: Consumption | 30 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h2: Consumption over time, by thread | 62 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h2: This week’s cap, and where it is heading | 110 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h2: Suggestions | 136 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h3: {{ g.title }} | 142 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h2: {{ sel.title }} | 172 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h3: Proposed change | 178 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h3: How the estimate is made | 182 |
-| ConsumptionDark.dc.html | Consumption, dark, last 24 h in tokens, a suggestion open | 1440x2000 | h3: Evidence · {{ sel.runs }} runs | 186 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h1: Consumption | 30 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h2: Consumption over time, by thread | 62 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h2: This week’s cap, and where it is heading | 110 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h2: Suggestions | 136 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h3: {{ g.title }} | 142 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h2: {{ sel.title }} | 172 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h3: Proposed change | 178 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h3: How the estimate is made | 182 |
-| ConsumptionPhone.dc.html | Consumption, phone | 390x2700 | h3: Evidence · {{ sel.runs }} runs | 186 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h1: Consumption | 30 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h2: Consumption over time, by thread | 62 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h2: This week’s cap, and where it is heading | 110 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h2: Suggestions | 136 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h3: {{ g.title }} | 142 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h2: {{ sel.title }} | 172 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h3: Proposed change | 178 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h3: How the estimate is made | 182 |
-| ConsumptionMonth.dc.html | Consumption, light, last 30 days (resets marked) | 1440x2000 | h3: Evidence · {{ sel.runs }} runs | 186 |
-| ConsumptionStates.dc.html | Consumption: loading, empty, forecast not ready, failed | 1280x560 | h2: Loading (after 500 ms) | 18 |
-| ConsumptionStates.dc.html | Consumption: loading, empty, forecast not ready, failed | 1280x560 | h2: Nothing reported in this range | 18 |
-| ConsumptionStates.dc.html | Consumption: loading, empty, forecast not ready, failed | 1280x560 | h2: Forecast not ready | 18 |
-| ConsumptionStates.dc.html | Consumption: loading, empty, forecast not ready, failed | 1280x560 | h2: Failed load | 18 |
 
 Groups, cards, drawers, chart series and both themes' colour maps are built in the `<script type="text/x-dc">`
 block at the end of each interactive file, which also holds the sample data.
@@ -173,7 +160,8 @@ block at the end of each interactive file, which also holds the sample data.
   the sample data and the colour maps.
 - `support.js` only renders the mock inside the canvas and is not copied.
 - To refresh: read the canvas's `project/*.dc.html` and `project/canvas.json` again and
-  overwrite these files whole; never hand-patch them. Regenerate the table above from the files.
+  overwrite these files whole; never hand-patch them. Regenerate the table above from the files with
+  `node scripts/design-sections.mjs`.
 
 ## The owner's request (verbatim)
 
@@ -393,3 +381,63 @@ block at the end of each interactive file, which also holds the sample data.
 >   goodBd values from the canvas.
 >
 > List every slice in one plan PR and wait for my review before any waves.
+
+## The owner's request for the merged Usage page, Measures and phone (verbatim, 2026-12-23)
+
+> I updated the design. here is the prompt The design canvas changed: https://claude.ai/artifact/X5pQBDTsCpxKTU1khJcuRR
+> Refresh docs/design/ from it (whole files; delete the five Consumption*
+> files, which the canvas no longer has; regenerate the sections table).
+> Then plan the work as slices in one plan PR and wait for my review.
+>
+> 1. Tabs: Board, Active work, Usage, Measures. The Consumption page and the
+>    old Usage page merge into Usage (Usage.dc.html, UsagePhone.dc.html):
+>    Accounts, Who used it, What to change, Rates. Nothing from either old
+>    page is dropped; the per-token-kind tables and the sources section are
+>    folded sections.
+>
+> 2. Two accounts. Every cap figure is per account, with its own reset and
+>    reading age; never one blended percentage. The room_left sum (99%) is
+>    replaced by "Most room: <account>". Time ranges are calendar ranges
+>    (24 h, 7 days, 30 days) and each account's reset is marked on the
+>    chart. "% of the cap" needs one account picked; each row still says
+>    what it cost its own account. Forecast per account, in its card.
+>    A reading older than an hour gets the orange warning.
+>    Check first: account b's latest reading is two days old (92%) and 287
+>    later 0% readings were dropped as stale. Find out whether that was a
+>    real reset the rule misread, and write what you find into the slice.
+>
+> 3. Who used it: one chart and one list, with Split by thread, project,
+>    agent kind, model, token kind, environment. Group a night run's
+>    sessions into one row that unfolds. Name a thread by its card title or
+>    outcome, never by its first prompt. Show the top rows and "Show all N".
+>
+> 4. One subject, one item. A problem or bug with a slice (the board data
+>    already carries `slice`) is not a card: it shows inside that slice, on
+>    the card and in the drawer, for planned and built slices. A built slice
+>    with an open problem is flagged on the Built line. "Problems with no
+>    slice yet" lists only the rest. A slice planned to fix a bug is
+>    labelled "Bug fix". Decide and write down how the plan sync and agents
+>    stop filing a second card for a slice's own problem (e.g. "Slice 504
+>    B5: ..."), and how the existing ones are folded in.
+>
+> 5. Suggestions with no saving in tokens, points or time go in the folded
+>    "N more with no saving figure yet" list.
+>
+> 6. Active work: the night-run card and the account chip (Slice 88's page
+>    part now has a mock: Active.dc.html, ActivePhone.dc.html).
+>
+> 7. Measures (Slice 92): Measures.dc.html and MeasuresPhone.dc.html are
+>    its mock, including test runs and test time. The mock wins over the
+>    slice's "no new visual value" line.
+>
+> 8. Phone: every page must match its phone artboard at 412 px wide, with
+>    the four tabs sticky at the top. Add e2e runs at that size.
+>
+> Same rules: the mock never removes scope; list every slice change with
+> old and new text; colours only from the config palette (new values are in
+> canvas.json notes.dark).
+
+Answers the same day, to three questions (phone test size; planning the config repo's side; the weekly-window range):
+"1- ok 2, ok, but you have to read the plan and check which parts is already planned and how this work is fit with the
+rest, then plan it 3- agreed". Slices: 93 (Usage), 94 (one subject, one item), 95 (phone), and Slices 88 and 92
+rewritten to their mocks.

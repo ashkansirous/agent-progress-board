@@ -22,7 +22,10 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
-| 92 | A Measures page: the numbers a measuring script reported, per agent and per night run | planned (new 2026-12-23, owner ask; starts after the owner's measuring script exists) | | | [slice](docs/plan/slices/92-measures-page.md) |
+| 95 | Every page matches its phone artboard at 412 px, with the tabs sticky at the top | planned (new 2026-12-23, owner's design refresh) | | | [slice](docs/plan/slices/95-phone-at-412.md) |
+| 94 | One subject, one item: a slice's problems show inside the slice | planned (new 2026-12-23, owner's design refresh) | | | [slice](docs/plan/slices/94-one-subject-one-item.md) |
+| 93 | One Usage page: accounts, who used it, what to change, rates | planned (new 2026-12-23, owner's design refresh; parts A to G) | | | [slice](docs/plan/slices/93-one-usage-page.md) |
+| 92 | A Measures page: the numbers a measuring script reported, per agent and per night run | planned (new 2026-12-23, owner ask; rewritten to its mock 2026-12-23; starts after the owner's measuring script exists) | | | [slice](docs/plan/slices/92-measures-page.md) |
 | 91 | The sync adopts a session-made slice card whose slice is still open, so its parts and checks show | planned | | | [slice](docs/plan/slices/91-adopt-session-slice-cards.md) |
 | 90 | The board holds no slice card the plan does not list as open | built (merged #317, server deployed; items 3 and 5 wait on the plugin update and a live read) | #317 | | [slice](docs/plan/slices/90-no-orphan-slice-cards.md) |
 | 88 | A night run shows every running session, with slice names and times the hooks saw | planned | | | [slice](docs/plan/slices/88-night-run-sessions-names-observed-times.md) |

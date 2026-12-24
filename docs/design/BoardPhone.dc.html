@@ -15,13 +15,14 @@ a{color:#9DBDFF}a:hover{color:#C7CDD8}
 button{font:inherit;color:inherit}
 </style>
 </helmet>
-<div style="position: relative; width: 390px; min-height: 4300px; box-sizing: border-box; background: #0E1014; color: #E8EAEE; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45">
+<div style="position: relative; width: 412px; min-height: 4300px; box-sizing: border-box; background: #0E1014; color: #E8EAEE; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45">
 <div style="max-width: 1240px; margin: 0 auto; padding: 16px 14px 40px; display: flex; flex-direction: column; gap: 22px">
 
-<nav aria-label="Views" style="display: flex; gap: 4px; padding: 4px; background: #171A21; border-radius: 12px; align-self: flex-start">
-<a href="#" aria-current="page" style="min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 9px; background: #2E3440; color: #E8EAEE; font-weight: 600; text-decoration: none">Board</a>
-<a href="#" style="min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 9px; color: #C7CDD8; font-weight: 500; text-decoration: none">Active work</a>
-<a href="#" style="min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 9px; color: #C7CDD8; font-weight: 500; text-decoration: none">Usage</a>
+<nav aria-label="Views" style="display: flex; gap: 4px; padding: 4px; background: #171A21; border-radius: 12px; position: sticky; top: 8px; z-index: 2; border: 1px solid #262B35">
+<a href="BoardPhone.dc.html" aria-current="page" style="min-height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9px; text-decoration: none; flex: 1; background: #2E3440; color: #E8EAEE; font-weight: 600">Board</a>
+<a href="ActivePhone.dc.html" style="min-height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9px; text-decoration: none; flex: 1; color: #C7CDD8; font-weight: 500">Active <span style="font-size: 12px; font-weight: 600; padding: 0 7px; border-radius: 999px; background: #E8EAEE; color: #0E1014">3</span></a>
+<a href="UsagePhone.dc.html" style="min-height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9px; text-decoration: none; flex: 1; color: #C7CDD8; font-weight: 500">Usage</a>
+<a href="MeasuresPhone.dc.html" style="min-height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9px; text-decoration: none; flex: 1; color: #C7CDD8; font-weight: 500">Measures</a>
 </nav>
 
 <header style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; justify-content: space-between">
@@ -132,6 +133,7 @@ button{font:inherit;color:inherit}
 <button onClick="{{ s.open }}" style="text-align: left; cursor: pointer; background: #1C2B4A; border: 1px solid #2E4473; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; opacity: {{ s.opacity }}">
 <span style="display: flex; align-items: center; gap: 8px; font-size: 11px"><span style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #9DBDFF">{{ s.num }}</span><span style="margin-left: auto; padding: 1px 8px; border-radius: 999px; font-weight: 600; background: #171A21; color: #C7CDD8; border: 1px solid #2E4473">{{ s.status }}</span></span>
 <span style="font-size: 15px; font-weight: 600">{{ s.title }}</span>
+<sc-if value="{{ s.hasIssues }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #C9A7FF">{{ s.issuesLine }}</span></sc-if>
 <sc-if value="{{ s.hasReopened }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #FFB672">{{ s.reopened }}</span></sc-if>
 <span aria-hidden="true" style="display: flex; gap: 3px">
 <sc-for list="{{ s.segs }}" as="g" hint-placeholder-count="5">
@@ -162,6 +164,7 @@ button{font:inherit;color:inherit}
 <button onClick="{{ u.open }}" style="text-align: left; cursor: pointer; background: #171A21; border: 1px solid #2E4473; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px">
 <span style="display: flex; align-items: center; gap: 8px; font-size: 11px"><span style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #9DBDFF">{{ u.num }}</span><span style="margin-left: auto; padding: 1px 8px; border-radius: 999px; font-weight: 700; background: #9DBDFF; color: #171A21">Built</span></span>
 <span style="font-size: 14px; font-weight: 600">{{ u.title }}</span>
+<sc-if value="{{ u.hasIssues }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #C9A7FF">{{ u.issuesLine }}</span></sc-if>
 <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #C7CDD8"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#C7CDD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M11 18h2"></path></svg>{{ u.checksLine }}</span>
 </button>
 </sc-for>
@@ -171,7 +174,7 @@ button{font:inherit;color:inherit}
 </sc-if>
 <sc-if value="{{ p.hasProblems }}" hint-placeholder-val="{{ true }}">
 <div style="display: flex; flex-direction: column; gap: 8px">
-<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Problems and bugs · {{ p.problemsCount }}</h3>
+<h3 style="margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #9AA3B2">Problems with no slice yet · {{ p.problemsCount }}</h3>
 <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px">
 <sc-for list="{{ p.problems }}" as="b" hint-placeholder-count="2">
 <button onClick="{{ b.open }}" style="text-align: left; cursor: pointer; background: {{ b.bg }}; border: 1px solid {{ b.bd }}; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
@@ -310,7 +313,7 @@ button{font:inherit;color:inherit}
 </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":4300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":412,"height":4300}}'>
 var CONFIG = {"theme": {"ground": "#0E1014", "card": "#171A21", "border": "#262B35", "text": "#E8EAEE", "muted": "#9AA3B2", "sub": "#C7CDD8", "track": "#262B35", "needBg": "#2A1C0E", "needBd": "#5A3712", "needFg": "#FFB672", "sliceBg": "#1C2B4A", "sliceBd": "#2E4473", "sliceFg": "#9DBDFF", "bugBg": "#3F1A1A", "bugBd": "#5E2A28", "bugFg": "#FF9B94", "probBg": "#2C1F45", "probBd": "#46336B", "probFg": "#C9A7FF", "nowBg": "#9DBDFF", "nowFg": "#0E1014", "doneFg": "#7FD8B4", "chip": "#232833", "tabBg": "#171A21", "tabOn": "#2E3440", "scrim": "rgba(0,0,0,0.55)", "shadow": "-12px 0 32px rgba(0,0,0,0.5)", "link": "#9DBDFF", "btnBg": "#E8EAEE", "btnFg": "#0E1014", "findBg": "#123631", "findBd": "#1F5249", "findFg": "#6FD8C9"}, "phone": true, "init": {"folded": {"notes": true}}};
 var T = CONFIG.theme;
 function S(label, state, x) { return Object.assign({ label: label, state: state }, x || {}); }
@@ -327,18 +330,18 @@ var PROJECTS = [
         alerts: [{ text: 'Review part A: over budget, 9 min of 6', tone: 'work' }, { text: 'Upload to the store: blocked on you', tone: 'owner' }] }
     ],
     planned: [
-      { id: 's12', num: 'Slice 12', title: 'App crashes on start', status: 'In progress', parts: [['A', 'd'], ['B', 'd'], ['C', 'a'], ['D', 'p'], ['E', 'p']], nowLine: 'Now: part C, fix the start-up race', checks: 3 },
+      { id: 's12', num: 'Slice 12', kind: 'Bug fix', issues: 2, title: 'App crashes on start', status: 'In progress', parts: [['A', 'd'], ['B', 'd'], ['C', 'a'], ['D', 'p'], ['E', 'p']], nowLine: 'Now: part C, fix the start-up race', checks: 3 },
       { id: 's13', num: 'Slice 13', title: 'Offline mode', status: 'Planned', parts: [['A', 'p'], ['B', 'p'], ['C', 'p'], ['D', 'p']], nowLine: 'Not started', checks: 5, reopened: 'Reopened by the docs: the plan now says planned' },
       { id: 's11', num: 'Slice 11', title: 'Share sheet', status: 'Parked', parts: [['A', 'd'], ['B', 'p'], ['C', 'p']], nowLine: 'Parked after part A', checks: 0 }
     ],
     loose: 22,
     built: [
       { id: 'b7', num: 'Slice 7', title: 'Audio in every language', checks: 2 },
-      { id: 'b8', num: 'Slice 8', title: 'Watering log', checks: 1 },
+      { id: 'b8', num: 'Slice 8', title: 'Watering log', checks: 1, issue: '1 open problem: a log row is lost after rotating the phone' },
       { id: 'b10', num: 'Slice 10', title: 'Dark theme', checks: 3 }
     ],
     problems: [
-      { id: 'p1', type: 'bug', what: 'App crashes on start on iOS 16', where: 'Found in the crash log of release 2.3.1, iPhone 8', slice: 'Slice 12 planned', planned: true },
+      { id: 'p3', type: 'bug', what: 'Share link opens a blank page on Android 12', where: 'Found by a device check on release 2.3.1', slice: 'No slice yet', planned: false },
       { id: 'p2', type: 'problem', what: 'Build fails on main: the lint step times out', where: 'Found by a slice build on the night run', slice: 'No slice yet', planned: false }
     ],
     findings: [
@@ -383,7 +386,7 @@ var DRAWERS = {
     ],
     checks: [['Export a 40-page note on the iPad', 'trying'], ['Export with no network', 'not']], checksHead: 'Checks · 2 not tried',
     links: ['Pull request #93', 'Slice file'], history: [['12:40', 'Started'], ['13:58', 'Blocked on you: sign in to the store console'], ['13:59', 'Over budget: Review part A']] },
-  s12: { kicker: 'Slice 12', kind: 'slice', title: 'App crashes on start', purpose: 'In progress · 2 of 5 parts done', meta: 'From the plan docs · synced 13:40',
+  s12: { kicker: 'Slice 12 · Bug fix', kind: 'slice', title: 'App crashes on start', purpose: 'In progress · 2 of 5 parts done', blocks: [{ head: 'Problems and bugs in this slice · 2 open', items: ['Bug: app crashes on start on iOS 16 (found in the crash log of release 2.3.1)', 'Problem: crash reporting misses cold starts (found while building part B)'] }], meta: 'From the plan docs · synced 13:40',
     parts: [['A · Reproduce on a device', 'd'], ['B · Add crash reporting', 'd'], ['C · Fix the start-up race', 'a'], ['D · Test on iOS 16 and 17', 'p'], ['E · Release 2.3.2', 'p']], partsHead: 'Parts · 2 of 5 done',
     checks: [['Cold start on the iPhone 8 with no network', 'not'], ['Start after an update from 2.3.0', 'not'], ['Start with 500 saved notes', 'not']], checksHead: 'Checks not tried on a device · 3',
     links: ['Slice file', 'Pull request #86'], history: [['Mon 16', 'Planned'], ['Tue 17 08:10', 'Part A done'], ['Tue 17 09:02', 'Part B done'], ['Tue 17 10:05', 'Part C started']] },
@@ -484,15 +487,15 @@ class Component extends DCLogic {
         hasPlanned: p.planned.length > 0 || p.loose > 0, plannedCount: p.planned.length,
         planned: p.planned.map(function (s) {
           var done = s.parts.filter(function (x) { return x[1] === 'd'; }).length;
-          return Object.assign({}, s, { opacity: s.status === 'Parked' ? '0.7' : '1', open: opener(s.id), hasReopened: !!s.reopened, reopened: s.reopened || '',
+          return Object.assign({}, s, { opacity: s.status === 'Parked' ? '0.7' : '1', open: opener(s.id), hasReopened: !!s.reopened, reopened: s.reopened || '', num: s.kind ? s.num + ' · ' + s.kind : s.num, hasIssues: !!s.issues, issuesLine: s.issues ? s.issues + ' open problems found in this slice' : '',
             partsLine: done + ' of ' + s.parts.length + ' parts',
             checksLine: s.checks ? s.checks + ' checks not tried on a device' : 'All checks tried',
             segs: s.parts.map(function (x) { return x[1] === 'd' ? { l: x[0], bg: T.sliceFg, fg: T.card, bd: T.sliceFg } : x[1] === 'a' ? { l: x[0], bg: T.card, fg: T.sliceFg, bd: T.sliceFg } : { l: x[0], bg: 'transparent', fg: T.muted, bd: T.sliceBd }; }) });
         }),
         hasLoose: p.loose > 0, looseLine: p.loose + ' checks with no open slice', openLoose: function () {},
-        hasBuilt: p.built.length > 0, builtOpen: builtOpen, builtChevron: builtOpen ? '90deg' : '0deg', builtLine: 'Built · ' + p.built.length + ' (code merged, checks not tried)',
+        hasBuilt: p.built.length > 0, builtOpen: builtOpen, builtChevron: builtOpen ? '90deg' : '0deg', builtLine: 'Built · ' + p.built.length + ' (code merged, checks not tried)' + (p.built.some(function (u) { return u.issue; }) ? ' · 1 with an open problem' : ''),
         toggleBuilt: function () { var d = Object.assign({}, st.builtOpen); d[p.id] = !builtOpen; self.setState({ builtOpen: d }); },
-        built: p.built.map(function (u) { return Object.assign({}, u, { checksLine: u.checks === 1 ? '1 check not tried on a device' : u.checks + ' checks not tried on a device', open: opener(u.id) }); }),
+        built: p.built.map(function (u) { return Object.assign({}, u, { checksLine: u.checks === 1 ? '1 check not tried on a device' : u.checks + ' checks not tried on a device', hasIssues: !!u.issue, issuesLine: u.issue || '', open: opener(u.id) }); }),
         hasProblems: p.problems.length > 0, problemsCount: p.problems.length,
         problems: p.problems.map(function (b) { var bug = b.type === 'bug'; return Object.assign({}, b, { kind: bug ? 'Bug' : 'Problem', bg: bug ? T.bugBg : T.probBg, bd: bug ? T.bugBd : T.probBd, fg: bug ? T.bugFg : T.probFg,
           sliceBg: b.planned ? T.card : 'transparent', sliceFg: b.planned ? T.text : (bug ? T.bugFg : T.probFg), sliceBorder: b.planned ? 'solid' : 'dashed', open: opener(b.id) }); }),

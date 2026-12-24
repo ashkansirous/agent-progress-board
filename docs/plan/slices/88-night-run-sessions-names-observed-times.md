@@ -2,7 +2,7 @@
 
 *Planned 2026-12-09.*
 
-**Touches:** `plugin/scripts/report-progress.mjs`, `plugin/scripts/report-progress.test.mjs`, `plugin/hooks/hooks.json`, `plugin/scripts/hooks/work-steps.mjs` (new), `plugin/scripts/hooks/work-steps.test.mjs` (new), `plugin/scripts/hooks/goal-reminder.mjs`, `plugin/scripts/hooks/session-done.mjs`, `plugin/scripts/hooks/background-agents.mjs`, `plugin/scripts/hooks/hooks.test.mjs`, `plugin/skills/agent-board/SKILL.md`, `plugin/CLAUDE.md`, `plugin/.claude-plugin/plugin.json`, `src/domain/item.ts`, `src/domain/stepTypes.ts`, `src/domain/steps.ts`, `src/domain/boardGroups.ts`, `src/domain/docSync.ts`, `src/application/board.ts`, `src/mcp/schemas.ts`, `src/mcp/instructions.ts`, `src/mcp/tools.ts`, `migrations/*`, `web/src/ActiveCard.tsx`, `web/src/stepsView.tsx`, `web/src/stepsText.ts`, `web/src/strings.ts`, `web/src/cards.ts`, `web/src/model.ts`, `test/pluginRules.test.ts`, `CLAUDE.md`, `docs/plan/slices/88-night-run-sessions-names-observed-times.md`
+**Touches:** `plugin/scripts/report-progress.mjs`, `plugin/scripts/report-progress.test.mjs`, `plugin/scripts/usage-tick.mjs`, `plugin/hooks/hooks.json`, `plugin/scripts/hooks/work-steps.mjs` (new), `plugin/scripts/hooks/work-steps.test.mjs` (new), `plugin/scripts/hooks/goal-reminder.mjs`, `plugin/scripts/hooks/session-done.mjs`, `plugin/scripts/hooks/background-agents.mjs`, `plugin/scripts/hooks/hooks.test.mjs`, `plugin/skills/agent-board/SKILL.md`, `plugin/CLAUDE.md`, `plugin/.claude-plugin/plugin.json`, `src/domain/item.ts`, `src/domain/upsert.ts`, `src/domain/stepTypes.ts`, `src/domain/steps.ts`, `src/domain/boardGroups.ts`, `src/domain/docSync.ts`, `src/application/board.ts`, `src/infrastructure/d1Repository.ts`, `src/api/boardDto.ts`, `src/mcp/schemas.ts`, `src/mcp/instructions.ts`, `src/mcp/tools.ts`, `migrations/*`, `web/src/ActiveCard.tsx`, `web/src/ActivePage.tsx`, `web/src/active.css`, `web/src/stepsView.tsx`, `web/src/stepsText.ts`, `web/src/strings.ts`, `web/src/cards.ts`, `web/src/model.ts`, `test/pluginRules.test.ts`, `test/upsert.test.ts`, `e2e/active.spec.ts`, `e2e/activeFixture.ts`, `CLAUDE.md`, `docs/plan/slices/88-night-run-sessions-names-observed-times.md`
 
 ## Why
 
@@ -37,6 +37,10 @@ Grounding, read 2026-12-09 from `origin/main` and the live board:
   plugin hooks can run `"async": true`. **Not documented:** the name of the field that holds the skill's name, and
   whether hooks run in `claude -p` (nothing says they don't). Item 1 below reads both from a real run.
 
+Read 2026-12-23 (design refresh): items store no account (only usage samples and cap readings do), and
+`plugin/scripts/report-progress.mjs` sends none. The plugin already has the `account` option and
+`accountOf` in `plugin/scripts/usage-tick.mjs` turns it into a label.
+
 ## Decisions (owner, RefineScope 2026-12-09: "agree with all")
 
 1. Every session that is running now is lit as Running inside the night card, and clicking a row opens that
@@ -44,6 +48,8 @@ Grounding, read 2026-12-09 from `origin/main` and the live board:
 2. The tidy-up, plan cleanup and feedback loop sessions each get their own card, opened from their row.
 3. Planned work always reads "Slice N: <title>", on the night row and at the top of the slice card. Work with no
    slice says what it is in plain words ("Plan tidy-up 1"). The night card's type reads "Night run", not "Unplanned".
+   (For the top of the slice card, the mock of 2026-12-23 supersedes this: the number is the card's kind label
+   "Slice N" above the title. The night rows keep "Slice N: <title>".)
 4. One row per slice; a second try is a small "try 2" mark on that row.
 5. Hooks record the times (owner, same day: use hooks when the agents use skills, so switching between kinds of
    work shows, and when an agent starts on something or finishes the slice).
@@ -92,22 +98,33 @@ Desk decisions (decided by the planning session, 2026-12-09):
    made from `tool_use_id`. PostToolUse and PostToolUseFailure on the same matcher, and SubagentStop for a
    background agent: set it done, observed. The existing `agent-<id>` row and this row are one row, not two
    (`background-agents.mjs`). All sends go through `sendCardReport`; labels pass `maskSecrets`.
-7. [ ] **Page: the night card.** Type label "Night run"; every active row shows Running; a row with `card` is a
-   link to that card and shows the linked card's current active step as a second line; the note ("try 2") shows as
-   a small mark beside the label. Values from `docs/design/`.
-8. [ ] **Page: the slice number in the header.** `ActiveCard` and the drawer show "Slice N: <title>" for a slice
-   card, using `splitSliceTitle`; no change for a title that already starts with "Slice N".
+7. [ ] **Page: the night card**, as in *Design*. One card above the task cards: the meta line, the heading "Night
+   run · started …", the count line, then one row per slice or tidy-up session in one of four states (running, done,
+   parked, next). Every active row is lit with a turning ring and shows the linked card's current active step and
+   its time; a row with `card` is a link to that card; on a row that is not blocked the step's note is the small
+   mark ("try 2"); on a blocked row the note is the parked reason. The type label reads "Night run".
+8. [ ] **Page: the slice number on the card.** `ActiveCard` and the drawer show the kind label "Slice N" (the
+   number from `splitSliceTitle` or the slice key) in place of the bare type, and "Task" for work with no slice; the
+   title stays as stored.
 9. [ ] **Docs.** `plugin/skills/agent-board/SKILL.md` and `plugin/CLAUDE.md`: the two variables, the `Board step:`
    line, what the hooks now record, and that a late report can no longer change those times. Root `CLAUDE.md`: the
    one-copy rules added here. Plugin version bumped.
+10. [ ] **A card carries its account.** `report_progress` takes an optional `account` (the schema already used by
+    the usage tools: a short label, never an email or id); it is stored on the item (a migration), the newest report
+    that names one wins, and the board data returns it. `report-progress.mjs` and the card hooks send
+    `accountOf()` with every card report, and `goal-reminder.mjs` sends it once when it binds a card that the
+    session reported straight over MCP. A report without a label changes nothing. Tests for the upsert and the
+    plugin.
+11. [ ] **Page: the account chip.** Active work task cards and the night card show "account <label>" in the meta
+    line; no chip for an item with none.
 
 ## Verification
 
 - `npm run lint`, `npm run typecheck`, `npm test` and `npm run test:e2e` green, with the new reporter, hook and
-  page tests.
+  page tests (the four night row states, the counts line, the row link, the kind label and the account chip).
 - After the pipeline's deploy, a real session started with `AGENT_BOARD_CARD` set to a made-up task key that calls
   one skill and one agent: `get_item` shows the card and both rows with `started_source` and `done_source`
-  `observed` and different times. Record the sources and durations here (no item text).
+  `observed` and different times, and the card's account. Record the sources and durations here (no item text).
 - Three single-step reports with three step ids against that card: `get_item` shows three active steps; the page
   shows "3 running" and each row opens its card.
 
@@ -115,3 +132,33 @@ Desk decisions (decided by the planning session, 2026-12-09):
 
 The night driver and the briefs that send these reports live in the owner's config repo, planned there as its own
 slice, which starts after this one is live.
+
+#### Design (Active mocks: `Active.dc.html`, `ActiveDark.dc.html`, `ActivePhone.dc.html`, added 2026-12-23)
+
+Three frames (desktop light, desktop dark, phone 412). Lines from the sections table in `docs/design/README.md` (the same in all three): h1 32, Night run 41, task card h2 57, checks 98. No palette key is added. Names and times in the mock are made up.
+
+- **Night card (item 7).** `card` with 1px `hairline`, radius 14px, padding 16px 18px, gap 10px. Meta line 12px `muted`, gap 6px 8px: project (600, `text`), "Night run" (700, upper case, letter spacing 0.05em, `sliceFg`), chips for environment and "account default" (padding 1px 8px, radius 6px, `chipBg`/`sub`), "last activity 1 min ago" at the right. h2 18px/700 "Night run · started Tue 22 Dec, 23:30" (from the card's `created_at`). Count line 14px/600 `sliceFg` "3 running " then 400 `sub` "· 1 done · 1 parked · 1 next · tap a row to open its own card" (a count of 0 is left out).
+- **Rows (item 7).** A list with a 1px `hairline` top border, padding top 8px, gap 2px. Each row a link, min height 48px, wrapping, gap 2px 10px, padding 6px 10px, radius 8px; title `flex: 1 1 200px`.
+  - Running: `sliceBg`, an 18px ring (viewBox 28, radius 11, `sliceFg` 3px, dash 20 59, one turn in 1.4s, still under reduced motion), title 600, at the right 12px/600 `sliceFg` "Running · Build part B · 26 min" (no step: "Running · 4 min").
+  - Mark: "try 2" 11px/700, padding 1px 7px, pill, `needBg`/`needFg`, beside the title.
+  - Done: a 10px filled dot `doneFg`, title 400, "Done · 48 min · finished 02:10" `doneFg`.
+  - Parked (a blocked step): a hollow ring `needFg`, "Parked · the review failed twice" `needFg`.
+  - Next (a pending step): a hollow ring `muted`, "Next" `muted`.
+- **Row names.** "Slice 9: Export to PDF", "Slice 14: Audio in every language", "Plan tidy-up 1".
+- **Task card head (items 8, 11).** Meta line 12px: project, the kind label (700, upper case; "Slice 9" in `sliceFg`, "Task" in `muted`), chips for environment, model (JetBrains Mono 11px, padding 2px 8px) and "account default", "last activity …" at the right. h2 18px/700 is the title ("Implement Slice 9: export to PDF"). The agent chip the card has today is not drawn and stays.
+- **Not changed here.** The step tree, progress line, bar and checks on the task cards are as built. The fourth tab is Slice 92's; sticky tabs and phone widths are Slice 95's.
+
+New strings (English only): "Night run", "Night run · started {time}", "{n} running", "{n} done", "{n} parked", "{n} next", "tap a row to open its own card", "Running", "Done", "Parked", "Next", "finished {time}", "account {label}", "Task", "Slice {number}".
+
+**Plan changed to match the mock (2026-12-23):** items 7 and 8 rewritten, items 10 and 11 added; see the list below.
+
+## Changed 2026-12-23 (design refresh)
+
+1. Decision 3 (kept, with a note). Old: "Planned work always reads "Slice N: <title>", on the night row and at the top of the slice card." New, added after it: "For the top of the slice card, the mock of 2026-12-23 supersedes this: the number is the card's kind label "Slice N" above the title. The night rows keep "Slice N: <title>"." Mock line: `kind: 'Slice 9'` with `title: 'Implement Slice 9: export to PDF'`.
+2. Work item 7. Old: "**Page: the night card.** Type label "Night run"; every active row shows Running; a row with `card` is a link to that card and shows the linked card's current active step as a second line; the note ("try 2") shows as a small mark beside the label. Values from `docs/design/`." New: "**Page: the night card**, as in *Design*. One card above the task cards: the meta line, the heading "Night run · started …", the count line, then one row per slice or tidy-up session in one of four states (running, done, parked, next). Every active row is lit with a turning ring and shows the linked card's current active step and its time; a row with `card` is a link to that card; on a row that is not blocked the step's note is the small mark ("try 2"); on a blocked row the note is the parked reason. The type label reads "Night run"." Mock line: "Running · Build part B · 26 min" (at the right of the row, not a second line), "Done · 48 min · finished 02:10", "Parked · the review failed twice", "Next".
+3. Work item 8. Old: "**Page: the slice number in the header.** `ActiveCard` and the drawer show "Slice N: <title>" for a slice card, using `splitSliceTitle`; no change for a title that already starts with "Slice N"." New: "**Page: the slice number on the card.** `ActiveCard` and the drawer show the kind label "Slice N" (the number from `splitSliceTitle` or the slice key) in place of the bare type, and "Task" for work with no slice; the title stays as stored." Mock line: as change 1.
+4. Work item 10 (new). Old: none. New: "**A card carries its account.**" (the plugin sends the label, the server stores and returns it). Mock: `notes.activeNote` "Cards show which account they run on."
+5. Work item 11 (new). Old: none. New: "**Page: the account chip.**" Mock line: "account {{ c.account }}".
+6. Verification. Old: "`npm run lint`, `npm run typecheck`, `npm test` and `npm run test:e2e` green, with the new reporter, hook and page tests." New: the same plus "(the four night row states, the counts line, the row link, the kind label and the account chip)", and the live check also reads "the card's account".
+7. Touches. Old: without the files below. New, added: `plugin/scripts/usage-tick.mjs`, `src/domain/upsert.ts`, `src/infrastructure/d1Repository.ts`, `src/api/boardDto.ts`, `web/src/ActivePage.tsx`, `web/src/active.css`, `test/upsert.test.ts`, `e2e/active.spec.ts`, `e2e/activeFixture.ts`.
+8. Added to Why: the 2026-12-23 reading that items store no account. Added: the `#### Design` subsection. Old: none.

@@ -389,6 +389,25 @@ describe('Stop, SubagentStop and UserPromptSubmit (session-done)', () => {
     assert.equal(startContext(start, env, root, NOW), '');
   });
 
+  test('a background agent of an orchestrator session is told no row id: no row was put on the card for it', async () => {
+    const { board, root, env, input } = await setup([]);
+    withCard(root, { steps: [{ id: 's1', label: 'Write text', state: 'active' }] });
+    const start = input('SubagentStart', { agent_id: 'a9' });
+    board.server.close();
+    assert.ok(startContext(start, env, root, NOW).includes('agent-a9'), 'the same session without the mark gets the text');
+    markOrchestrator('sess-1', root);
+    assert.equal(readGoal('sess-1', root, NOW).closed, false, 'the card is still open');
+    assert.equal(startContext(start, env, root, NOW), '');
+  });
+
+  test('the helper is told that a brief with `Board parent:` and `Board step:` wins over its own row, and `none` means no report', async () => {
+    const { board, root, env, input } = await setup([]);
+    withCard(root, { steps: [{ id: 's1', label: 'Write text', state: 'active' }] });
+    board.server.close();
+    const text = JSON.parse(startContext(input('SubagentStart', { agent_id: 'a9' }), env, root, NOW)).hookSpecificOutput.additionalContext;
+    assert.ok(text.endsWith('If your brief names both a "Board parent:" key and a "Board step:", they win: report on that key with that step as under_step, not on this row. If it says "Board parent: none", report nothing.'));
+  });
+
   test('the place recorded at start holds after the session moves on; a failed send keeps the place', async () => {
     const root = folder();
     const env = envFor('http://127.0.0.1:1', root);

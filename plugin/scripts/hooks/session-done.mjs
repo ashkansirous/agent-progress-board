@@ -5,7 +5,7 @@
 //   marked done "Session stopped", unless a background agent's record changed in the last 10 minutes: then the
 //   card stays in_progress with the note "background agents running" and one step per agent.
 // - SubagentStart: the agent's place (the step running now) is recorded, its row is sent, and its helper is told its
-//   card key and row id (additionalContext).
+//   card key and row id (additionalContext). An orchestrator session puts no row on a card, so its helper is told none.
 // - SubagentStop: the finished agent's step turns done (only when the list changed).
 // - UserPromptSubmit: a card closed by Stop is reopened ("Session resumed").
 // - Stop and UserPromptSubmit (not SubagentStop): the `<project>/waiting-<id>` waiting item of this session (key from
@@ -312,9 +312,11 @@ export function startContext(input, env, root, now = Date.now()) {
   const agentId = typeof input.agent_id === 'string' ? input.agent_id : '';
   // A closed card takes no more reports: the helper is not told to report under it (Slice 47 4l).
   if (!goal || !goal.key || goal.closed || !agentId || !resolveConfig(env) || isForegroundAgent(input, agentId)) return '';
+  // An orchestrator's hooks put no agent row on a card (`updateCard`), so its helper follows only its brief.
+  if (isOrchestrator(id, { root, now })) return '';
   const row = agentRowId(agentId);
   const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'report-progress.mjs');
-  const text = `Board card: key "${goal.key}". Your own row on it is the step with id "${row}". To show your steps there, report them with under_step "${row}" (the board's report_progress tool with key, under_step and steps, or: node "${script}" --key "${goal.key}" --steps "a|b|c" --under-step "${row}"). Do not report any other step or open a card of your own.`;
+  const text = `Board card: key "${goal.key}". Your own row on it is the step with id "${row}". To show your steps there, report them with under_step "${row}" (the board's report_progress tool with key, under_step and steps, or: node "${script}" --key "${goal.key}" --steps "a|b|c" --under-step "${row}"). Do not report any other step or open a card of your own. If your brief names both a "Board parent:" key and a "Board step:", they win: report on that key with that step as under_step, not on this row. If it says "Board parent: none", report nothing.`;
   return JSON.stringify({ hookSpecificOutput: { hookEventName: EVENT.subagentStart, additionalContext: text } });
 }
 

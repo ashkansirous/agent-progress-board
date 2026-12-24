@@ -77,6 +77,8 @@ the known ids and creates no card; `chats` is always known (Slice 89).
 - **The CLI.** `plugin/scripts/report-progress.mjs` sends one report from a script (`--key` or `--slice`, `--title`,
   `--steps "a|b|c"` or `--steps-file <path>`, `--step-active`, `--step-done`, `--tool mark_done`); its header lists every
   flag. A steps file is JSON: `{ "agent": "..", "steps": [{ "label": "..", "note": "..", "needsTouch": [".."] }] }`.
+  With `--key` and no `--project`, the project sent is the key's part before the first `/`, so a helper working in
+  another repo can report on its caller's card.
 
 ### Token usage and cap readings from the plugin (Slice 22)
 
@@ -350,6 +352,9 @@ at most 200 steps in all, at most 4 levels, and any number may be `active` at on
   The hook returns the helper its card key and its row id as `additionalContext`, so the helper runs
   `node report-progress.mjs --key <card key> --steps "a|b|c" --under-step agent-<agent id>` (the reporter
   CLI's `--under-step`; other clients send `steps` with `under_step`) from its first step: the row exists by then.
+  A helper whose brief names both a `Board parent:` key and a `Board step:` reports on that key with that step as
+  `under_step` instead, and one whose brief says `Board parent: none` reports nothing. An orchestrator session's
+  helper is told no row id, because no row is put on a card for it.
   The hooks send the row without `children`, so the board keeps what the helper reported under it. Over 200
   steps (nested ones count) the oldest finished agents are dropped first.
   Other work (a long build) that is not a background agent keeps its step `active`, with a note, until it finishes.

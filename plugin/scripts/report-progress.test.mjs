@@ -181,6 +181,23 @@ describe('report-progress CLI', () => {
     });
   });
 
+  test('--key names its own project, so a helper in another repo can report on it (Slice 715)', async () => {
+    const board = await startFakeBoard(replyOk);
+    await runNode(SCRIPT, ['--key', 'other-app/slice-4', '--steps', 'A|B', '--under-step', 's1'], envFor(board.url, stateFolder()));
+    board.server.close();
+    assert.equal(board.requests[0].body.params.arguments.project, 'other-app');
+  });
+
+  test('--project still wins over the key, and --slice keeps the folder\'s project (Slice 715)', async () => {
+    const board = await startFakeBoard(replyOk);
+    const env = envFor(board.url, stateFolder());
+    await runNode(SCRIPT, ['--key', 'other-app/slice-4', '--project', 'third-app'], env);
+    await runNode(SCRIPT, ['--slice', '4'], env);
+    board.server.close();
+    const sent = board.requests.map((request) => request.body.params.arguments);
+    assert.deepEqual(sent.map((args) => [args.key, args.project]), [['other-app/slice-4', 'third-app'], ['demo-app/slice-4', 'demo-app']]);
+  });
+
   test('--outcome is sent as the outcome field of the report (Slice 41)', async () => {
     const board = await startFakeBoard(replyOk);
     await runNode(SCRIPT, ['--key', 'demo-app/task-a1', '--type', 'unplanned', '--title', 'Refine', '--outcome', 'A plan with slices'], envFor(board.url, stateFolder()));

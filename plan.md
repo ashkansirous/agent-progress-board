@@ -22,6 +22,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
+| 96 | A helper's rows survive other reports, and `--key` works outside a git repo | planned (new 2026-12-26) | | | [slice](docs/plan/slices/96-helper-rows-and-key.md) |
 | 95 | Every page matches its phone artboard at 412 px, with the tabs sticky at the top | planned (new 2026-12-23, owner's design refresh) | | | [slice](docs/plan/slices/95-phone-at-412.md) |
 | 94 | One subject, one item: a slice's problems show inside the slice | planned (new 2026-12-23, owner's design refresh) | | | [slice](docs/plan/slices/94-one-subject-one-item.md) |
 | 93 | One Usage page: accounts, who used it, what to change, rates | planned (new 2026-12-23, owner's design refresh; parts A to G) | | | [slice](docs/plan/slices/93-one-usage-page.md) |

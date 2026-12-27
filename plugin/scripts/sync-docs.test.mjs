@@ -30,8 +30,9 @@ function byKey(items) {
 
 // A board in miniature: it keeps `held` (key -> hash, the project's doc-sync set), answers list_synced from it page by page
 // and applies apply_batch to it (an upsert stores the item's hash, a close removes the key), like the real board's tools.
-// `failAt` is the 1-based number of the apply_batch call that answers an error (nothing applied).
-function startFakeBoard({ held = {}, failAt = 0 } = {}) {
+// `failAt` is the 1-based number of the apply_batch call that answers an error (nothing applied); `refuse` (key -> reason)
+// makes a call that holds such a key fail whole, naming the first one, as the board does.
+function startFakeBoard({ held = {}, failAt = 0, refuse = {} } = {}) {
   const requests = [];
   const state = new Map(Object.entries(held));
   let batches = 0;
@@ -60,6 +61,8 @@ function startFakeBoard({ held = {}, failAt = 0 } = {}) {
       if (params.name !== 'apply_batch') return reply(res, `unknown tool ${params.name}`, true);
       batches += 1;
       if (batches === failAt) return reply(res, 'board down', true);
+      const refusedKey = params.arguments.operations.map((operation) => operation.item?.key ?? operation.key).find((key) => refuse[key]);
+      if (refusedKey) return reply(res, `field operations: ${refusedKey} is refused: ${refuse[refusedKey]}`, true);
       return reply(res, applyBatch(params.arguments));
     });
   });
@@ -489,6 +492,87 @@ describe('snapshot items', () => {
     assert.equal(result.ok, false);
     assert.equal(result.sent, 2);
     assert.deepEqual([result.totals.created, result.totals.closed, result.totals.raced], [3, 4, 1]);
+  });
+
+  const RETYPE = 'type: the stored card is an unplanned item the documents do not own';
+  const upsertOf = (key, extra = {}) => ({ op: 'upsert', item: { key, project: PROJECT, type: 'slice', title: key, status: 'open', ...extra } });
+  const keysOf = (operations) => operations.map((operation) => operation.item?.key ?? operation.key);
+
+  // A board as one function: `errors` (key -> the board's message) refuses a whole call that holds such a key, the first one named.
+  function refusingCall(errors) {
+    const calls = [];
+    const call = async (_config, _name, { operations }) => {
+      calls.push(keysOf(operations));
+      const bad = keysOf(operations).find((key) => errors[key]);
+      return bad ? { ok: false, error: `tool error: ${errors[bad]}` } : { ok: true, data: { created: operations.length } };
+    };
+    return { call, calls };
+  }
+
+  test('one refused item: the others are applied, the key and reason are printed, and the next sync tries it again (Slice 110)', async (t) => {
+    const refuse = { 'demo-app/slice-7': RETYPE };
+    const board = await startFakeBoard({ refuse });
+    t.after(() => board.server.close());
+    const env = { AGENT_BOARD_URL: board.url, AGENT_BOARD_TOKEN: 't' };
+    const root = bigPlanRoot(120);
+    const result = await runSync(['--root', root, '--project', PROJECT], env);
+    assert.equal(result.code, 0);
+    assert.equal(board.state.size, 119, 'the rest of its call and the later calls went through');
+    assert.ok(result.stderr.includes(`sync-docs: demo-app/slice-7 refused by the board, not applied (${RETYPE})`), result.stderr);
+    assert.doesNotMatch(result.stderr, /apply_batch skipped/);
+    assert.match(result.stdout, /items=120 created=119 updated=0 closed=0 unchanged=0 batches=3 refused=1 rows=/);
+    delete refuse['demo-app/slice-7'];
+    const next = await runSync(['--root', root, '--project', PROJECT], env);
+    assert.equal(board.state.size, 120);
+    assert.match(next.stdout, /created=1 updated=0 closed=0 unchanged=119 batches=1 rows=/);
+  });
+
+  test('sendChunks drops two refused operations of one chunk, a refused close too, and sends the rest and the later chunks', async () => {
+    const { call, calls } = refusingCall({ 'd/slice-1': `field operations: d/slice-1 is refused: ${RETYPE}`, 'd/slice-3': 'field operations: no item d/slice-3' });
+    const chunks = [[upsertOf('d/slice-1'), upsertOf('d/slice-2'), { op: 'close', key: 'd/slice-3' }], [upsertOf('d/slice-4')]];
+    const result = await sendChunks({}, PROJECT, chunks, call);
+    assert.equal(result.ok, true);
+    assert.deepEqual([result.sent, result.totals.created], [2, 2]);
+    assert.deepEqual([...result.refused.keys()], ['d/slice-1', 'd/slice-3']);
+    assert.equal(result.refused.get('d/slice-1'), RETYPE);
+    assert.deepEqual(calls.at(-2), ['d/slice-2']);
+    assert.deepEqual(calls.at(-1), ['d/slice-4']);
+  });
+
+  test('sendChunks matches a refused key exactly: a key that starts with it stays', async () => {
+    const { call, calls } = refusingCall({ 'd/slice-1': `field operations: d/slice-1 is refused: ${RETYPE}` });
+    const result = await sendChunks({}, PROJECT, [[upsertOf('d/slice-12'), upsertOf('d/slice-1'), upsertOf('d/slice-1/waiting')]], call);
+    assert.deepEqual([...result.refused.keys()], ['d/slice-1']);
+    assert.deepEqual(calls.at(-1), ['d/slice-12', 'd/slice-1/waiting']);
+  });
+
+  test('sendChunks drops the slice whose nested check or part is refused, and names both keys', async () => {
+    const operations = [upsertOf('d/slice-1', { checks: [{ key: 'd/slice-1/check-a', title: 't' }] }), upsertOf('d/slice-2', { parts: [{ letter: 'B', title: 't', done: false }] }), upsertOf('d/slice-3')];
+    const errors = ['d/slice-1/check-a', 'd/slice-2/part-B'].map((key) => ({ ok: false, error: `tool error: field operations: ${key} is refused: ${RETYPE}` }));
+    const result = await sendChunks({}, PROJECT, [operations], async () => errors.shift() ?? { ok: true, data: { created: 1 } });
+    assert.equal(result.totals.created, 1);
+    assert.deepEqual([...result.refused], [['d/slice-1', `d/slice-1/check-a: ${RETYPE}`], ['d/slice-2', `d/slice-2/part-B: ${RETYPE}`]]);
+  });
+
+  test('sendChunks holds back an item that names a refused key as its parent, in the same chunk or a later one, and lists it', async () => {
+    const { call, calls } = refusingCall({ 'd/slice-1': `field operations: d/slice-1 is refused: ${RETYPE}` });
+    const child = (key) => upsertOf(key, { type: 'bug', parent_key: 'd/slice-1' });
+    const result = await sendChunks({}, PROJECT, [[child('d/bug-1'), upsertOf('d/slice-1'), upsertOf('d/slice-2')], [child('d/bug-2')]], call);
+    assert.equal(result.ok, true);
+    assert.deepEqual(calls.at(-1), ['d/slice-2'], 'a chunk with nothing left is not sent');
+    assert.deepEqual([...result.refused.keys()], ['d/slice-1', 'd/bug-1', 'd/bug-2']);
+    assert.match(result.refused.get('d/bug-2'), /parent d\/slice-1/);
+  });
+
+  test('sendChunks stops at a failure that is not a refusal of a key in the chunk, also after a refusal', async () => {
+    for (const error of ['timeout', 'HTTP 503', 'tool error: internal error', 'tool error: field operations: d/slice-99 is refused: x', 'tool error: field operations: at most 200 items per call after parts and checks, got 201']) {
+      const calls = [];
+      const result = await sendChunks({}, PROJECT, [[upsertOf('d/slice-1')], [upsertOf('d/slice-2')]], async (_c, _n, args) => { calls.push(args); return { ok: false, error }; });
+      assert.deepEqual([result.ok, result.error, result.sent, result.refused?.size, calls.length], [false, error, 0, 0, 1]);
+    }
+    const answers = [{ ok: false, error: 'tool error: field operations: d/slice-1 is refused: x' }, { ok: false, error: 'timeout' }];
+    const mixed = await sendChunks({}, PROJECT, [[upsertOf('d/slice-1'), upsertOf('d/slice-2')], [upsertOf('d/slice-3')]], async () => answers.shift());
+    assert.deepEqual([mixed.ok, mixed.error, [...mixed.refused.keys()]], [false, 'timeout', ['d/slice-1']]);
   });
 
   test('nested bullets fold into their parent check; the hash stays on the first line', () => {

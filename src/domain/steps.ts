@@ -660,7 +660,8 @@ function carriedRows(stored: readonly Step[], matched: ReadonlySet<Step>, sent: 
   // A stored step this report no longer lists is dropped; its carried rows stay, at this level (the closest kept ancestor).
   // One a flat resend moved below another step is not dropped: it is placed there by id.
   const resent = new Set(explicitIds(sent));
-  const here = stored.filter((step) => isCarried(step, carry, resent));
+  // a stored row the report's own step stands for (matched by label) is that step, not a second row
+  const here = stored.filter((step) => isCarried(step, carry, resent) && !matched.has(step));
   const orphans = stored.filter((step) => !isCarried(step, carry, resent) && !matched.has(step) && !resent.has(step.id)).flatMap((step) => orphanedRows(step, carry, resent));
   const seen = new Set(here.map((row) => row.id));
   // a carried row id is carried once at a level (review 3 finding 4)

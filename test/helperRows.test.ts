@@ -92,6 +92,15 @@ describe("a helper's rows survive other reports (Slice 96)", () => {
     expect(find(next, "agent-h1")).toBeUndefined(); // the hook no longer sends it
   });
 
+  it("an id-less step with the label of a stored marked row is that row, not a second one (plain and hook path)", () => {
+    const marked = store(sessionWithHelper(), { under_step: "brief", steps: [{ label: "Review", state: StepState.Active }] }, LATER);
+    const sent = [{ id: "brief", label: "Brief", state: StepState.Active, children: [{ label: "Review", state: StepState.Done }] }];
+    for (const source of [undefined, "hook"]) {
+      const next = store(marked, { steps: sent, ...(source ? { source } : {}) }, LATER);
+      expect(find(next, "brief")!.children.filter((child) => child.label === "Review")).toHaveLength(1);
+    }
+  });
+
   it("a marked row whose parent step is dropped moves to the closest kept ancestor", () => {
     const base = normalizeSteps([{ id: "top", label: "Top", state: StepState.Active, children: [leaf("mid", StepState.Active)] }, leaf("other", StepState.Pending)], { now: NOW })!;
     const marked = store(base, { under_step: "mid", steps: [leaf("w2", StepState.Active)] }, LATER);

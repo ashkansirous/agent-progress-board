@@ -1,12 +1,12 @@
 ### Slice 96 — A helper's rows survive other reports, and `--key` works outside a git repo
 
-*Planned 2026-12-26 (ClaudeSkills Slice 595 item 10, seen in a Slice 715 session).*
+*In progress (claimed).*
 
 **Untried:** none
 
 **Analytics:** none: nothing a user taps or sees changes, only which rows are kept
 
-**Touches:** `src/domain/steps.ts` (over 20 lines), `src/domain/stepTypes.ts` (under 20 lines), `src/domain/upsert.ts` (under 20 lines), `test/helperRows.test.ts` (new), `plugin/scripts/report-progress.mjs` (under 20 lines), `plugin/scripts/report-progress.test.mjs` (under 20 lines), `docs/clients.md` (under 20 lines)
+**Touches:** `src/domain/steps.ts` (over 20 lines), `src/domain/stepTypes.ts` (under 20 lines), `src/domain/upsert.ts` (under 20 lines), `test/helperRows.test.ts` (new), `plugin/scripts/report-progress.mjs` (under 20 lines), `plugin/scripts/report-progress.test.mjs` (under 20 lines), `docs/clients.md` (under 20 lines), `plugin/scripts/hooks/session-done.mjs` (under 20 lines), `plugin/scripts/hooks/hooks.test.mjs` (under 20 lines), `plugin/CLAUDE.md` (under 20 lines)
 
 **Migrations:** none
 
@@ -34,6 +34,8 @@ Read 2026-12-26 on `origin/main` (`a11cbf4`). Both faults are read from code and
 - Kept rows never get a report refused: over the step or depth limit, finished kept rows are trimmed oldest first, like task rows.
 - Not covered: two helpers briefed with the same `Board step:` still replace each other's plain rows, because a report does not say which helper wrote a row.
 - With `--key <project>/...` and no `--project`, the key's project is sent without asking git. A key with no `/` and `--slice` behave as today.
+- The project taken from a key is sent through `slugify`, as the folder's is, so `Demo-App/task-1` files under `demo-app` and makes no second group on a board with no projects list. The key itself is sent as typed, and so is `--project` (added 2026-12-27).
+- A helper whose brief has a `Board parent:` naming another card and no `Board step:` is told to follow the brief: its row id exists only on the session's own card. The other two cases (both lines given; `Board parent: none`) stay as they are (added 2026-12-27).
 
 **Work.**
 
@@ -41,9 +43,13 @@ Read 2026-12-26 on `origin/main` (`a11cbf4`). Both faults are read from code and
 - [ ] 2. Keep `agent-` and marked rows as in *Decisions*, on the plain, `under_step` and hook paths, including the limit trim.
 - [ ] 3. `reportProject`: the key's project before the folder's; correct its comment and the header lines at `:50-51`.
 - [ ] 4. `docs/clients.md`: which rows survive, and that `--key` needs no git repo.
+- [ ] 5. `startContext` (`plugin/scripts/hooks/session-done.mjs:319`): say that the row id exists only on this key and that a `Board parent:` naming another card, with no `Board step:`, follows the brief; the same in `plugin/CLAUDE.md` and `docs/clients.md`.
+- [ ] 6. `reportProject`: the key's project goes through `slugify`.
+- [ ] 7. `plugin/scripts/report-progress.test.mjs:184` and `:191`: test names cite no slice of another repo's plan; drop that suffix.
 
 **Verification.** Write each test first and see it fail.
 
 - Helper rows, `test/helperRows.test.ts`: an `under_step` report on a session step keeps a sibling `agent-` row and its children; a session's whole-list report that sends the step with other `children` keeps that `agent-` row and a marked row; the same through a hook report for the marked row. Also: an unlisted own step still drops, a helper's second list replaces its first, and a report over the limit because of kept rows is trimmed, not refused.
 - `--key`, `plugin/scripts/report-progress.test.mjs`: run the CLI from a folder that is not a git repo with `--key other-app/slice-4` and no `--project`; the fake board gets one request with project `other-app`. `--slice 4` from the same folder still sends nothing.
+- `--key Demo-App/task-1` sends project `demo-app` and the key unchanged; `plugin/scripts/hooks/hooks.test.mjs` covers the new brief sentence.
 - `npm run lint`, `npm run typecheck`, `npm test`.

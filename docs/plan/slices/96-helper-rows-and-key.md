@@ -1,6 +1,6 @@
 ### Slice 96 — A helper's rows survive other reports, and `--key` works outside a git repo
 
-*In progress (claimed).*
+*Built and reviewed 2026-12-27 (code at `8d35fac`), not merged: PR #326 is a draft and its merge is held.*
 
 **Untried:** none
 
@@ -53,3 +53,30 @@ Read 2026-12-26 on `origin/main` (`a11cbf4`). Both faults are read from code and
 - `--key`, `plugin/scripts/report-progress.test.mjs`: run the CLI from a folder that is not a git repo with `--key other-app/slice-4` and no `--project`; the fake board gets one request with project `other-app`. `--slice 4` from the same folder still sends nothing.
 - `--key Demo-App/task-1` sends project `demo-app` and the key unchanged; `plugin/scripts/hooks/hooks.test.mjs` covers the new brief sentence.
 - `npm run lint`, `npm run typecheck`, `npm test`.
+
+**Checks at `8d35fac`.** `npm run lint` exit 0, `npm run typecheck` exit 0, `npm test` exit 0 (vitest: 63 files, 1345 tests passed; plugin `node --test`: 772 passed, 0 failed).
+
+*Changed while building:* no change from the plan reported. The one change after the first build is the review fix under *From review*.
+
+*From review:* no findings skipped. The small findings are not fixed and are listed below.
+
+- review read: reviews/s96-high.md findings 5/5 "shows that row twice"
+- review read: reviews/s96-medium.md findings 3/3 "the new test covers only a marked row matched by label"
+- Review 1 (high, at `86c5172`): 1 important finding, applied in `8d35fac` with a test on the plain and the hook path. An id-less step with the same label as a stored marked helper row was shown twice (`src/domain/steps.ts`).
+- Check pass (medium, at `8d35fac`): 0 important findings.
+
+#### For CLAUDE.md
+
+Replaces the root rule that starts "Mirrored task rows":
+
+- Mirrored task rows (id prefix `TASK_ROW_PREFIX`, `src/domain/steps.ts`) are written only by hook reports. Marked helper rows (written through `under_step`) survive any whole-list report, and `agent-` rows any report that is not a hook's; the step-limit fit of these kept rows is only `fitMirroredRows`. Plugin side: `plugin/CLAUDE.md` (Slice 53: docs/plan/slices/53-task-tools-steps.md; Slice 96: docs/plan/slices/96-helper-rows-and-key.md).
+
+#### Small review findings (not fixed)
+
+- src/domain/steps.ts:641 marked helper rows cannot be cleared by a whole-list report, so a crashed helper's rows stay; this follows the Decisions (reviews/s96-high.md #2)
+- src/mcp/schemas.ts:94 this text and `src/mcp/instructions.ts:21` still say an empty or shorter list drops rows (reviews/s96-high.md #3)
+- src/domain/steps.ts:599 formatting slip: the closing brace of `hookStep` sits on its return line (reviews/s96-high.md #4)
+- src/domain/steps.ts:386 `fitMirroredRows` now trims helper and `agent-` rows too, the root `CLAUDE.md` rule "owned only by hook reports" is out of date, and a comment names `fitKeptRows`, which does not exist (reviews/s96-high.md #5)
+- test/helperRows.test.ts:95 the new test covers only marked rows matched by label: no `agent-` or task row case, and `helper: true` is not asserted (reviews/s96-medium.md #1)
+- src/domain/steps.ts:682 `keepMirroredLevel` matches with `sameStep` while the hook path uses `storedMatches`, so a new explicit id with a stored helper row's label gives two rows on the plain path (reviews/s96-medium.md #2)
+- src/domain/steps.ts:664 a marked row matched by label counts as an ordinary step for the step limit; negligible (reviews/s96-medium.md #3)

@@ -131,7 +131,7 @@ every plugin client.
 with `apply_batch`, in calls of at most 200 items (Slice 50; fail open, idempotent;
 usage and the layout it expects: `docs/setup/plan-sync.md`). A `parked:` row becomes a `waiting_for_me` card unless
 its reason only waits on work (another slice, an interactive session, a deploy, a merge); an `unverified.md` line
-starting `**You:**` becomes a `waiting_for_me` card: its title is `Slice <N>: <short action>` and its steps are the card's text (write the line `**You:** <short action> | <steps>`; a line with no bar is all action), `why` names the slice and what the step unblocks, and it links to the slice file (a `parked:` card's title is the slice file's "Open for the owner" lines). The plugin installs no hook for it; run it after a merge.
+starting `**You:**` becomes a `waiting_for_me` card: its title is `Slice <N>: <short action>` and its steps are the card's text (write the line `**You:** <short action> | <steps>`; a line with no bar is all action), `why` names the slice and what the step unblocks, and it links to the slice file (a `parked:` card's title is the slice file's "Open for the owner" lines). A line tagged `[session]`, `[cloud]`, `[chrome]`, `[phone]` or `[agent]` is an agent's step and makes no card; a line starting `from`/`on`/`after <date>` or `after part <X>` of an unfinished part, and a line on a plain `planned` slice (unless it starts with approve, allow, decide, choose, pick, answer, say, confirm, sign in, create or merge), is held with a notice until it can be acted on. The plugin installs no hook for it; run it after a merge.
 
 ## Two ways to call
 

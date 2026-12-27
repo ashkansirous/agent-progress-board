@@ -516,7 +516,7 @@ describe('snapshot items', () => {
   });
 
   test('a `**You` line stays an owner step item (waiting_for_me) and is not a check', () => {
-    const planText = '## Status\n\n| # | Slice | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n| 5 | Five | planned | | | |\n';
+    const planText = '## Status\n\n| # | Slice | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n| 5 | Five | in progress | | | |\n';
     const built = buildItems({ project: PROJECT, planText, unverifiedText: '### Slice 5: x\n\n- **You:** check the picker\n- Plain check\n' });
     const slice = built.find((item) => item.type === 'slice');
     assert.equal(slice.checks.length, 1);
@@ -583,7 +583,7 @@ describe('review fixes', () => {
 
   test('a `- [owner] **You:**` line is an owner step (Waiting for you), a tagged plain line is a check', () => {
     const unverifiedText = '### Slice 9: x\n\n- [owner] **You:** press the button\n- [agent] Plain check\n';
-    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | planned | | | |'), unverifiedText }));
+    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | in progress | | | |'), unverifiedText }));
     assert.equal(built['demo-app/slice-9'].checks.length, 1);
     const owner = Object.values(built).filter((item) => item.type === 'waiting_for_me');
     assert.equal(owner.length, 1);
@@ -598,7 +598,7 @@ describe('review fixes', () => {
       '# Appendix', '', '### Slice 6: w', '', '- [owner] **You:** after heading', '',
       '## Other Product', '', '### Slice 7: z', '', '- [owner] **You:** open step', '',
     ].join('\n');
-    const planText = tableOf('| 9 | Nine | planned | | | |\n| 8 | Eight | planned | | | |\n| 7 | Seven | planned | | | |\n| 6 | Six | planned | | | |');
+    const planText = tableOf('| 9 | Nine | in progress | | | |\n| 8 | Eight | in progress | | | |\n| 7 | Seven | in progress | | | |\n| 6 | Six | in progress | | | |');
     const built = byKey(buildItems({ project: PROJECT, planText, unverifiedText }));
     const titles = Object.values(built).filter((item) => item.type === 'waiting_for_me').map((item) => item.title).sort();
     assert.deepEqual(titles, ['Slice 6: after heading', 'Slice 7: open step', 'Slice 9: press the button']);
@@ -610,23 +610,21 @@ describe('review fixes', () => {
       + '| 07 | Seven | built | #1 | | |\n| 08 | Eight | built | #2 | | |\n';
     const unverifiedText = ['## Demo Product', '', '*Parked, maintenance mode.*', '',
       '### Slice 7: s', '', '- [owner] **You:** parked step', '', '### Slice 8: e', '', '- [owner] **You:** parked', '- [agent] real check', ''].join('\n');
-    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 5 | Five | planned | | | |'), unverifiedText, doneText }));
+    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 5 | Five | in progress | | | |'), unverifiedText, doneText }));
     assert.equal(built['demo-app/slice-7'], undefined);
     assert.equal(built['demo-app/slice-8'].checks.length, 1);
   });
 
-  test('a `[phone] **You:**` line is an owner step,a `[x] **You:**` line stays a check', () => {
+  test('a `[phone] **You:**` line is a check of its slice, a `[x] **You:**` line stays a check', () => {
     const unverifiedText = '### Slice 9: x\n\n- [phone] **You:** tap it\n- [x] **You:** done already\n';
-    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | planned | | | |'), unverifiedText }));
-    assert.equal(built['demo-app/slice-9'].checks.length, 1);
-    const owner = Object.values(built).filter((item) => item.type === 'waiting_for_me');
-    assert.equal(owner.length, 1);
-    assert.equal(owner[0].title, 'Slice 9: tap it');
+    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | in progress | | | |'), unverifiedText }));
+    assert.equal(built['demo-app/slice-9'].checks.length, 2); // an agent's step is a check, not an owner card (Slice 98)
+    assert.equal(Object.values(built).filter((item) => item.type === 'waiting_for_me').length, 0);
   });
 
   test('only "**You:**" marks an owner step', () => {
     const unverifiedText = '### Slice 9: x\n\n- **You** should see the picker\n- **You can** export twice\n- **You:** press the button\n';
-    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | planned | | | |'), unverifiedText }));
+    const built = byKey(buildItems({ project: PROJECT, planText: tableOf('| 9 | Nine | in progress | | | |'), unverifiedText }));
     assert.equal(built['demo-app/slice-9'].checks.length, 2);
     const owner = Object.values(built).filter((item) => item.type === 'waiting_for_me');
     assert.equal(owner.length, 1);
@@ -634,7 +632,7 @@ describe('review fixes', () => {
   });
 
   test('a row, check or owner step with an empty title is skipped with a notice', () => {
-    const planText = tableOf('| 8 | | planned | | | |\n| 10 | ** ** | planned | | | |\n| 9 | Nine | planned | | | |');
+    const planText = tableOf('| 8 | | in progress | | | |\n| 10 | ** ** | planned | | | |\n| 9 | Nine | planned | | | |');
     const unverifiedText = '### Slice 9: x\n\n- **  **\n- real check\n';
     const snapshot = buildSnapshot({ project: PROJECT, planText, unverifiedText });
     assert.ok(snapshot.items.every((item) => item.title !== ''));
@@ -1142,9 +1140,9 @@ describe('Slice 27: cards that say what, for which slice and why', () => {
   const table = (row) => `## Status\n\n| # | Slice | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n${row}\n`;
 
   test('a `**You:**` line is the step; why names the slice and what it unblocks; the slice file is linked', () => {
-    const planText = table('| 5 | Picker | planned | | | [file](docs/plan/slices/05-picker.md) |');
+    const planText = table('| 5 | Picker | in progress | | | [file](docs/plan/slices/05-picker.md) |');
     const unverifiedText = '### Slice 5: x\n\n- **You:** check the picker on a phone so that the release can go out.\n\n### Slice 6: y\n\n- **You:** open the board once\n';
-    const planText2 = `${planText}| 6 | Six | planned | | | [file](docs/plan/slices/06-six.md) |\n`;
+    const planText2 = `${planText}| 6 | Six | in progress | | | [file](docs/plan/slices/06-six.md) |\n`;
     const owner = buildItems({ project: PROJECT, planText: planText2, unverifiedText, repoUrl: REPO }).filter((item) => item.type === 'waiting_for_me');
     assert.equal(owner[0].title, 'Slice 5: check the picker on a phone so that the release can go out.');
     assert.equal(owner[0].why, 'Slice 5: Picker — so that the release can go out.');
@@ -1251,14 +1249,14 @@ describe('Slice 31: plan sync reads the documents right', () => {
   });
 
   test('owner steps of a block with no status row make no card, and a notice says so', () => {
-    const snapshot = buildSnapshot({ project: PROJECT, planText: table('| 5 | Five | planned | | | |'), unverifiedText: '### Slice 5: x\n\n- **You:** do five\n\n### Slice 8: y\n\n- **You:** do eight\n' });
+    const snapshot = buildSnapshot({ project: PROJECT, planText: table('| 5 | Five | in progress | | | |'), unverifiedText: '### Slice 5: x\n\n- **You:** do five\n\n### Slice 8: y\n\n- **You:** do eight\n' });
     assert.deepEqual(snapshot.items.filter((item) => item.type === 'waiting_for_me').map((item) => item.title), ['Slice 5: do five']);
     assert.match(snapshot.notices.join(''), /slice 8 has owner steps in unverified.md but no status row/);
   });
 
   test('owner steps of a slice dropped for an empty title make no card (its parent card is not sent), and notices say so', () => {
     for (const title of ['', '   ']) {
-      const snapshot = buildSnapshot({ project: PROJECT, planText: table(`| 5 | ${title} | planned | | | |`), unverifiedText: '### Slice 5: x\n\n- **You:** do five\n' });
+      const snapshot = buildSnapshot({ project: PROJECT, planText: table(`| 5 | ${title} | in progress | | | |`), unverifiedText: '### Slice 5: x\n\n- **You:** do five\n' });
       assert.deepEqual(snapshot.items.filter((item) => item.type === 'waiting_for_me'), []);
       assert.ok(snapshot.notices.some((notice) => /slice 5 has an empty title/.test(notice)));
       assert.ok(snapshot.notices.some((notice) => /slice 5 has owner steps in unverified.md but no status row/.test(notice)));
@@ -1472,7 +1470,7 @@ describe('Slice 31: plan sync reads the documents right', () => {
 
   test('"so that" runs to the end of its sentence and is read before the title is clipped', () => {
     const unverifiedText = `### Slice 5: x\n\n- **You:** open v1.2 on the phone, e.g. the S21, so that the release in v1.2.3 can go out. Then tell me.\n\n### Slice 6: y\n\n- **You:** ${'long '.repeat(80)}so that it ships.\n`;
-    const owner = buildItems({ project: PROJECT, planText: table('| 5 | Five | planned | | | |\n| 6 | Six | planned | | | |'), unverifiedText }).filter((item) => item.type === 'waiting_for_me');
+    const owner = buildItems({ project: PROJECT, planText: table('| 5 | Five | in progress | | | |\n| 6 | Six | in progress | | | |'), unverifiedText }).filter((item) => item.type === 'waiting_for_me');
     assert.equal(owner[0].why, 'Slice 5: Five — so that the release in v1.2.3 can go out.');
     assert.equal(owner[1].why, 'Slice 6: Six — so that it ships.');
     assert.ok(owner[1].title.length <= 80);
@@ -1480,7 +1478,7 @@ describe('Slice 31: plan sync reads the documents right', () => {
 
   test('Slice 519: all owner lines of one slice are one card, one bullet per line; a one-line slice reads as before', () => {
     const REPO = 'https://github.com/example/demo-app';
-    const planText = table('| 5 | Five | planned | | | [file](docs/plan/slices/05-five.md) |\n| 6 | Six | planned | | | |');
+    const planText = table('| 5 | Five | in progress | | | [file](docs/plan/slices/05-five.md) |\n| 6 | Six | in progress | | | |');
     const unverifiedText = '### Slice 5: x\n\n- [owner] **You:** Listen to Farsi | open the page and play it\n- [owner] **You:** Pick the store\n- Plain check\n\n### Slice 6: y\n\n- **You:** press go | then wait\n';
     const owner = buildItems({ project: PROJECT, planText, unverifiedText, repoUrl: REPO }).filter((item) => item.type === 'waiting_for_me');
     assert.deepEqual(owner.map((item) => item.key), ['demo-app/slice-5/owner', 'demo-app/slice-6/owner']);
@@ -1493,7 +1491,7 @@ describe('Slice 31: plan sync reads the documents right', () => {
   });
 
   test('Slice 519: blocks repeating a slice number are one card; an identical line counts once; an empty line adds nothing', () => {
-    const planText = table('| 5 | Five | planned | | | |\n| 6 | Six | planned | | | |');
+    const planText = table('| 5 | Five | in progress | | | |\n| 6 | Six | in progress | | | |');
     const unverifiedText = '### Slice 5: a\n\n- **You:** first | one\n\n### Slice 5: a again\n\n- **You:** second | two\n- **You:** first | one\n\n### Slice 6: y\n\n- **You:** press go\n- **You:** press go\n- **You:** |\n- **You:** open it | now\n';
     const owner = buildItems({ project: PROJECT, planText, unverifiedText }).filter((item) => item.type === 'waiting_for_me');
     assert.deepEqual(owner.map((item) => item.key), ['demo-app/slice-5/owner', 'demo-app/slice-6/owner']);
@@ -1506,14 +1504,14 @@ describe('Slice 31: plan sync reads the documents right', () => {
   test('Slice 519: a grouped title is cut at 80 characters with an ellipsis; the bullets keep every line', () => {
     const long = 'a very long action to read '.repeat(2).trim();
     const unverifiedText = `### Slice 5: x\n\n- **You:** ${long} one\n- **You:** ${long} two\n- **You:** ${long} three\n`;
-    const [owner] = buildItems({ project: PROJECT, planText: table('| 5 | Five | planned | | | |'), unverifiedText }).filter((item) => item.type === 'waiting_for_me');
+    const [owner] = buildItems({ project: PROJECT, planText: table('| 5 | Five | in progress | | | |'), unverifiedText }).filter((item) => item.type === 'waiting_for_me');
     assert.ok(owner.title.length <= 80 && owner.title.endsWith('…') && owner.title.startsWith('Slice 5: 3 things for you: '));
     assert.equal(owner.details_md.split('\n').length, 3);
   });
 
   test('Slice 519: a parked `## ` product section sends no owner card, its slice checks stay', () => {
     const unverifiedText = '## For the owner\n\n### Slice 5: x\n\n- **You:** pick it\n\n## Old product\n\n*Parked, maintenance mode (Slice 507).*\n\n### Slice 6: y\n\n- [owner] **You:** listen\n- Plain check\n\n## Next product\n\n### Slice 7: z\n\n- **You:** go\n';
-    const planText = table('| 5 | Five | planned | | | |\n| 6 | Six | planned | | | |\n| 7 | Seven | planned | | | |');
+    const planText = table('| 5 | Five | in progress | | | |\n| 6 | Six | in progress | | | |\n| 7 | Seven | in progress | | | |');
     const built = buildItems({ project: PROJECT, planText, unverifiedText });
     assert.deepEqual(built.filter((item) => item.type === 'waiting_for_me').map((item) => item.key), ['demo-app/slice-5/owner', 'demo-app/slice-7/owner']);
     assert.equal(built.find((item) => item.key === 'demo-app/slice-6').checks.length, 1);
@@ -1521,21 +1519,21 @@ describe('Slice 31: plan sync reads the documents right', () => {
 
   test('Slice 44: "<action> | <steps>" is the title "Slice N: <action>" and the steps are the description', () => {
     const unverifiedText = '### Slice 5: x\n\n- **You:** Set the environment variables | Go to https://claude.ai/code and complete 2 steps: 1. a 2. b\n';
-    const owner = buildItems({ project: PROJECT, planText: table('| 5 | Five | planned | | | |'), unverifiedText }).find((item) => item.type === 'waiting_for_me');
+    const owner = buildItems({ project: PROJECT, planText: table('| 5 | Five | in progress | | | |'), unverifiedText }).find((item) => item.type === 'waiting_for_me');
     assert.equal(owner.title, 'Slice 5: Set the environment variables');
     assert.equal(owner.details_md, 'Go to https://claude.ai/code and complete 2 steps: 1. a 2. b');
   });
 
   test('Slice 44: a line with no bar gets the prefix and an 80-character cut, the rest in the description', () => {
     const unverifiedText = `### Slice 5: x\n\n- **You:** ${'word '.repeat(30)}end\n`;
-    const owner = buildItems({ project: PROJECT, planText: table('| 5 | Five | planned | | | |'), unverifiedText }).find((item) => item.type === 'waiting_for_me');
+    const owner = buildItems({ project: PROJECT, planText: table('| 5 | Five | in progress | | | |'), unverifiedText }).find((item) => item.type === 'waiting_for_me');
     assert.ok(owner.title.startsWith('Slice 5: word word'));
     assert.ok(owner.title.length <= 80);
     assert.ok(owner.title.endsWith('…'));
     assert.ok(owner.details_md.endsWith('word end'));
   });
 
-  const ownerOf = (unverifiedText) => buildItems({ project: PROJECT, planText: table('| 5 | Five | planned | | | |'), unverifiedText }).find((item) => item.type === 'waiting_for_me');
+  const ownerOf = (unverifiedText) => buildItems({ project: PROJECT, planText: table('| 5 | Five | in progress | | | |'), unverifiedText }).find((item) => item.type === 'waiting_for_me');
 
   test('Slice 44: a long action before the bar is cut at 80 characters and the rest leads the description', () => {
     const owner = ownerOf(`### Slice 5: x\n\n- **You:** ${'word '.repeat(30)}end | open the page\n`);
@@ -1663,7 +1661,7 @@ describe('Slice 43: code spans keep their names', () => {
   });
 
   test('an owner step keeps `AGENT_BOARD_URL` in its title', () => {
-    const planText = table('| 5 | Cloud | planned | | | |');
+    const planText = table('| 5 | Cloud | in progress | | | |');
     const unverifiedText = '### Slice 5: x\n\n- **You:** set `AGENT_BOARD_URL` in the cloud environment.\n';
     const owner = buildItems({ project: PROJECT, planText, unverifiedText }).filter((item) => item.type === 'waiting_for_me');
     assert.equal(owner[0].title, 'Slice 5: set AGENT_BOARD_URL in the cloud environment.');
@@ -1723,5 +1721,121 @@ describe('Slice 138 D: the ReadTheStupidText rows', () => {
       assert.equal(item.status, 'done', `slice ${n}`);
       assert.ok(item.checks.length >= 1, `slice ${n} checks`);
     }
+  });
+});
+
+describe('Slice 98: an owner card only when the owner can act now', () => {
+  const tableOf = (rows) => `## Status\n\n| # | Slice | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n${rows}\n`;
+  const IN_PROGRESS = '| 5 | Five | in progress | | | |';
+  const TODAY = new Date('2026-12-27T10:00:00Z');
+  const run = ({ rows = IN_PROGRESS, lines, today = TODAY, sliceText }) => {
+    const snapshot = buildSnapshot({
+      project: PROJECT, planText: tableOf(rows), unverifiedText: `### Slice 5: x\n\n${lines}\n`, today,
+      sliceTexts: sliceText === undefined ? {} : { 5: sliceText },
+    });
+    return { owner: snapshot.items.filter((item) => item.type === 'waiting_for_me'), checks: snapshot.items.find((item) => item.type === 'slice')?.checks || [], notices: snapshot.notices };
+  };
+
+  test('an agent-tagged **You:** line is a check, an owner or untagged line stays an owner step', () => {
+    for (const tag of ['session', 'cloud', 'chrome', 'phone', 'agent']) {
+      const { owner, checks } = run({ lines: `- [${tag}] **You:** look at it` });
+      assert.equal(owner.length, 0, tag);
+      assert.equal(checks.length, 1, tag);
+    }
+    assert.equal(run({ lines: '- [owner] **You:** look at it' }).owner.length, 1);
+    assert.equal(run({ lines: '- **You:** look at it' }).owner.length, 1);
+  });
+
+  test('a start date in the future holds the line; the start day and the past show it', () => {
+    const held = run({ lines: '- **You:** from 2026-12-29 try the export' });
+    assert.equal(held.owner.length, 0);
+    assert.equal(held.notices.filter((notice) => /slice 5/.test(notice) && /2026-12-29/.test(notice)).length, 1);
+    assert.equal(run({ lines: '- **You:** from 2026-12-28 try the export' }).owner.length, 0);
+    assert.equal(run({ lines: '- **You:** from 2026-12-27 try the export' }).owner.length, 1);
+    assert.equal(run({ lines: '- **You:** from 2026-12-26 try the export' }).owner.length, 1);
+    assert.equal(run({ lines: '- **You:** on 2026-12-27 try the export' }).owner.length, 1);
+    assert.equal(run({ lines: '- **You:** on 2026-12-28 try the export' }).owner.length, 0);
+  });
+
+  test('"after <date>" opens the day after', () => {
+    assert.equal(run({ lines: '- **You:** after 2026-12-27 try the export' }).owner.length, 0);
+    assert.equal(run({ lines: '- **You:** after 2026-12-26 try the export' }).owner.length, 1);
+  });
+
+  test('day-month dates with long or short month names, with and without a year', () => {
+    assert.equal(run({ lines: '- **You:** from 29 December try it' }).owner.length, 0);
+    assert.equal(run({ lines: '- **You:** from 29 Dec 2026 try it' }).owner.length, 0);
+    assert.equal(run({ lines: '- **You:** from 29 December 2026 try it' }).owner.length, 0);
+    assert.equal(run({ lines: '- **You:** from 20 December try it' }).owner.length, 1);
+    assert.equal(run({ lines: '- **You:** from 3 Sep 2026 try it' }).owner.length, 1);
+  });
+
+  test('a date with no year is the occurrence closest to today, across a year change', () => {
+    const december = new Date('2026-12-30T10:00:00Z');
+    assert.equal(run({ lines: '- **You:** from 2 January try it', today: december }).owner.length, 0); // 2 January 2027
+    assert.equal(run({ lines: '- **You:** from 28 December try it', today: december }).owner.length, 1);
+    const january = new Date('2027-01-03T10:00:00Z');
+    assert.equal(run({ lines: '- **You:** from 28 December try it', today: january }).owner.length, 1); // 28 December 2026
+    assert.equal(run({ lines: '- **You:** from 5 January try it', today: january }).owner.length, 0);
+  });
+
+  test('a date anywhere but the start of the action is ignored; an unreadable date keeps the card', () => {
+    assert.equal(run({ lines: '- **You:** try the export, ready from 2026-12-29' }).owner.length, 1);
+    assert.equal(run({ lines: '- **You:** from 31 February try it' }).owner.length, 1);
+    assert.equal(run({ lines: '- **You:** from tomorrow try it' }).owner.length, 1);
+  });
+
+  test('a row "planned, starts after <date>" holds its lines until the day after that date', () => {
+    const rows = '| 5 | Five | planned, starts after 2026-12-28 | | | |';
+    const held = run({ rows, lines: '- **You:** approve the plan' });
+    assert.equal(held.owner.length, 0);
+    assert.equal(held.notices.filter((notice) => /slice 5/.test(notice)).length, 1);
+    assert.equal(run({ rows, lines: '- **You:** approve the plan', today: new Date('2026-12-28T23:00:00Z') }).owner.length, 0);
+    assert.equal(run({ rows, lines: '- **You:** approve the plan', today: new Date('2026-12-29T00:30:00Z') }).owner.length, 1);
+  });
+
+  test('"after part B" holds the line while part B is not done, and keeps it when done, unknown or unreadable', () => {
+    const sliceText = '### Slice 5\n\n## Work\n\n- **A. First**\n  - [x] 1. done\n- **B. Second**\n  - [ ] 2. open\n';
+    const lines = (word, letter) => `- **You:** ${word} part ${letter} try it`;
+    const held = run({ lines: lines('after', 'B'), sliceText });
+    assert.equal(held.owner.length, 0);
+    assert.equal(held.notices.filter((notice) => /slice 5/.test(notice) && /part B/.test(notice)).length, 1);
+    assert.equal(run({ lines: lines('once', 'B'), sliceText }).owner.length, 0);
+    assert.equal(run({ lines: lines('after', 'A'), sliceText }).owner.length, 1);
+    assert.equal(run({ lines: lines('after', 'C'), sliceText }).owner.length, 1);
+    assert.equal(run({ lines: lines('after', 'B') }).owner.length, 1);
+  });
+
+  test('a slice that is plain planned holds its line, unless the line unblocks the building', () => {
+    const rows = '| 5 | Five | planned | | | |';
+    const held = run({ rows, lines: '- **You:** look at the picker' });
+    assert.equal(held.owner.length, 0);
+    assert.equal(held.notices.filter((notice) => /slice 5/.test(notice)).length, 1);
+    for (const action of ['approve the plan', 'Allow the new scope', 'decide the name', 'choose a colour', 'pick one', 'answer the question', 'say yes', 'confirm the date', 'sign in to the store', 'create the account', 'merge the claim']) {
+      assert.equal(run({ rows, lines: `- **You:** ${action}` }).owner.length, 1, action);
+    }
+    assert.equal(run({ rows, lines: '- **You:** approvals are slow' }).owner.length, 0);
+  });
+
+  test('a planned row that is partly built, has a PR, is in progress or built keeps its card', () => {
+    for (const row of ['| 5 | Five | planned, partly built | | | |', '| 5 | Five | planned | #12 | | |', IN_PROGRESS, '| 5 | Five | built | | | |']) {
+      assert.equal(run({ rows: row, lines: '- **You:** look at the picker' }).owner.length, 1, row);
+    }
+  });
+
+  test('mixed lines: the card holds only the open ones, one notice per held line', () => {
+    const { owner, notices } = run({ lines: '- **You:** open the page\n- **You:** from 2027-01-10 try the export\n- [cloud] **You:** let it run\n- **You:** look at the colours' });
+    assert.equal(owner.length, 1);
+    assert.match(owner[0].title, /2 things for you/);
+    assert.ok(!/export/.test(owner[0].title + owner[0].details_md));
+    assert.equal(notices.filter((notice) => /slice 5/.test(notice) && /2027-01-10/.test(notice)).length, 1);
+  });
+
+  test('a held card is not sent, so the board closes it, and it opens again once the gate opens', () => {
+    const lines = '- **You:** from 2026-12-29 try the export';
+    assert.equal(run({ lines }).owner.length, 0);
+    const later = run({ lines, today: new Date('2026-12-29T08:00:00Z') });
+    assert.equal(later.owner.length, 1);
+    assert.equal(later.owner[0].key, 'demo-app/slice-5/owner');
   });
 });

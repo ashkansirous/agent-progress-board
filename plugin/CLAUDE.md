@@ -4,7 +4,9 @@ Rules for the Claude Code plugin in this folder, moved from the root CLAUDE.md.
 
 - **Plugin scripts.** Hooks and the reporter CLI live in `plugin/scripts`; every script fails open (exit 0, short
   timeout), keeps state only in `CLAUDE_PLUGIN_DATA`, and its tests run with `npm test`
-  (`node --test plugin/**/*.test.mjs`) (Slice 21: docs/plan/slices/21-plugin-session-cards.md).
+  (`node --test plugin/**/*.test.mjs`) (Slice 21: docs/plan/slices/21-plugin-session-cards.md). One exception to
+  exit 0: `sync-docs.mjs` run as a CLI exits 1 when `plan.md` is missing or unreadable; its `main()`, which hooks
+  import, never sets the exit code and returns `{ planUnreadable: true }`.
 - Plugin usage options: `report_usage` (default true, token counts), `read_plan_cap` (default false; reads Claude
   Code's sign-in file for the plan cap, needs `report_usage` on) and `environment`. The cap reading stays opt-in.
   The usage scripts in `plugin/scripts` keep state only in `CLAUDE_PLUGIN_DATA` (Slice 22:

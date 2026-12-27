@@ -10,7 +10,8 @@ Cloudflare Worker + D1 board of agent work progress. Plan: [plan.md](plan.md), s
   made-up projects. Secrets come from the secrets store, never a file in git. This covers
   `plan.md` and `docs/plan/`: never copy the owner's private config repo paths, line numbers or other project names here.
 - **Reporters fail open.** Any client that writes to the board (CLI, hook, skill) must never
-  block or fail the caller: short timeout, swallow errors, exit 0.
+  block or fail the caller: short timeout, swallow errors, exit 0. One exception: `sync-docs.mjs` run as a CLI
+  exits 1 when `plan.md` is missing or unreadable.
 - **One contract: MCP.** Every capability is an MCP tool on the one `/mcp` endpoint, and every
   tool calls the application layer (one upsert keyed by a stable `key`). No public REST write
   path; the board page's read route calls the same application functions.

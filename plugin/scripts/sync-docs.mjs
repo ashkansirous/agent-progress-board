@@ -3,8 +3,9 @@
 // Doc sync for the Agent Progress Board: read a repo's plan documents from origin/main, ask the board what it holds
 // (`list_synced`: key, status and a hash per item), and send only the changes with `apply_batch`: adds and updates as
 // upserts, items gone from the documents as closes, in calls of at most 200 items (Slice 50). Idempotent (same
-// documents, nothing to send), fails open (no token, no plan.md, a timeout or any board error is one stderr line and
-// exit 0). Details: docs/setup/plan-sync.md.
+// documents, nothing to send), fails open (no token, no status table, a timeout or any board error is one stderr line and
+// exit 0) with one exception: run as a CLI, a plan.md that is missing or cannot be read is one stderr line and exit 1.
+// Details: docs/setup/plan-sync.md.
 //
 // Usage: node sync-docs.mjs [--repo <dir>] [--ref origin/main] [--root <dir>] [--project <slug>]
 //          [--parked <parked.md>] [--repo-url <https url>] [--dry-run]
@@ -27,6 +28,7 @@ const OWNER_TITLE_LIMIT = 80; // an owner step's title, "Slice N: <action>"
 const DETAILS_LIMIT = 20000; // the board's longest details_md
 const WHY_LIMIT = 2000;
 const SLICES_DIR = 'docs/plan/slices';
+const PLAN_PATH = 'plan.md';
 const DONE_PATH = 'docs/plan/notes/slices-done.md';
 // A check's leading `[tag] ` and trailing `(live check YYYY-MM-DD: ...)` marker change as the check is worked, never its key.
 // Both match the writer's form (ClaudeSkills live-checks.mjs): one whitespace character of any kind after the tag (TAG_PATTERN
@@ -1077,6 +1079,20 @@ export function readUnverified(source) {
   }
 }
 
+class NotFoundError extends Error {}
+
+// plan.md is the one document the sync cannot do without: absent or unreadable, it throws a SourceError.
+function readPlan(source, where) {
+  let text;
+  try {
+    text = source.read(PLAN_PATH);
+  } catch (error) {
+    throw error instanceof SourceError ? error : new SourceError(PLAN_PATH, error);
+  }
+  if (text === null) throw new SourceError(PLAN_PATH, new NotFoundError(`not found at ${where}`));
+  return text;
+}
+
 // With --root the documents are not a git checkout: the name is the folder's own, never an enclosing repo's.
 function rootSlug(root, env) {
   return env.AGENT_BOARD_PROJECT ? slugify(env.AGENT_BOARD_PROJECT) : slugify(basename(resolve(root)));
@@ -1084,9 +1100,9 @@ function rootSlug(root, env) {
 
 export function collect(parsed, env = process.env) {
   const repo = parsed.repo || process.cwd();
-  const source = parsed.root ? folderSource(parsed.root) : gitSource(repo, parsed.ref || 'origin/main');
-  const planText = source.read('plan.md');
-  if (planText === null) return null;
+  const ref = parsed.ref || 'origin/main';
+  const source = parsed.root ? folderSource(parsed.root) : gitSource(repo, ref);
+  const planText = readPlan(source, parsed.root || ref);
   const project = parsed.project || (parsed.root ? rootSlug(parsed.root, env) : projectSlug(repo, env));
   if (!project) {
     process.stderr.write('sync-docs: project not found (not a git repo, or git timed out), nothing sent\n');
@@ -1097,7 +1113,10 @@ export function collect(parsed, env = process.env) {
     return null;
   }
   const { rows, headerOnly } = scanPlan(planText);
-  if (!rows.length && !headerOnly) return null;
+  if (!rows.length && !headerOnly) {
+    process.stderr.write('sync-docs: plan.md has no recognised status table, nothing sent\n');
+    return null;
+  }
   const unverifiedText = readUnverified(source);
   const doneText = source.read(DONE_PATH) || '';
   const built = builtWithChecks(doneText, unverifiedText, rows);
@@ -1144,6 +1163,14 @@ async function syncChanges(config, snapshot) {
   return { synced: true };
 }
 
+// The one stderr line for a document that could not be read.
+function unreadableLine({ path, cause }) {
+  const reason = cause instanceof NotFoundError ? cause.message : `${failureReason(cause)}: ${causeDetail(cause) || 'no detail'}`;
+  return `sync-docs: could not read ${path} (${reason}), nothing sent\n`;
+}
+
+// Also called in-process by session hooks, so it never touches the process's exit code: a plan.md that is missing or
+// unreadable comes back as `planUnreadable`, and only the CLI wrapper below turns that into exit 1.
 export async function main(argv, env = process.env) {
   const parsed = parseArgs(argv.filter((arg) => arg !== '--dry-run'));
   let snapshot;
@@ -1151,9 +1178,10 @@ export async function main(argv, env = process.env) {
     snapshot = collect(parsed, env);
   } catch (error) {
     if (!(error instanceof SourceError)) throw error;
-    return process.stderr.write(`sync-docs: could not read ${error.path} (${failureReason(error.cause)}: ${causeDetail(error.cause) || 'no detail'}), nothing sent\n`);
+    process.stderr.write(unreadableLine(error));
+    return error.path === PLAN_PATH ? { planUnreadable: true } : undefined;
   }
-  if (!snapshot) return process.stderr.write('sync-docs: no plan.md with a recognised status table, nothing sent\n');
+  if (!snapshot) return; // collect said why on stderr
   reportNotices(snapshot);
   if (snapshot.skip) return process.stderr.write(`sync-docs: skipped, ${snapshot.skip}, nothing sent\n`);
   if (argv.includes('--dry-run')) return process.stdout.write(`${JSON.stringify(snapshot.items, null, 2)}\n`);
@@ -1172,6 +1200,9 @@ function isInvokedDirectly() {
 const invokedDirectly = isInvokedDirectly();
 if (invokedDirectly) {
   main(process.argv.slice(2))
-    .catch((error) => process.stderr.write(`sync-docs: skipped (${error && error.name})\n`))
-    .finally(() => { process.exitCode = 0; });
+    .then((result) => { process.exitCode = result?.planUnreadable ? 1 : 0; })
+    .catch((error) => {
+      process.exitCode = 0;
+      process.stderr.write(`sync-docs: skipped (${error && error.name})\n`);
+    });
 }

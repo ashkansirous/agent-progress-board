@@ -316,7 +316,7 @@ export function startContext(input, env, root, now = Date.now()) {
   if (isOrchestrator(id, { root, now })) return '';
   const row = agentRowId(agentId);
   const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'report-progress.mjs');
-  const text = `Board card: key "${goal.key}". Your own row on it is the step with id "${row}". To show your steps there, report them with under_step "${row}" (the board's report_progress tool with key, under_step and steps, or: node "${script}" --key "${goal.key}" --steps "a|b|c" --under-step "${row}"). Do not report any other step or open a card of your own. If your brief names both a "Board parent:" key and a "Board step:", they win: report on that key with that step as under_step, not on this row. If it says "Board parent: none", report nothing.`;
+  const text = `Board card: key "${goal.key}". Your own row on it is the step with id "${row}". To show your steps there, report them with under_step "${row}" (the board's report_progress tool with key, under_step and steps, or: node "${script}" --key "${goal.key}" --steps "a|b|c" --under-step "${row}"). Do not report any other step or open a card of your own. That row id exists only on this card key. If your brief names a "Board parent:" that is another card and no "Board step:", follow the brief, not this row. If your brief names both a "Board parent:" key and a "Board step:", they win: report on that key with that step as under_step, not on this row. If it says "Board parent: none", report nothing.`;
   return JSON.stringify({ hookSpecificOutput: { hookEventName: EVENT.subagentStart, additionalContext: text } });
 }
 

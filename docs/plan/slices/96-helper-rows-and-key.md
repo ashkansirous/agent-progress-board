@@ -6,7 +6,7 @@
 
 **Analytics:** none: nothing a user taps or sees changes, only which rows are kept
 
-**Touches:** `src/domain/steps.ts` (over 20 lines), `src/domain/stepTypes.ts` (under 20 lines), `src/domain/upsert.ts` (under 20 lines), `test/helperRows.test.ts` (new), `plugin/scripts/report-progress.mjs` (under 20 lines), `plugin/scripts/report-progress.test.mjs` (under 20 lines), `docs/clients.md` (under 20 lines), `plugin/scripts/hooks/session-done.mjs` (under 20 lines), `plugin/scripts/hooks/hooks.test.mjs` (under 20 lines), `plugin/CLAUDE.md` (under 20 lines)
+**Touches:** `src/domain/steps.ts` (over 20 lines), `src/domain/stepTypes.ts` (under 20 lines), `src/domain/upsert.ts` (under 20 lines), `test/helperRows.test.ts` (new), `plugin/scripts/report-progress.mjs` (under 20 lines), `plugin/scripts/report-progress.test.mjs` (under 20 lines), `docs/clients.md` (under 20 lines), `plugin/scripts/hooks/session-done.mjs` (under 20 lines), `plugin/scripts/hooks/hooks.test.mjs` (under 20 lines), `plugin/CLAUDE.md` (under 20 lines), `test/taskSteps.test.ts` (under 20 lines)
 
 **Migrations:** none
 
@@ -39,13 +39,13 @@ Read 2026-12-26 on `origin/main` (`a11cbf4`). Both faults are read from code and
 
 **Work.**
 
-- [ ] 1. Mark rows written through `under_step` and keep the mark when stored steps are read back.
-- [ ] 2. Keep `agent-` and marked rows as in *Decisions*, on the plain, `under_step` and hook paths, including the limit trim.
-- [ ] 3. `reportProject`: the key's project before the folder's; correct its comment and the header lines at `:50-51`.
-- [ ] 4. `docs/clients.md`: which rows survive, and that `--key` needs no git repo.
-- [ ] 5. `startContext` (`plugin/scripts/hooks/session-done.mjs:319`): say that the row id exists only on this key and that a `Board parent:` naming another card, with no `Board step:`, follows the brief; the same in `plugin/CLAUDE.md` and `docs/clients.md`.
-- [ ] 6. `reportProject`: the key's project goes through `slugify`.
-- [ ] 7. `plugin/scripts/report-progress.test.mjs:184` and `:191`: test names cite no slice of another repo's plan; drop that suffix.
+- [x] 1. Mark rows written through `under_step` and keep the mark when stored steps are read back.
+- [x] 2. Keep `agent-` and marked rows as in *Decisions*, on the plain, `under_step` and hook paths, including the limit trim.
+- [x] 3. `reportProject`: the key's project before the folder's; correct its comment and the header lines at `:50-51`.
+- [x] 4. `docs/clients.md`: which rows survive, and that `--key` needs no git repo.
+- [x] 5. `startContext` (`plugin/scripts/hooks/session-done.mjs:319`): say that the row id exists only on this key and that a `Board parent:` naming another card, with no `Board step:`, follows the brief; the same in `plugin/CLAUDE.md` and `docs/clients.md`.
+- [x] 6. `reportProject`: the key's project goes through `slugify`.
+- [x] 7. `plugin/scripts/report-progress.test.mjs:184` and `:191`: test names cite no slice of another repo's plan; drop that suffix.
 
 **Verification.** Write each test first and see it fail.
 

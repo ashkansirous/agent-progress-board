@@ -12,7 +12,7 @@ import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sliceKey } from './report-progress.mjs';
-import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, causeDetail, chunkOperations, collect, docHash, expandedCount, failureReason, filesForSlice, gitSource, hasEmptyStatusTable, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseBatchBlob, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
+import { MAX_BATCH_ITEMS, MAX_CHECKS, SourceError, WAIT_TARGETS, buildItems, buildSnapshot, checkHash, causeDetail, chunkOperations, collect, docHash, expandedCount, failureReason, filesForSlice, gitSource, hasEmptyStatusTable, main, mapStatus, openForOwner, parkNote, plain, parseParts, parsePlanTable, parseBatchBlob, parseParked, parseUnverified, planOperations, readRemote, readUnverified, safeLinkPath, sendChunks, syncLine, titleFields, waitsOnlyOnWork } from './sync-docs.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const SCRIPT = join(here, 'sync-docs.mjs');
@@ -694,18 +694,63 @@ describe('sync-docs CLI', () => {
     assert.equal(JSON.parse(result.stdout).length, snapshotOf().length);
   });
 
-  test('no token, no plan.md, or a dead board: exit 0 and nothing breaks', async () => {
+  test('no token or a dead board: exit 0 and nothing breaks', async () => {
     const board = await startFakeBoard();
     const noToken = await runSync(baseArgs, { AGENT_BOARD_URL: board.url, AGENT_BOARD_TOKEN: '' });
-    const empty = mkdtempSync(join(tmpdir(), 'sync-empty-'));
-    const noPlan = await runSync(['--root', empty, '--project', PROJECT], { AGENT_BOARD_URL: board.url, AGENT_BOARD_TOKEN: 't' });
     const url = board.url;
     board.server.close();
     const dead = await runSync(baseArgs, { AGENT_BOARD_URL: url, AGENT_BOARD_TOKEN: 't' });
-    assert.deepEqual([noToken.code, noPlan.code, dead.code], [0, 0, 0]);
+    assert.deepEqual([noToken.code, dead.code], [0, 0]);
     assert.equal(board.requests.length, 0);
-    assert.match(noPlan.stderr, /no plan\.md/);
     assert.match(dead.stderr, /skipped/);
+  });
+
+  // Runs the CLI on a folder whose plan.md cannot be read, for real and as a dry run: exit 1, one stderr line, nothing sent.
+  async function assertPlanUnreadable(root, line) {
+    const board = await startFakeBoard();
+    const args = ['--root', root, '--project', PROJECT];
+    const env = { AGENT_BOARD_URL: board.url, AGENT_BOARD_TOKEN: 't' };
+    const results = [await runSync(args, env), await runSync([...args, '--dry-run'], env)];
+    board.server.close();
+    rmSync(root, { recursive: true, force: true });
+    for (const result of results) {
+      assert.equal(result.code, 1);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr, line);
+    }
+    assert.equal(board.requests.length, 0);
+  }
+
+  test('a missing plan.md exits 1 with one line that says so, also under --dry-run', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sync-empty-'));
+    await assertPlanUnreadable(root, `sync-docs: could not read plan.md (not found at ${root}), nothing sent\n`);
+  });
+
+  test('an unreadable plan.md (a folder) exits 1 with one line that says why, also under --dry-run', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sync-plandir-'));
+    mkdirSync(join(root, 'plan.md'));
+    await assertPlanUnreadable(root, 'sync-docs: could not read plan.md (git error: git object is a folder, not a file), nothing sent\n');
+  });
+
+  test('main() called in-process with a missing plan.md returns a marker and leaves process.exitCode unset', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sync-empty-'));
+    const written = [];
+    const orig = process.stderr.write;
+    const exitCode = process.exitCode;
+    let result;
+    process.stderr.write = (chunk) => { written.push(String(chunk)); return true; };
+    try {
+      result = await main(['--root', root, '--project', PROJECT], {});
+    } finally {
+      process.stderr.write = orig;
+      rmSync(root, { recursive: true, force: true });
+    }
+    const after = process.exitCode;
+    process.exitCode = exitCode; // a leak must fail this test only, not the run
+    assert.equal(after, undefined);
+    assert.deepEqual(result, { planUnreadable: true });
+    assert.equal(written.length, 1);
+    assert.match(written[0], /^sync-docs: could not read plan\.md \(not found at /);
   });
 
   test('a plan.md with no recognised status table sends nothing', async () => {
@@ -716,7 +761,7 @@ describe('sync-docs CLI', () => {
     board.server.close();
     assert.equal(result.code, 0);
     assert.equal(board.requests.length, 0);
-    assert.match(result.stderr, /recognised status table, nothing sent/);
+    assert.equal(result.stderr, 'sync-docs: plan.md has no recognised status table, nothing sent\n');
   });
 
   const HEADER = '| # | Title | Status | PR | File |\n| --- | --- | --- | --- | --- |\n';
@@ -1354,6 +1399,7 @@ describe('Slice 31: plan sync reads the documents right', () => {
 
   test('a real failing git read prints git\'s own message as the cause, not the command line (Slice 515 item 1)', async () => {
     const missing = await runSync(['--repo', join(tmpdir(), 'sync-no-such-repo-dir'), '--ref', 'main', '--project', PROJECT, '--dry-run'], {});
+    assert.equal(missing.code, 1);
     assert.match(missing.stderr, /could not read plan\.md \(git error status 128: fatal: /);
     assert.doesNotMatch(missing.stderr, /Command failed/);
     await withRealRepo(async (repo) => {

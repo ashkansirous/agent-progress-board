@@ -1,6 +1,6 @@
 ### Slice 98 — Doc sync makes an owner card only when the owner can act now
 
-*In progress 2026-12-27: approved by the owner the same day.*
+*Built 2026-12-27, merged as PR #327: approved by the owner the same day.*
 
 **Untried:** none
 

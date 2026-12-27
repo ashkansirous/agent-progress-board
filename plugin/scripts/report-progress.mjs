@@ -48,7 +48,8 @@
 // --slice N builds the key `<project>/slice-N` (leading zeros stripped, see sliceKey);
 // --slice N --waiting builds `<project>/slice-N/waiting`.
 // <project> defaults to AGENT_BOARD_PROJECT, else the git repo's folder name (see projectSlug); outside a git repo nothing is sent.
-// With --key and no --project, the project sent is the key's part before the first `/`.
+// With --key <project>/... and no --project, the project sent is the key's part before the first `/` (slugified), with no git
+// repo needed; the key itself is sent as typed. A key with no `/`, and --slice, still need the repo.
 // Config: CLAUDE_PLUGIN_OPTION_BOARD_URL / CLAUDE_PLUGIN_OPTION_BOARD_TOKEN (set by the plugin), else
 // AGENT_BOARD_URL / AGENT_BOARD_TOKEN. State lives under CLAUDE_PLUGIN_DATA (see stateRoot).
 
@@ -832,13 +833,14 @@ export function underStepProblem(parsed, steps) {
   return steps ? '' : `--under-step needs a step list (--steps with --step-active or --step-done), ${NOTHING_SENT}`;
 }
 
-// `--project`, else the project a `--key` names (a helper in another repo's worktree reports on its caller's card),
-// else the folder's. Null outside a git repo without `--project`, a key or not.
+// `--project` as typed, else the project a `--key` names (slugified; a helper in another repo's worktree or outside any git
+// repo reports on its caller's card, git is not asked), else the folder's. A project typed in a key is no guess (Slice 89 keeps
+// the rule for the folder): null outside a git repo only when there is no `--project` and no key with a `/`.
 function reportProject(parsed, env) {
   if (parsed.project) return parsed.project;
-  const folder = projectSlug(process.cwd(), env, gitTimeoutOf(env));
   const slash = String(parsed.key || '').indexOf('/');
-  return folder && slash > 0 ? parsed.key.slice(0, slash) : folder;
+  const named = slash > 0 ? slugify(parsed.key.slice(0, slash)) : '';
+  return named || projectSlug(process.cwd(), env, gitTimeoutOf(env));
 }
 
 export async function main(argv, env = process.env) {

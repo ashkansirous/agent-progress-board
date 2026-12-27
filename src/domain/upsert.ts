@@ -12,7 +12,7 @@ import {
   type Priority,
 } from "./item";
 import { DomainError } from "./errors";
-import { blankToNull, HOOK_SOURCE, hookStepsInput, keepMirroredRows, normalizeSteps, replaceChildren } from "./steps";
+import { blankToNull, HOOK_SOURCE, hookStepsInput, keepMirroredRows, markUnderStep, normalizeSteps, replaceChildren } from "./steps";
 import type { StepInput } from "./stepTypes";
 
 export { DomainError };
@@ -66,12 +66,15 @@ function checkLength(field: "needs_you" | "after_answer" | "outcome", value: str
 /** The steps to store: the whole list, or the stored list with one step's children replaced (`under_step`), stamped from the stored tree. */
 function checkedSteps(input: ReportInput, existing: Pick<Item, "steps"> | null, now: string | null, costs?: Map<string, unknown>) {
   if (input.under_step === undefined) {
-    const sent = input.source === HOOK_SOURCE ? input.steps && hookStepsInput(existing?.steps, input.steps) : input.steps && keepMirroredRows(existing?.steps, input.steps);
-    return normalizeSteps(sent, { previous: existing?.steps, now, costs });
+    const hook = input.source === HOOK_SOURCE;
+    const sent = hook ? input.steps && hookStepsInput(existing?.steps, input.steps) : input.steps && keepMirroredRows(existing?.steps, input.steps);
+    return normalizeSteps(sent, { previous: existing?.steps, now, costs, keptAgentRows: !hook });
   }
   if (input.steps === undefined) throw new DomainError("under_step", "field under_step: send steps with it, the list for that step's children");
   const merged = replaceChildren(existing?.steps, input.under_step, input.steps);
-  return normalizeSteps(input.source === HOOK_SOURCE ? merged : keepMirroredRows(existing?.steps, merged), { previous: existing?.steps, now, costs });
+  if (input.source === HOOK_SOURCE) return normalizeSteps(merged, { previous: existing?.steps, now, costs });
+  // the rows written here are marked as a helper's (Slice 96); the server sets the mark, never the client
+  return markUnderStep(normalizeSteps(keepMirroredRows(existing?.steps, merged, true), { previous: existing?.steps, now, costs, keptAgentRows: true }), input.under_step);
 }
 
 /**

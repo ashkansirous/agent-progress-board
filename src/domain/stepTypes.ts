@@ -121,6 +121,8 @@ export interface Step {
   done_at: string | null;
   /** True when `id` was made from the label path (`generatedId`), false when the reporter gave it (Slice 73 item 3); only a true one may be matched by label. Absent on a step stored before the mark existed (the id shape decides, item 1). Stored in the steps text. */
   generated_id?: boolean;
+  /** True on a row written through `under_step` (Slice 96): set by the server only, kept when the stored text is read back; other reports keep such a row (see `keepMirroredRows`). */
+  helper?: true;
   /** UTC ISO time the step entered blocked (Slice 59): stamped by the server, kept while it stays blocked, absent otherwise and on steps stored before it existed. Never touches `started_at`. */
   blocked_at?: string;
   /** Where `started_at` came from; null while it is null. */
@@ -180,6 +182,8 @@ export interface StepInput {
   running_cost?: unknown;
   /** Carried from a stored step by the server's own merges and when the stored text is read back; a client's value is dropped by the schema. */
   generated_id?: boolean;
+  /** Carried from a stored step by the server's own merges and when the stored text is read back; a client's value is dropped by the schema (Slice 96). */
+  helper?: true;
   children?: StepInput[];
 }
 

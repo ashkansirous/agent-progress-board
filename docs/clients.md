@@ -77,8 +77,9 @@ the known ids and creates no card; `chats` is always known (Slice 89).
 - **The CLI.** `plugin/scripts/report-progress.mjs` sends one report from a script (`--key` or `--slice`, `--title`,
   `--steps "a|b|c"` or `--steps-file <path>`, `--step-active`, `--step-done`, `--tool mark_done`); its header lists every
   flag. A steps file is JSON: `{ "agent": "..", "steps": [{ "label": "..", "note": "..", "needsTouch": [".."] }] }`.
-  With `--key` and no `--project`, the project sent is the key's part before the first `/`, so a helper working in
-  another repo can report on its caller's card.
+  With `--key <project>/...` and no `--project`, the project sent is the key's part before the first `/` (lower-cased
+  like a folder name; the key itself is sent as typed), and git is not asked, so a helper working in another repo, or in
+  a folder that is no git repo, can report on its caller's card. A key with no `/`, and `--slice`, still need the repo.
 
 ### Token usage and cap readings from the plugin (Slice 22)
 
@@ -353,8 +354,16 @@ at most 200 steps in all, at most 4 levels, and any number may be `active` at on
   `node report-progress.mjs --key <card key> --steps "a|b|c" --under-step agent-<agent id>` (the reporter
   CLI's `--under-step`; other clients send `steps` with `under_step`) from its first step: the row exists by then.
   A helper whose brief names both a `Board parent:` key and a `Board step:` reports on that key with that step as
-  `under_step` instead, and one whose brief says `Board parent: none` reports nothing. An orchestrator session's
-  helper is told no row id, because no row is put on a card for it.
+  `under_step` instead, and one whose brief says `Board parent: none` reports nothing. The row id exists only on the
+  session's own card, so a helper whose brief names a `Board parent:` of another card and no `Board step:` follows the
+  brief. An orchestrator session's helper is told no row id, because no row is put on a card for it.
+  Which rows survive other reports: a row written through `under_step` is marked as a helper's by the server (a mark a
+  client sends is ignored). A report that is not a hook's keeps every `agent-` row with its children, and a whole-list
+  report (hook or not) keeps the marked rows: under their step when it is still listed (after the rows sent), else under
+  the closest kept ancestor. Still dropped: a session step the report does not list, a helper's earlier rows when its new
+  `under_step` list leaves them out (`[]` clears them), and `agent-` rows a hook report no longer sends. Kept rows never
+  make a report fail: over the step or depth limit, finished kept rows are trimmed oldest first. Two helpers briefed with
+  the same `Board step:` still replace each other's plain rows.
   The hooks send the row without `children`, so the board keeps what the helper reported under it. Over 200
   steps (nested ones count) the oldest finished agents are dropped first.
   Other work (a long build) that is not a background agent keeps its step `active`, with a note, until it finishes.

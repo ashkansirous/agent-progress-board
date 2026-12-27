@@ -27,4 +27,17 @@
 - [x] 2. Tests: each gate held and open, the boundary days, a year change (a December date read in January and the reverse), an ambiguous line keeps its card, mixed lines, the notice text, and a held card that opens later.
 - [x] 3. The rule in the plugin skill, `plugin/CLAUDE.md` and `docs/clients.md`: how to write a line so it is held or shown.
 
+**Results (2026-12-27).**
+
+- On the branch head `6e2868d`: lint 0, typecheck 0, `npm test` 0 (Vitest 1332 passed in 62 files, node --test 780 passed).
+- On the tree with `main` merged in (`a8b6e01`): lint 0, typecheck 0, `npm test` 0 (Vitest 1345 passed in 63 files, node --test 784 passed).
+- Review `s98-high.md` (high): 0 important findings.
+
+**Review findings left open.**
+
+- Small, not fixed: an action starting with a number and the word "may" is read as a date, so the card is held by mistake.
+- Small, not fixed: a placeholder in the PR column counts as a PR, so the plain `planned` gate does not fire and the card stays.
+- Small, not fixed: a lettered part with no checkboxes never counts as done, so `after part <X>` holds for as long as it has none.
+- Small, not fixed: "today" is the UTC day, so a date gate can open or hold some hours off the owner's midnight.
+
 **Verification.** Write each test first and see it fail. `npm run lint`, `npm run typecheck`, `npm test`. A `**You:**` line on a slice whose part is unbuilt makes no card.

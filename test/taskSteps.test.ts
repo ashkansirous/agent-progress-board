@@ -109,10 +109,11 @@ describe("task tools as steps (Slice 53)", () => {
       expect(ids(built[0]!.children[0]!.children)).toEqual(["h1", `${TASK_ROW_PREFIX}a`]);
     });
 
-    it("a whole-list report that drops a parent keeps its task rows at the closest kept level (Slice 65 item 1)", () => {
+    it("a whole-list report that drops a parent keeps its task rows at the closest kept level, an agent row with them (Slice 65 item 1, Slice 96)", () => {
       const before = stored();
       const built = normalizeSteps(keepMirroredRows(before, [{ id: "other", label: "Other", state: StepState.Active }]), { previous: before })!;
-      expect(ids(built)).toEqual(["other", `${TASK_ROW_PREFIX}root`, `${TASK_ROW_PREFIX}a`]);
+      expect(ids(built)).toEqual(["other", `${TASK_ROW_PREFIX}root`, "agent-a1"]);
+      expect(ids(built[2]!.children)).toEqual(["h1", `${TASK_ROW_PREFIX}a`]);
     });
 
     it("a task row an orphan carries is not added twice when the level already holds its id (review 3 finding 4)", () => {
@@ -123,14 +124,15 @@ describe("task tools as steps (Slice 53)", () => {
       const built = keepMirroredRows(dropped, [{ id: "other", label: "Other", state: StepState.Active }]);
       const rowIds = built.map((step) => step.id);
       expect(rowIds.filter((id) => id === `${TASK_ROW_PREFIX}a`)).toHaveLength(1);
-      expect(rowIds).toEqual(["other", `${TASK_ROW_PREFIX}root`, `${TASK_ROW_PREFIX}a`]);
+      expect(rowIds).toEqual(["other", `${TASK_ROW_PREFIX}root`, `${TASK_ROW_PREFIX}a`, "agent-a1"]);
     });
 
-    it("a dropped child's task rows go under the kept parent, not to the top (Slice 65 item 1)", () => {
+    it("a dropped child's task rows go under the kept parent, not to the top; an agent row stays with its task rows (Slice 65 item 1, Slice 96)", () => {
       const before = stored();
       const sent: StepInput[] = [{ id: "s1", label: "Build", state: StepState.Active, children: [{ id: "own", label: "Own", state: StepState.Active }] }];
       const built = normalizeSteps(keepMirroredRows(before, sent), { previous: before })!;
-      expect(ids(built[0]!.children)).toEqual(["own", `${TASK_ROW_PREFIX}a`]);
+      expect(ids(built[0]!.children)).toEqual(["own", "agent-a1"]);
+      expect(ids(built[0]!.children[1]!.children)).toEqual(["h1", `${TASK_ROW_PREFIX}a`]);
     });
 
     it("a child of a dropped step that the report resends keeps its task rows with it (review finding 6)", () => {

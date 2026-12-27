@@ -408,6 +408,15 @@ describe('Stop, SubagentStop and UserPromptSubmit (session-done)', () => {
     assert.ok(text.endsWith('If your brief names both a "Board parent:" key and a "Board step:", they win: report on that key with that step as under_step, not on this row. If it says "Board parent: none", report nothing.'));
   });
 
+  test('the helper is told the row id exists only on this card, and a `Board parent:` naming another card with no `Board step:` follows the brief', async () => {
+    const { board, root, env, input } = await setup([]);
+    withCard(root, { steps: [{ id: 's1', label: 'Write text', state: 'active' }] });
+    board.server.close();
+    const text = JSON.parse(startContext(input('SubagentStart', { agent_id: 'a9' }), env, root, NOW)).hookSpecificOutput.additionalContext;
+    assert.ok(text.includes('That row id exists only on this card key.'));
+    assert.ok(text.includes('If your brief names a "Board parent:" that is another card and no "Board step:", follow the brief, not this row.'));
+  });
+
   test('the place recorded at start holds after the session moves on; a failed send keeps the place', async () => {
     const root = folder();
     const env = envFor('http://127.0.0.1:1', root);

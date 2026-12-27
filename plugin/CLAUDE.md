@@ -41,7 +41,8 @@ Rules for the Claude Code plugin in this folder, moved from the root CLAUDE.md.
   of the whole `agentParents` map; every agent label passes `maskSecrets` before it is cut or sent (Slice 40:
   docs/plan/slices/40-agents-in-tree.md). `startContext` tells a helper its row id only when that row exists (never in an
   orchestrator session), and its text says a brief naming both a `Board parent:` key and a `Board step:` wins over the
-  row, and `Board parent: none` means no report.
+  row, and `Board parent: none` means no report. It also says the row id exists only on this card, so a `Board parent:` naming
+  another card with no `Board step:` follows the brief (Slice 96: docs/plan/slices/96-helper-rows-and-key.md).
 - The own-card binding rule lives only in `mayBindCard` (`plugin/scripts/hooks/goal-reminder.mjs`): the first own-card
   report binds, a new key moves the card only after the bound card is closed. Hooks heartbeat a slice card but never
   close it, mark it done or set its status (Slice 41: docs/plan/slices/41-tasks-with-outcome.md).

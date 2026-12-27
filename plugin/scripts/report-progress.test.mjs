@@ -75,7 +75,7 @@ describe('keys and config', () => {
       const env = envFor(board.url, join(root, 'state'), { PATH: `${fake}${sep}${process.env.PATH}` });
       delete env.AGENT_BOARD_PROJECT;
       env.AGENT_BOARD_GIT_TIMEOUT_MS = '10000'; // backstop only: the fake git exits at once, so no load can turn it into a timeout (Slice 76 item 1)
-      const result = await runNode(SCRIPT, ['--key', 'x/task-1', '--status', 'in_progress', '--title', 't'], env);
+      const result = await runNode(SCRIPT, ['--slice', '4', '--status', 'in_progress', '--title', 't'], env);
       assert.equal(result.code, 0);
       assert.match(result.stderr, /project not found/);
       assert.equal(board.requests.length, 0);
@@ -181,14 +181,54 @@ describe('report-progress CLI', () => {
     });
   });
 
-  test('--key names its own project, so a helper in another repo can report on it (Slice 715)', async () => {
+  test('--key names its own project, so a helper in another repo can report on it', async () => {
     const board = await startFakeBoard(replyOk);
     await runNode(SCRIPT, ['--key', 'other-app/slice-4', '--steps', 'A|B', '--under-step', 's1'], envFor(board.url, stateFolder()));
     board.server.close();
     assert.equal(board.requests[0].body.params.arguments.project, 'other-app');
   });
 
-  test('--project still wins over the key, and --slice keeps the folder\'s project (Slice 715)', async () => {
+  // A "git" that fails: stands for a folder outside any git repo, with no AGENT_BOARD_PROJECT.
+  async function runWithoutGit(args) {
+    const root = trackedTemp('board-nogit-');
+    const board = await startFakeBoard(replyOk);
+    try {
+      const fake = join(root, 'bin');
+      mkdirSync(fake);
+      const shim = join(fake, process.platform === 'win32' ? 'git.exe' : 'git');
+      try { linkSync(process.execPath, shim); } catch { copyFileSync(process.execPath, shim); }
+      const sep = process.platform === 'win32' ? ';' : ':';
+      const env = envFor(board.url, join(root, 'state'), { PATH: `${fake}${sep}${process.env.PATH}` });
+      delete env.AGENT_BOARD_PROJECT;
+      env.AGENT_BOARD_GIT_TIMEOUT_MS = '10000';
+      const result = await runNode(SCRIPT, args, env);
+      return { result, sent: board.requests.map((request) => request.body.params.arguments) };
+    } finally {
+      board.server.close();
+    }
+  }
+
+  test('--key with no --project works outside a git repo: the key\'s project is sent', async () => {
+    const { result, sent } = await runWithoutGit(['--key', 'other-app/slice-4', '--status', 'in_progress', '--title', 't']);
+    assert.equal(result.code, 0);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].project, 'other-app');
+  });
+
+  test('--slice outside a git repo still sends nothing', async () => {
+    const { result, sent } = await runWithoutGit(['--slice', '4', '--status', 'in_progress', '--title', 't']);
+    assert.equal(result.code, 0);
+    assert.match(result.stderr, /project not found/);
+    assert.equal(sent.length, 0);
+  });
+
+  test('the key\'s project goes through slugify, the key itself is sent as typed', async () => {
+    const { sent } = await runWithoutGit(['--key', 'Demo-App/task-1', '--status', 'in_progress', '--title', 't']);
+    assert.equal(sent[0].project, 'demo-app');
+    assert.equal(sent[0].key, 'Demo-App/task-1');
+  });
+
+  test('--project still wins over the key, and --slice keeps the folder\'s project', async () => {
     const board = await startFakeBoard(replyOk);
     const env = envFor(board.url, stateFolder());
     await runNode(SCRIPT, ['--key', 'other-app/slice-4', '--project', 'third-app'], env);

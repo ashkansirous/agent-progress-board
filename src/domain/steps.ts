@@ -126,18 +126,18 @@ function isHttpUrl(value: string): boolean {
  * Counts the steps of the sent tree and refuses one over the step or depth limits, one pass that stops at the
  * first step past a limit, before any text check or id is built (id building is quadratic in same-label siblings).
  */
-function checkSize(steps: readonly StepInput[]): void {
+function checkSize(steps: readonly StepInput[], agents = false): void {
   let count = 0;
   let total = 0;
-  // Mirrored task rows are fitted after the merge (`fitMirroredRows`), so they count only against a cost bound here.
+  // Kept rows (task rows, marked helper rows, kept agent rows) are fitted after the merge (`fitKeptRows`), so they count only against a cost bound here.
   const walk = (level: readonly StepInput[], depth: number, inTask: boolean): void => {
     if (depth > MAX_STEP_DEPTH && !inTask) fail(`at most ${MAX_STEP_DEPTH} levels of sub-steps`);
     total += level.length;
-    // The report's own steps are bounded by MAX_STEPS in the text of that limit; only the task rows it carries trip the cost bound.
-    if (count + level.filter((step) => !inTask && !isTaskRow(step.id)).length > MAX_STEPS) fail(`at most ${MAX_STEPS} steps in all`);
+    // The report's own steps are bounded by MAX_STEPS in the text of that limit; only the kept rows it carries trip the cost bound.
+    if (count + level.filter((step) => !inTask && !isKeptRow(step, agents)).length > MAX_STEPS) fail(`at most ${MAX_STEPS} steps in all`);
     if (total > MAX_STEPS * 2) fail(`at most ${MAX_STEPS * 2} steps in a report, mirrored task rows included`);
     level.forEach((step) => {
-      const task = inTask || isTaskRow(step.id);
+      const task = inTask || isKeptRow(step, agents);
       if (!task) count += 1;
       if (count > MAX_STEPS) fail(`at most ${MAX_STEPS} steps in all`);
       if (step.children && step.children.length > 0) walk(step.children, depth + 1, task);
@@ -161,6 +161,13 @@ export interface StampContext {
   now?: string | null;
   /** Filled while building: the `cost` each sent step carried, by the step's resolved id (a step sent without an id included; Slice 54). */
   costs?: Map<string, unknown>;
+  /** True for a report that is not a hook's: the agent rows in its tree are kept ones, so they count as kept rows (limits, trimming; Slice 96). */
+  keptAgentRows?: boolean;
+}
+
+/** A row the server carries over for the report: a mirrored task row, a marked helper row (Slice 96), or (when `agents`) an agent row. */
+function isKeptRow(step: { id?: string; helper?: true }, agents: boolean): boolean {
+  return isTaskRow(step.id) || step.helper === true || (agents && isAgentRow(step.id));
 }
 
 interface BuildContext {
@@ -257,7 +264,8 @@ function buildStep(input: StepInput, ctx: BuildContext): Step {
   const process = keptProcess(input.process, ctx.kept(id)?.process);
   const counts = keptCounts(input.counts, ctx.kept(id)?.counts);
   const runningCost = keptRunningCost(input, ctx.kept(id));
-  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...(input.generated_id === undefined ? {} : { generated_id: input.generated_id }), ...stamp, waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), ...(runningCost ? { running_cost: runningCost } : {}), children };
+  const helper = input.helper === true || ctx.kept(id)?.helper === true;
+  return { id, label: input.label.trim(), state: input.state, note: input.note?.trim() || null, ...(input.generated_id === undefined ? {} : { generated_id: input.generated_id }), ...(helper ? { helper: true as const } : {}), ...stamp, waits_on: waitsOn, link, compactions, ...(costRef ? { cost_ref: costRef } : {}), ...(process ? { process } : {}), ...(counts ? { counts } : {}), ...(runningCost ? { running_cost: runningCost } : {}), children };
 }
 
 /**
@@ -375,12 +383,12 @@ function finishedAt(row: Step): number {
  * is over the step or depth limit, drops mirrored task rows, finished ones first and oldest first, in place, until it
  * fits. A tree still over with none left is the report's own rows, which `checkTree` refuses.
  */
-function fitMirroredRows(tree: Step[]): void {
+function fitMirroredRows(tree: Step[], agents = false): void {
   if (fitsLimits(tree)) return;
   const rows: { level: Step[]; row: Step }[] = [];
   const gather = (level: Step[]): void => {
     level.forEach((step) => {
-      if (isTaskRow(step.id)) rows.push({ level, row: step });
+      if (isKeptRow(step, agents)) rows.push({ level, row: step });
       else gather(step.children);
     });
   };
@@ -495,13 +503,13 @@ function stampFrom(context: StampContext): BuildContext["stamp"] {
  */
 export function normalizeSteps(steps: StepInput[] | null | undefined, context: StampContext = {}): Step[] | null {
   if (steps === null || steps === undefined || steps.length === 0) return null;
-  checkSize(steps);
+  checkSize(steps, context.keptAgentRows);
   checkInputs(steps, "");
   const stored = new Map(flatten(context.previous ?? []).map((step) => [step.id, step]));
   const explicit = new Set(explicitIds(steps));
   const ctx: BuildContext = { explicit, stamp: stampFrom(context), kept: (id) => stored.get(id), costs: context.costs };
   const built = buildSteps(resolveIds(steps, ctx), ctx);
-  fitMirroredRows(built);
+  fitMirroredRows(built, context.keptAgentRows);
   checkTree(built);
   return built;
 }
@@ -588,8 +596,7 @@ function hookStep(sent: StepInput, match: Step | undefined): StepInput {
   const given = sent.children ?? [];
   const givenOwn = given.filter((child) => !isHookOwned(child.id));
   const own: StepInput[] = givenOwn.length > 0 ? hookLevel(match?.children ?? [], givenOwn) : (match?.children ?? []).filter((child) => !isHookOwned(child.id));
-  return { ...sent, ...keptId(match), children: [...own, ...hookRows(match?.children ?? [], given), ...given.filter((child) => isTaskRow(child.id)).map(hookTaskRow)] };
-}
+  return { ...sent, ...keptId(match), children: [...own, ...hookRows(match?.children ?? [], given), ...given.filter((child) => isTaskRow(child.id)).map(hookTaskRow)] };}
 
 /** The agent rows of a sent level, each with the stored row it stands for. */
 function hookRows(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
@@ -598,12 +605,13 @@ function hookRows(stored: readonly Step[], sent: readonly StepInput[]): StepInpu
   return rows.map((row, index) => hookAgentRow(row, matches[index]));
 }
 
-/** One level of a hook report: only the steps sent, the session's own first in order, then the agent rows and the task rows sent. */
+/** One level of a hook report: only the steps sent, the session's own first in order, then the agent rows and the task rows sent, then the stored marked helper rows (Slice 96). */
 function hookLevel(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
   const ownSent = sent.filter((step) => !isHookOwned(step.id));
   const matches = storedMatches(stored, ownSent);
   const own = ownSent.map((step, index) => hookStep(step, matches[index]));
-  return [...own, ...hookRows(stored, sent), ...sent.filter((step) => isTaskRow(step.id)).map(hookTaskRow)];
+  const matched = new Set(matches.filter((match): match is Step => match !== undefined));
+  return [...own, ...hookRows(stored, sent), ...sent.filter((step) => isTaskRow(step.id)).map(hookTaskRow), ...carriedRows(stored, matched, sent, CARRY_HOOK)];
 }
 
 /** A task row from a hook: the hook's list is the whole list, so a row sent with no process key has none (it clears a stale stored one). */
@@ -617,49 +625,91 @@ function hookAgentRow(row: StepInput, match: Step | undefined): StepInput {
   return { ...row, ...keptId(match), children: [...helperOwn, ...(row.children ?? []).filter((child) => isTaskRow(child.id)).map(hookTaskRow)] };
 }
 
-/** The stored task rows of a level, in their order. */
-function storedTaskRows(stored: readonly Step[]): StepInput[] {
-  return stored.filter((step) => isTaskRow(step.id));
+/**
+ * Which stored rows a report carries over (Slice 53 rule 2, Slice 96): mirrored task rows, `agent-` rows (the hook owns them) and
+ * marked helper rows (written through `under_step`). A kept row sent again by id is the sent one (task rows excepted: those are dropped from the sent list).
+ */
+interface Carry {
+  tasks: boolean;
+  agents: boolean;
+  marked: boolean;
 }
 
-/** One step of a report that is not a hook's: its task rows are dropped, and the stored ones of the same step follow the rows it sends. */
-function keepMirroredStep(sent: StepInput, match: Step | undefined): StepInput {
-  if (sent.children === undefined) return sent; // the stored children, task rows with them, are kept as stored
-  return { ...sent, children: keepMirroredLevel(match?.children ?? [], sent.children) };
+/** A report that is not a hook's and stands for the whole list. */
+const CARRY_PLAIN: Carry = { tasks: true, agents: true, marked: true };
+/** An `under_step` report: the replaced step's own rows are the helper's to replace, so its marked rows are not carried (the rest of the list is sent as stored). */
+const CARRY_UNDER_STEP: Carry = { tasks: true, agents: true, marked: false };
+/** A hook report: it owns task and agent rows (the ones it sends are the whole set), so only marked rows are carried. */
+const CARRY_HOOK: Carry = { tasks: false, agents: false, marked: true };
+
+function isCarried(step: Step, carry: Carry, resent: ReadonlySet<string>): boolean {
+  if (carry.tasks && isTaskRow(step.id)) return true;
+  if (resent.has(step.id)) return false;
+  return (carry.marked && step.helper === true) || (carry.agents && isAgentRow(step.id));
 }
 
-/** The task rows under a stored step the report dropped (at any depth below it), which a kept ancestor takes over (Slice 65). */
-function orphanedTaskRows(dropped: Step, resent: ReadonlySet<string>): StepInput[] {
-  // a descendant the report resent by id is placed where it was sent, and its task rows follow it
-  const below = dropped.children.filter((child) => !isTaskRow(child.id) && !resent.has(child.id));
-  return [...storedTaskRows(dropped.children), ...below.flatMap((child) => orphanedTaskRows(child, resent))];
+/** The carried rows under a stored step the report dropped (at any depth below it), which a kept ancestor takes over (Slice 65). */
+function orphanedRows(dropped: Step, carry: Carry, resent: ReadonlySet<string>): Step[] {
+  // a descendant the report resent by id is placed where it was sent, and the rows under it follow it
+  const below = dropped.children.filter((child) => !isCarried(child, carry, resent) && !resent.has(child.id));
+  return [...dropped.children.filter((child) => isCarried(child, carry, resent)), ...below.flatMap((child) => orphanedRows(child, carry, resent))];
 }
 
-function keepMirroredLevel(stored: readonly Step[], sent: readonly StepInput[]): StepInput[] {
+/** The stored rows a level keeps, after the rows the report sent: those of this level, then those of its dropped steps (each id once). */
+function carriedRows(stored: readonly Step[], matched: ReadonlySet<Step>, sent: readonly StepInput[], carry: Carry): Step[] {
+  // A stored step this report no longer lists is dropped; its carried rows stay, at this level (the closest kept ancestor).
+  // One a flat resend moved below another step is not dropped: it is placed there by id.
+  const resent = new Set(explicitIds(sent));
+  const here = stored.filter((step) => isCarried(step, carry, resent));
+  const orphans = stored.filter((step) => !isCarried(step, carry, resent) && !matched.has(step) && !resent.has(step.id)).flatMap((step) => orphanedRows(step, carry, resent));
+  const seen = new Set(here.map((row) => row.id));
+  // a carried row id is carried once at a level (review 3 finding 4)
+  return [...here, ...orphans.filter((row) => !seen.has(row.id) && seen.add(row.id))];
+}
+
+/** One step of a report that is not a hook's: the stored carried rows of the same step follow the rows it sends. */
+function keepMirroredStep(sent: StepInput, match: Step | undefined, carry: Carry): StepInput {
+  if (sent.children === undefined) return sent; // the stored children, carried rows with them, are kept as stored
+  return { ...sent, children: keepMirroredLevel(match?.children ?? [], sent.children, carry) };
+}
+
+function keepMirroredLevel(stored: readonly Step[], sent: readonly StepInput[], carry: Carry): StepInput[] {
   const matched = new Set<Step>();
   const own = sent
-    .filter((step) => !isTaskRow(step.id))
+    .filter((step) => !(carry.tasks && isTaskRow(step.id)))
     .map((step) => {
       const match = stored.find((candidate) => sameStep(step, candidate));
       if (match) matched.add(match);
-      return keepMirroredStep(step, match);
+      return keepMirroredStep(step, match, carry);
     });
-  // A stored step this report no longer lists is dropped; its task rows stay, at this level (the closest kept ancestor).
-  // One a flat resend moved below another step is not dropped: it is placed there by id.
-  const resent = new Set(explicitIds(sent));
-  const orphans = stored.filter((step) => !isTaskRow(step.id) && !matched.has(step) && !resent.has(step.id)).flatMap((step) => orphanedTaskRows(step, resent));
-  const here = storedTaskRows(stored);
-  const carried = new Set(here.map((row) => row.id));
-  // a task row id is carried once at a level (review 3 finding 4)
-  return [...own, ...here, ...orphans.filter((row) => !carried.has(row.id) && carried.add(row.id))];
+  return [...own, ...carriedRows(stored, matched, sent, carry)];
 }
 
 /**
- * The list a report that is not a hook's stands for (Slice 53 rule 2): it cannot add, change or drop the mirrored task rows.
- * Rows it sends with their prefix are dropped, and the stored ones stay under the same parent after the rows it sends.
+ * The list a report that is not a hook's stands for (Slice 53 rule 2, Slice 96): it cannot add, change or drop the mirrored task rows,
+ * the `agent-` rows or the rows written through `under_step`. Task rows it sends are dropped, and the stored carried rows stay under
+ * the same parent after the rows it sends. `underStep` (a replaced step's children): the marked rows are the sender's to replace.
  */
-export function keepMirroredRows(stored: readonly Step[] | null | undefined, sent: StepInput[]): StepInput[] {
-  return keepMirroredLevel(stored ?? [], sent);
+export function keepMirroredRows(stored: readonly Step[] | null | undefined, sent: StepInput[], underStep = false): StepInput[] {
+  return keepMirroredLevel(stored ?? [], sent, underStep ? CARRY_UNDER_STEP : CARRY_PLAIN);
+}
+
+/** The target step's children after an `under_step` write: the rows sent are the helper's, so they are marked; other rows keep their own marks. */
+function markHelperRows(steps: Step[], underStep: string): void {
+  const mark = (rows: Step[]): void =>
+    rows.forEach((row) => {
+      if (isTaskRow(row.id) || isAgentRow(row.id)) return;
+      row.helper = true;
+      mark(row.children);
+    });
+  const target = flatten(steps).find((step) => step.id === underStep);
+  if (target) mark(target.children);
+}
+
+/** The stored steps after an `under_step` write by a report that is not a hook's: the target's new rows carry the helper mark. */
+export function markUnderStep(built: Step[] | null, underStep: string): Step[] | null {
+  if (built) markHelperRows(built, underStep);
+  return built;
 }
 
 /**

@@ -423,6 +423,15 @@ describe('snapshot items', () => {
     assert.deepEqual(chunks.map((chunk) => chunk.length), [1, 2], 'two 127-item upserts do not share a call; the close joins the second');
   });
 
+  test('planOperations leaves a hand-made dated card open over two syncs, and still closes slice, waiting, owner and check keys that left the plan', () => {
+    const hand = { key: 'demo-app/slice-9-review-2030-01-03', hash: 'x' };
+    const gone = ['demo-app/slice-4', 'demo-app/slice-4/waiting', 'demo-app/slice-4/owner', 'demo-app/slice-4/check-abc123', 'demo-app/slice-4b'].map((key) => ({ key, hash: 'x' }));
+    for (let sync = 0; sync < 2; sync += 1) {
+      const closed = planOperations([], [hand, ...gone]).operations.map((operation) => operation.key);
+      assert.deepEqual(closed, gone.map((entry) => entry.key));
+    }
+  });
+
   test('planOperations never closes or re-adds an archived key for being archived: an unchanged hash sends nothing, a changed one is an upsert', () => {
     const slice = (number, extra = {}) => ({ key: `demo-app/slice-${number}`, project: PROJECT, type: 'slice', title: `S${number}`, status: 'open', ...extra });
     const remote = [

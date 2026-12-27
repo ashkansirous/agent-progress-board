@@ -770,9 +770,10 @@ export function docHash(item) {
   return cyrb53(JSON.stringify(view)).toString(16).padStart(14, '0');
 }
 
-// What to send: an upsert for each item the board lacks or holds in other words, a close for each key the board holds that
-// the documents no longer list. `remote` is the board's list_synced entries ({ key, status, hash }). Nothing relies on
+// What to send: an upsert for each item the board lacks or holds in other words, a close for each key of the sync's own
+// shape (`<project>/slice-<N>` and what hangs below it) the board holds that the documents no longer list. `remote` is the board's list_synced entries ({ key, status, hash }). Nothing relies on
 // absence on the board's side, so any subset of these operations can be sent in any order and a partial run closes nothing wrongly.
+const SYNC_KEY_SHAPE = /\/slice-\d+[a-z]*(\/.*)?$/i;
 export function planOperations(items, remote) {
   const held = new Map(remote.map((entry) => [entry.key, entry.hash]));
   const listed = new Set(items.map((item) => item.key));
@@ -781,7 +782,9 @@ export function planOperations(items, remote) {
   const upserts = items.filter((item) => !unsynced.has(item.key) && held.get(item.key) !== docHash(item)).map((item) => ({ op: 'upsert', item }));
   // An archived entry is never closed or re-added for being archived: with an unchanged hash it stays archived (nothing is
   // sent), a changed hash is an upsert, which brings it back; one the documents dropped stays archived until the purge.
-  const gone = remote.filter((entry) => !entry.unsynced && !entry.archived && !listed.has(entry.key));
+  // A card a session added by hand (`upsert_item`) is stored like a synced one, under a key the sync never makes (for example
+  // `demo-app/slice-9-review-2030-01-03`): only a key of the sync's own shape is closed for leaving the plan.
+  const gone = remote.filter((entry) => !entry.unsynced && !entry.archived && SYNC_KEY_SHAPE.test(entry.key) && !listed.has(entry.key));
   const orphans = orphanSliceCards(items, remote);
   const closes = [...gone, ...orphans].map((entry) => ({ op: 'close', key: entry.key }));
   return { operations: [...upserts, ...closes], unchanged: items.length - upserts.length };

@@ -1,6 +1,6 @@
 ### Slice 96 — A helper's rows survive other reports, and `--key` works outside a git repo
 
-*Built and reviewed 2026-12-27 (code at `8d35fac`), not merged: PR #326 is a draft and its merge is held.*
+*Built and reviewed 2026-12-27 (code at `8d35fac`); merged through PR #326 on the owner's word 2026-12-27.*
 
 **Untried:** none
 

@@ -40,9 +40,10 @@ item, it only prints one stderr line for each slice named there whose row on mai
 (read a folder instead of a git ref, for tests).
 
 It fails open: no token, no status table it recognises, a timeout talking to the board or a board error exits 0, with
-at most a line on stderr. One exception: when `plan.md` is missing or cannot be read (a wrong folder or ref, a failing
-git), the command prints one stderr line that says why, sends nothing and exits 1, also with `--dry-run`; a caller that
-must not fail ignores that exit code. It is idempotent: the same documents send the same snapshot and change nothing. The snapshot is the repo's whole set: a slice missing from
+at most a line on stderr. An item the board refuses is left out and the rest is sent: stderr names each one with the
+reason, the result line shows `refused=N`, and the next sync tries it again. One exception: when `plan.md` is missing or
+cannot be read (a wrong folder or ref, a failing git), the command prints one stderr line that says why, sends nothing
+and exits 1, also with `--dry-run`; a caller that must not fail ignores that exit code. It is idempotent: the same documents send the same snapshot and change nothing. The snapshot is the repo's whole set: a slice missing from
 the table is closed on the board, so always run it after `git fetch origin`, never on a stale ref.
 
 Run it after each merge to `main` (by hand, or from a hook of the person's choosing that runs `git fetch origin`

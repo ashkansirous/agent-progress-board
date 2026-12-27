@@ -922,18 +922,73 @@ export async function readRemote(config, project, call = callTool) {
 
 const COUNTS = ['created', 'updated', 'closed', 'unchanged', 'archived', 'raced'];
 
-// Sends the chunks one after the other and stops at the first one that fails (the next sync sends the rest again, since
-// the board's hashes then still differ); the counts of the calls that went through are added up.
+// The board refuses a whole call for one bad operation and names only the first: `field operations: <key> is refused: <reason>`,
+// `field operations: no item <key>`, `field items: <key> belongs to project ...` (src/application/board.ts, src/domain/docSync.ts),
+// behind callTool's `tool error: `. A message about the call itself starts with another word, which is no key of the chunk.
+const KEY_REFUSAL = /^tool error: field (?:operations|items): (?:no item )?(\S+)(?: is refused:)?\s*(.*)$/s;
+const NO_REASON = 'the board holds no such item';
+
+const operationKey = (operation) => operation.item?.key ?? operation.key;
+
+// Every key an operation writes: its own, and an upserted slice's checks and parts, which the board refuses by their own key.
+function keysWritten(operation) {
+  const { checks = [], parts = [] } = operation.item ?? {};
+  const own = operationKey(operation);
+  return [own, ...checks.map((check) => check.key), ...parts.map((part) => `${own}/part-${part.letter}`)];
+}
+
+// The operation of the call a failure names by its exact key, with the reason; null for any other failure (network, busy, sign-in).
+function refusalOf(error, operations) {
+  const [, named, text] = KEY_REFUSAL.exec(error) ?? [];
+  const operation = named && operations.find((candidate) => keysWritten(candidate).includes(named));
+  if (!operation) return null;
+  const key = operationKey(operation);
+  const reason = text || NO_REASON;
+  return { operation, key, reason: key === named ? reason : `${named}: ${reason}` };
+}
+
+// Holds back (and lists as refused) an item naming a refused key as its parent: sent without that parent in the call, the board
+// would save it under a card it refused, which its own rule forbids (`topLevelProblem` in src/application/board.ts).
+function withoutOrphans(operations, refused) {
+  const kept = operations.filter((operation) => {
+    const parent = operation.item?.parent_key;
+    if (!parent || !refused.has(parent)) return true;
+    refused.set(operationKey(operation), `its parent ${parent} was refused`);
+    return false;
+  });
+  return kept.length === operations.length ? kept : withoutOrphans(kept, refused);
+}
+
+// Sends one chunk, again without each operation the board refuses (added to `refused`), so at most one call per operation.
+// The last call's outcome, or null when nothing was left to send.
+async function sendChunk(send, operations, refused) {
+  let left = withoutOrphans(operations, refused);
+  while (left.length > 0) {
+    const outcome = await send(left);
+    const refusal = outcome.ok ? null : refusalOf(outcome.error, left);
+    if (!refusal) return outcome;
+    refused.set(refusal.key, refusal.reason);
+    left = withoutOrphans(left.filter((operation) => operation !== refusal.operation), refused);
+  }
+  return null;
+}
+
+// Sends the chunks one after the other. A refused operation is left out and listed in `refused` (key -> reason); any other
+// failure stops the run. The next sync sends both again, since the board's hashes then still differ. The counts of the calls
+// that went through are added up.
 export async function sendChunks(config, project, chunks, call = callTool) {
   const totals = Object.fromEntries(COUNTS.map((name) => [name, 0]));
+  const refused = new Map();
+  const send = (operations) => call(config, 'apply_batch', { project, operations }, { timeoutMs: SYNC_TIMEOUT_MS });
   let sent = 0;
   for (const operations of chunks) {
-    const outcome = await call(config, 'apply_batch', { project, operations }, { timeoutMs: SYNC_TIMEOUT_MS });
-    if (!outcome.ok) return { ok: false, error: outcome.error, sent, totals };
+    const outcome = await sendChunk(send, operations, refused);
+    if (!outcome) continue;
+    if (!outcome.ok) return { ok: false, error: outcome.error, sent, totals, refused };
     sent += 1;
     for (const name of COUNTS) if (outcome.data && Number.isFinite(outcome.data[name])) totals[name] += outcome.data[name];
   }
-  return { ok: true, sent, totals };
+  return { ok: true, sent, totals, refused };
 }
 
 export function buildItems(documents) {
@@ -1221,13 +1276,13 @@ function reportNotices(snapshot) {
   for (const notice of snapshot.notices) process.stderr.write(notice);
 }
 
-// The result line: `items=` is the top-level items sent; `rows=` (last) is the rows the board counts, a slice's parts and checks included (`expanded`), so created never exceeds it (Slice 59 item 9: the first sync printed items=10 created=18 because created counts the expanded rows). Each count the board gave, only when it is a number; a reply with none says so. `batches` is how many apply_batch calls went out.
-export function syncLine(snapshot, data, batches) {
+// The result line: `items=` is the top-level items sent; `rows=` (last) is the rows the board counts, a slice's parts and checks included (`expanded`), so created never exceeds it (Slice 59 item 9: the first sync printed items=10 created=18 because created counts the expanded rows). Each count the board gave, only when it is a number; a reply with none says so. `batches` is how many apply_batch calls went through; `refused=` shows only when the board refused some, so the line never reads as a full sync then.
+export function syncLine(snapshot, data, batches, refused = 0) {
   const counts = data && typeof data === 'object' ? data : {};
   const given = ['created', 'updated', 'closed', 'unchanged'].filter((name) => Number.isFinite(counts[name])).map((name) => `${name}=${counts[name]}`);
   const sent = Number.isFinite(batches) ? ` batches=${batches}` : '';
   const rows = Number.isFinite(snapshot.expanded) ? ` rows=${snapshot.expanded}` : '';
-  return `sync-docs: ${snapshot.project} items=${snapshot.items.length} ${given.length ? given.join(' ') : 'the board gave no counts'}${sent}${rows}`;
+  return `sync-docs: ${snapshot.project} items=${snapshot.items.length} ${given.length ? given.join(' ') : 'the board gave no counts'}${sent}${refused > 0 ? ` refused=${refused}` : ''}${rows}`;
 }
 
 // Reads the board's list, works out the changes and sends them; the counts are the calls' own plus the items that needed no call.
@@ -1238,8 +1293,9 @@ async function syncChanges(config, snapshot) {
   const sent = await sendChunks(config, snapshot.project, chunkOperations(operations));
   const totals = { ...sent.totals, unchanged: sent.totals.unchanged + unchanged };
   if (sent.totals.raced > 0) process.stderr.write(`sync-docs: ${sent.totals.raced} row(s) moved while the batch was written and were left; the next sync sends them again\n`);
+  for (const [key, reason] of sent.refused) process.stderr.write(`sync-docs: ${key} refused by the board, not applied (${reason}); the next sync tries it again\n`);
   if (!sent.ok) return process.stderr.write(`sync-docs: apply_batch skipped after ${sent.sent} call(s) (${sent.error}); the next sync sends the rest\n`);
-  process.stdout.write(`${syncLine(snapshot, totals, sent.sent)}\n`);
+  process.stdout.write(`${syncLine(snapshot, totals, sent.sent, sent.refused.size)}\n`);
   return { synced: true };
 }
 

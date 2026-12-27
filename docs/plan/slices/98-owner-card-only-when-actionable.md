@@ -23,8 +23,8 @@
 
 **Work.**
 
-- [ ] 1. The three gates in `sync-docs.mjs`, as pure functions with the date passed in.
-- [ ] 2. Tests: each gate held and open, the boundary days, a year change (a December date read in January and the reverse), an ambiguous line keeps its card, mixed lines, the notice text, and a held card that opens later.
-- [ ] 3. The rule in the plugin skill, `plugin/CLAUDE.md` and `docs/clients.md`: how to write a line so it is held or shown.
+- [x] 1. The three gates in `sync-docs.mjs`, as pure functions with the date passed in.
+- [x] 2. Tests: each gate held and open, the boundary days, a year change (a December date read in January and the reverse), an ambiguous line keeps its card, mixed lines, the notice text, and a held card that opens later.
+- [x] 3. The rule in the plugin skill, `plugin/CLAUDE.md` and `docs/clients.md`: how to write a line so it is held or shown.
 
 **Verification.** Write each test first and see it fail. `npm run lint`, `npm run typecheck`, `npm test`. A `**You:**` line on a slice whose part is unbuilt makes no card.

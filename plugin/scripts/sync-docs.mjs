@@ -509,8 +509,14 @@ function partsField(sliceText) {
 // on the slice item, never items of their own). The key stays `<slice key>/check-<hash>`, the form the board needs.
 const OWNER_STEP = /^\*\*you:\*\*/i; // a line "**You:** ..." is the owner's own step, not a check of the slice
 
+// A leading tag naming an agent (`[session]`, `[cloud]`, `[chrome]`, `[phone]`, `[agent]`) says an agent does the step: the line is
+// a check of its slice. `[owner]` and no tag stay owner steps (Slice 98).
+const AGENT_TAG = /^\[(?:session|cloud|chrome|phone|agent)\]\s/i;
+
 function isOwnerStep({ line }) {
-  return OWNER_STEP.test(line.replace(/^\s*[-*]\s+/, '').replace(CHECK_TAG, '')); // only a recognised leading tag (`[owner] `) is not part of the marker
+  const bare = line.replace(/^\s*[-*]\s+/, '');
+  if (AGENT_TAG.test(bare)) return false;
+  return OWNER_STEP.test(bare.replace(CHECK_TAG, '')); // only a recognised leading tag (`[owner] `) is not part of the marker
 }
 
 function entryTitle({ line, nested }) {
@@ -594,9 +600,75 @@ function actionBar(raw) {
   return -1;
 }
 
+
+// Slice 98: an owner line makes a card only when the owner can act now. Three gates, pure, the day passed in; in doubt
+// (an unreadable date, an unknown part, a slice in progress) the line is kept, so a real ask is never lost.
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const DAY = 86400000;
+const DATE_LEAD = /^(from|on|after)\s+(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})\s+([A-Za-z]{3,9})(?:\s+(\d{4}))?)(?![\w-])/i;
+const UNBLOCKS = /^(?:approve|allow|decide|choose|pick|answer|say|confirm|sign in|create|merge)\b/i;
+
+// The day number (days since 1970, UTC) of a real calendar date, or null.
+function dayNumber(year, month, day) {
+  const time = Date.UTC(year, month, day);
+  const date = new Date(time);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month && date.getUTCDate() === day ? Math.round(time / DAY) : null;
+}
+
+function monthIndex(name) {
+  const lower = name.toLowerCase();
+  const index = MONTHS.findIndex((month) => lower.startsWith(month));
+  return index >= 0 && lower.length <= 9 && ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'][index].startsWith(lower) ? index : -1;
+}
+
+// The first day the owner can act, from a line's action text, or null when it starts with no readable date.
+function startDay(action, today) {
+  const match = DATE_LEAD.exec(action);
+  if (!match) return null;
+  let day;
+  if (match[2]) {
+    day = dayNumber(Number(match[2]), Number(match[3]) - 1, Number(match[4]));
+  } else {
+    const month = monthIndex(match[6]);
+    if (month < 0) return null;
+    if (match[7]) {
+      day = dayNumber(Number(match[7]), month, Number(match[5]));
+    } else {
+      const year = new Date(today * DAY).getUTCFullYear();
+      const candidates = [year - 1, year, year + 1].map((each) => dayNumber(each, month, Number(match[5]))).filter((each) => each !== null);
+      day = candidates.length ? candidates.reduce((best, each) => (Math.abs(each - today) < Math.abs(best - today) ? each : best)) : null;
+    }
+  }
+  if (day === null) return null;
+  return match[1].toLowerCase() === 'after' ? day + 1 : day;
+}
+
+// Why an owner line is held (a short text), or null when the owner can act now. `action` is the line without its prefix.
+export function heldReason(action, row, sliceText, today) {
+  const start = startDay(action, today);
+  if (start !== null && start > today) return `starts ${new Date(start * DAY).toISOString().slice(0, 10)}`;
+  const rowStart = /starts after (\d{4})-(\d{2})-(\d{2})/i.exec(plain(row.statusText));
+  const rowDay = rowStart ? dayNumber(Number(rowStart[1]), Number(rowStart[2]) - 1, Number(rowStart[3])) : null;
+  if (rowDay !== null && rowDay + 1 > today) return `slice starts after ${rowStart[1]}-${rowStart[2]}-${rowStart[3]}`;
+  const lead = /^(?:after|once)\s+part\s+([A-Za-z])\b/i.exec(action);
+  if (lead) {
+    const part = parseParts(sliceText).find((each) => each.letter === lead[1].toUpperCase());
+    if (part && !part.done) return `part ${part.letter} is not done`;
+  }
+  const status = plain(row.statusText);
+  if (!row.built && /^planned/i.test(status) && !/partly built/i.test(status) && !row.pr && !UNBLOCKS.test(action)) return 'the slice is not built';
+  return null;
+}
+
+// The day number of a Date or ISO time in UTC.
+function dayOf(clock) {
+  return Math.floor(new Date(clock).getTime() / DAY);
+}
+
 // The owner's steps of a block stay items of their own, as before checks moved into the slice item. Each says what
 // the step is (title), for which slice and what it unblocks (why), and links to the slice file.
-function ownerItems(project, blocks, notices, rows, repoUrl) {
+function ownerItems(project, blocks, notices, rows, repoUrl, sliceTexts = {}, clock = new Date()) {
+  const today = dayOf(clock);
   // Blocks that repeat a slice number are one card: their owner lines are gathered per number, an identical line once.
   const byNumber = new Map();
   for (const block of blocks) {
@@ -613,7 +685,12 @@ function ownerItems(project, blocks, notices, rows, repoUrl) {
       notices.push(`sync-docs: slice ${number} has owner steps in unverified.md but no status row, not sent\n`);
       return [];
     }
-    return [ownerItem(project, { number }, row, steps, repoUrl)];
+    const open = steps.filter((step) => {
+      const reason = heldReason(ownerStepFull(step), row, sliceTexts[number] || '', today);
+      if (reason) notices.push(`sync-docs: slice ${number} owner line held, ${reason}: ${clip(ownerStepFull(step), 60)}\n`);
+      return !reason;
+    });
+    return open.length ? [ownerItem(project, { number }, row, open, repoUrl)] : [];
   });
 }
 
@@ -711,7 +788,7 @@ export function expandedCount(item) {
 
 // Pure: documents in, snapshot out ({ items, count, expanded, notices }). The same documents give the same
 // items for every caller; there is no size cap, the sync sends them in as many batches as it needs.
-export function buildSnapshot({ project, planText, unverifiedText = null, doneText = '', sliceTexts = {}, repoUrl = '' }) {
+export function buildSnapshot({ project, planText, unverifiedText = null, doneText = '', sliceTexts = {}, repoUrl = '', today = new Date() }) {
   const open = parsePlanTable(planText);
   const notices = [];
   const allRows = [...open, ...builtWithChecks(doneText, unverifiedText, open).map((row) => ({ ...row, built: true }))];
@@ -728,7 +805,7 @@ export function buildSnapshot({ project, planText, unverifiedText = null, doneTe
   const slices = dedupe(rows.flatMap((row) => sliceItems(project, row, notes, repoUrl, sliceTexts[row.number])));
   const blocks = unverifiedText === null ? null : parseUnverified(unverifiedText);
   const withChecks = attachChecks(project, slices, blocks, notices);
-  const owner = blocks === null ? [] : ownerItems(project, blocks, notices, rows, repoUrl);
+  const owner = blocks === null ? [] : ownerItems(project, blocks, notices, rows, repoUrl, sliceTexts, today);
   const items = [...withChecks, ...owner];
   return { items, count: items.length, expanded: items.reduce((sum, item) => sum + expandedCount(item), 0), notices };
 }

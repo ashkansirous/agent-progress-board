@@ -81,6 +81,13 @@ with the direct link, are its description. A line with no `|` is all title. The 
 followed by an interactive session, a deploy, a merge, CI, a PR or another slice ("waits for the deploy to finish")
 is work, not the person's, and no card is raised; if the reason also names the user, the owner or "you", the card stays.
 
+A `**You:**` line makes a card only when the person can act now. A leading `[session]`, `[cloud]`, `[chrome]`, `[phone]` or
+`[agent]` tag means an agent does the step: no card, a normal check. A line whose action starts `from <date>`, `on <date>` or
+`after <date>` (`2026-12-29`, `29 December`), or `after part B` / `once part B` of a part not yet done, is held until then,
+and so is a line on a slice whose row is plain `planned`, unless its action starts with approve, allow, decide, choose, pick,
+answer, say, confirm, sign in, create or merge. A row `planned, starts after <ISO date>` holds all its lines. A held line
+prints one notice and the card opens at the next sync once the gate opens; in doubt the card is made.
+
 ## When the owner answers
 
 On each owner message the plugin's hook lists the owner's open Needs-you cards of the project. When the message answers

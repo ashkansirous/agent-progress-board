@@ -502,7 +502,7 @@ function canonicalProject(config: BoardConfig, raw: string): string {
 }
 
 /**
- * A key is stored exactly as sent (Slice 89). Its prefix (before the first "/") must resolve to the item's project id;
+ * A key's alias is never rewritten (Slice 89); a new key only gets its project in lower case (`storedKey` in board.ts). Its prefix (before the first "/") must resolve to the item's project id;
  * a prefix that names another known project, or none, is refused. With no `projects` list every key is accepted.
  */
 function checkKeyPrefix(config: BoardConfig, key: string, project: string): void {
@@ -513,7 +513,7 @@ function checkKeyPrefix(config: BoardConfig, key: string, project: string): void
   if (prefix !== project) throw new DomainError("key", `field key: ${key} starts with project ${prefix}, but the report is for project ${project}`);
 }
 
-/** The args with their `project` (when sent) replaced by its canonical id; the key is never rewritten. */
+/** The args with their `project` (when sent) replaced by its canonical id; the key is left as sent. */
 function withProject<T extends { project?: string | undefined; key?: string | undefined }>(ctx: ToolContext, args: T): T {
   if (args.project === undefined) return args;
   const config = parseConfig(ctx.rawConfig);

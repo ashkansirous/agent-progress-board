@@ -283,7 +283,7 @@ describe('Stop, SubagentStop and UserPromptSubmit (session-done)', () => {
   });
 
   test('a slice card gets helper-agent steps with no status, and is still never closed (Slice 41)', async () => {
-    const { board, root, env, input } = await setup([]);
+    const { board, root, env, input } = await setup([{ id: 'a9', prompt: 'Build it.\nBoard parent: proj/slice-9', ageMs: MINUTE }]);
     withCard(root, { key: 'proj/slice-9', kind: 'slice', steps: [{ id: 's1', label: 'Write text', state: 'active' }] });
     await runDone(input('SubagentStart', { agent_id: 'a9' }), env, {}, NOW);
     board.server.close();
@@ -293,6 +293,64 @@ describe('Stop, SubagentStop and UserPromptSubmit (session-done)', () => {
     assert.equal('status' in call.args, false);
     assert.deepEqual(call.args.steps[0].children.map((step) => step.id), ['agent-a9']);
     assert.equal(readGoal('sess-1', root, NOW).kind, 'slice');
+  });
+
+  // The session reports slice 9 through the goal hook, as Claude Code does, then starts helpers.
+  async function sliceSession(agents) {
+    const made = await setup(agents);
+    removeGoal('sess-1', made.root);
+    const call = { key: 'Demo-App/slice-9', status: 'in_progress', title: 'Build slice 9', steps: [{ id: 's1', label: 'Write text', state: 'active' }] };
+    remind({ session_id: 'sess-1', hook_event_name: 'PostToolUse', tool_name: BOARD_TOOL, tool_input: call }, made.env, NOW);
+    assert.equal(readGoal('sess-1', made.root, NOW).key, 'Demo-App/slice-9');
+    return made;
+  }
+
+  test('an unrelated later helper sends nothing to the session\'s slice card and is told nothing of it (Slice 85)', async () => {
+    const { board, root, env, input } = await sliceSession([
+      { id: 'a1', prompt: 'Read the logs of another repo.', ageMs: MINUTE },
+      { id: 'a2', prompt: 'Build it.\nBoard parent: demo-app/slice-90', ageMs: MINUTE },
+      { id: 'a3', prompt: 'Build it.\nBoard parent: demo-app/slice-9/part-B', ageMs: MINUTE },
+      { id: 'a4', prompt: 'Look only.\nBoard parent: none', ageMs: MINUTE },
+    ]);
+    for (const agent_id of ['a1', 'a2', 'a3', 'a4']) {
+      await runDone(input('SubagentStart', { agent_id }), env, {}, NOW);
+      assert.equal(startContext(input('SubagentStart', { agent_id }), env, root, NOW), '');
+      await runDone(input('SubagentStop', { agent_id }), env, {}, NOW);
+    }
+    await runDone(input('Stop'), env, {}, NOW);
+    board.server.close();
+    assert.equal(callsOf(board).some((call) => JSON.stringify(call.args).includes('agent-a')), false);
+    assert.equal(callsOf(board).some((call) => call.args.note === 'background agents running'), false, 'none of them counts as the card\'s running agent');
+  });
+
+  test('a helper whose brief names the slice card, in any case, gets its row and its row id, beside an unrelated one (Slice 85)', async () => {
+    const { board, root, env, input } = await sliceSession([
+      { id: 'a1', prompt: 'Read the logs.', ageMs: MINUTE },
+      { id: 'a2', description: 'Build', prompt: 'Build it.\n**Board parent:** `demo-app/slice-9`', ageMs: MINUTE },
+    ]);
+    await runDone(input('SubagentStart', { agent_id: 'a1' }), env, {}, NOW);
+    await runDone(input('SubagentStart', { agent_id: 'a2' }), env, {}, NOW);
+    board.server.close();
+    const calls = callsOf(board);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].args.key, 'Demo-App/slice-9');
+    assert.deepEqual(calls[0].args.steps.map((step) => [step.id, step.children.map((row) => row.id)]), [['s1', ['agent-a2']]]);
+    const told = JSON.parse(startContext(input('SubagentStart', { agent_id: 'a2' }), env, root, NOW)).hookSpecificOutput.additionalContext;
+    assert.ok(told.startsWith('Board card: key "Demo-App/slice-9"') && told.includes('"agent-a2"'));
+  });
+
+  test('a slice card\'s helper whose brief is not written yet is told the condition, and gets its row at a later hook run (Slice 85)', async () => {
+    const { board, root, env, input } = await sliceSession([]);
+    const start = input('SubagentStart', { agent_id: 'a9' });
+    await runDone(start, env, {}, NOW);
+    assert.equal(board.requests.length, 0);
+    const told = JSON.parse(startContext(start, env, root, NOW)).hookSpecificOutput.additionalContext;
+    assert.match(told, /^The next lines apply only if your brief names "Board parent: Demo-App\/slice-9"; if it does not, ignore them and report nothing on this card\./);
+    const transcript = sessionWithAgents([{ id: 'a9', prompt: 'Board parent: demo-app/slice-9', ageMs: 0 }]);
+    await runDone(input('Stop', { transcript_path: transcript }), env, {}, NOW + 1000);
+    board.server.close();
+    const [call] = callsOf(board);
+    assert.deepEqual(call.args.steps[0].children.map((step) => step.id), ['agent-a9'], 'under the step that ran when it started');
   });
 
   test('Stop with a fresh background agent keeps the card in_progress with the note and the agent as a step', async () => {
@@ -870,6 +928,49 @@ describe('goal reminder and card key (goal-reminder)', () => {
     assert.equal(goal.kind, 'task');
     assert.equal(goal.slice, false);
     assert.equal(goal.closed, false);
+  });
+
+  test('a slice card handed back with status "open" ends the binding: the next own-card report binds its card; "open" on a task card does not (Slice 85)', () => {
+    const report = (tool_input) => toolInput({ tool_name: BOARD_TOOL, tool_input });
+    const keyAfter = (first, handBack) => {
+      const root = folder();
+      const env = { AGENT_BOARD_SESSION_ROOT: root };
+      remind(report(first), env, NOW);
+      remind(report(handBack), env, NOW);
+      remind(report({ key: 'demo-app/slice-8', status: 'in_progress', title: 'Next' }), env, NOW);
+      return readGoal('sess-1', root, NOW).key;
+    };
+    assert.equal(keyAfter({ key: 'demo-app/slice-9', title: 'Build' }, { key: 'demo-app/slice-9', status: 'open' }), 'demo-app/slice-8');
+    assert.equal(keyAfter({ key: 'demo-app/slice-9', title: 'Build' }, { key: 'demo-app/slice-9', status: 'in_progress' }), 'demo-app/slice-9');
+    assert.equal(keyAfter({ key: 'demo-app/task-ab', agent: 'session', title: 'Plan' }, { key: 'demo-app/task-ab', status: 'open' }), 'demo-app/task-ab');
+  });
+
+  test('a slice card reported "open" with an open question is not handed back: the next prompt can still clear it (Slice 85)', () => {
+    const goalAfter = (...calls) => {
+      const root = folder();
+      const env = { AGENT_BOARD_SESSION_ROOT: root };
+      for (const tool_input of [{ key: 'demo-app/slice-9', title: 'Build' }, ...calls]) remind(toolInput({ tool_name: BOARD_TOOL, tool_input }), env, NOW);
+      const { closed, needsYou } = readGoal('sess-1', root, NOW);
+      return { closed, needsYou };
+    };
+    const ask = { key: 'demo-app/slice-9', status: 'open', needs_you: 'Which one?' };
+    assert.deepEqual(goalAfter(ask), { closed: false, needsYou: 'Which one?' });
+    assert.deepEqual(goalAfter({ key: 'demo-app/slice-9', needs_you: 'Which one?' }, { key: 'demo-app/slice-9', status: 'open' }), { closed: false, needsYou: 'Which one?' });
+    assert.deepEqual(goalAfter(ask, { key: 'demo-app/slice-9', status: 'open', needs_you: null }), { closed: true, needsYou: '' });
+  });
+
+  test('the goal key stays as first typed, and a later call with its project in another case is the same card (Slice 85)', () => {
+    const root = folder();
+    const env = { AGENT_BOARD_SESSION_ROOT: root };
+    remind(toolInput({ tool_name: BOARD_TOOL, tool_input: { key: 'Demo-App/slice-9/part-B', agent: 'session', title: 'Build' } }), env, NOW);
+    assert.equal(readGoal('sess-1', root, NOW).key, 'Demo-App/slice-9/part-B');
+    remind(toolInput({ tool_name: BOARD_TOOL, tool_input: { key: 'demo-app/slice-9/part-B', title: 'Build on' } }), env, NOW);
+    assert.equal(readGoal('sess-1', root, NOW).title, 'Build on');
+    assert.equal(readGoal('sess-1', root, NOW).key, 'Demo-App/slice-9/part-B');
+    remind(toolInput({ tool_name: BOARD_TOOL.replace('report_progress', 'mark_done'), tool_input: { key: 'DEMO-APP/slice-9/part-b' } }), env, NOW);
+    assert.equal(readGoal('sess-1', root, NOW).closed, false, 'the rest of the key keeps its case');
+    remind(toolInput({ tool_name: BOARD_TOOL.replace('report_progress', 'mark_done'), tool_input: { key: 'DEMO-APP/slice-9/part-B' } }), env, NOW);
+    assert.equal(readGoal('sess-1', root, NOW).closed, true);
   });
 
   test('a marked orchestrator keeps its mark fresh on every hook call (Slice 41)', () => {

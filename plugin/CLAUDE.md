@@ -45,7 +45,13 @@ Rules for the Claude Code plugin in this folder, moved from the root CLAUDE.md.
   another card with no `Board step:` follows the brief (Slice 96: docs/plan/slices/96-helper-rows-and-key.md).
 - The own-card binding rule lives only in `mayBindCard` (`plugin/scripts/hooks/goal-reminder.mjs`): the first own-card
   report binds, a new key moves the card only after the bound card is closed. Hooks heartbeat a slice card but never
-  close it, mark it done or set its status (Slice 41: docs/plan/slices/41-tasks-with-outcome.md).
+  close it, mark it done or set its status (Slice 41: docs/plan/slices/41-tasks-with-outcome.md). A session report with status
+  `open` and no open question on a slice card hands it back and ends the binding; with a question it stays bound.
+- A slice card is not the session's own: only a helper whose brief names it (`Board parent: <key>`) gets a row, a task step or
+  the start text there. The rule lives only in `isCardHelper` (`plugin/scripts/hooks/background-agents.mjs`).
+- The plugin sends and stores a key as typed and never rewrites its case; only the board does (`storedKey` in
+  `src/application/board.ts`). Compare two keys ("is this my card") with `sameCard` (`plugin/scripts/report-progress.mjs`): the
+  project before the first `/` in any case, the rest exactly.
 - `plain()` in `plugin/scripts/sync-docs.mjs` keeps code spans; `checkHash` keeps its old reading of code spans so stored check keys do
   not change, but ignores a leading `[tag] ` (one whitespace character then text; chrome, session, phone, cloud, chat, owner, copied from
   ClaudeSkills `live-checks.mjs` TAGS: update both together) and one trailing

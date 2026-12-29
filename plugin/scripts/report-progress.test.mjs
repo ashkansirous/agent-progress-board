@@ -222,10 +222,11 @@ describe('report-progress CLI', () => {
     assert.equal(sent.length, 0);
   });
 
-  test('the key\'s project goes through slugify, the key itself is sent as typed', async () => {
-    const { sent } = await runWithoutGit(['--key', 'Demo-App/task-1', '--status', 'in_progress', '--title', 't']);
+  test('a mixed-case --key and --parent-key reach the server unchanged: only the board rewrites a key (Slice 85)', async () => {
+    const { sent } = await runWithoutGit(['--key', 'Demo-App/slice-1/part-B', '--parent-key', 'Demo-App/Slice-1', '--status', 'in_progress', '--title', 't']);
     assert.equal(sent[0].project, 'demo-app');
-    assert.equal(sent[0].key, 'Demo-App/task-1');
+    assert.equal(sent[0].key, 'Demo-App/slice-1/part-B');
+    assert.equal(sent[0].parent_key, 'Demo-App/Slice-1');
   });
 
   test('--project still wins over the key, and --slice keeps the folder\'s project', async () => {

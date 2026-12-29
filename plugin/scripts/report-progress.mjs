@@ -163,6 +163,13 @@ export function slugify(name) {
   return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
+// Whether two keys name one card: the project (before the first `/`) in any case, the rest exactly. For comparing only:
+// the plugin sends and stores a key as typed, and only the board rewrites one (`storedKey` in src/application/board.ts).
+export function sameCard(one, other) {
+  const folded = (key) => String(key ?? '').replace(/^[^/]*\//, (project) => project.toLowerCase());
+  return folded(one) === folded(other);
+}
+
 // The repo's folder name (the main checkout's, also from inside a worktree), lower-cased with
 // non-alphanumerics as `-`. AGENT_BOARD_PROJECT wins when set.
 export const GIT_SLUG_TIMEOUT_MS = 2000; // a hook must not stall; a test under load passes a longer one (Slice 65 item 8)

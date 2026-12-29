@@ -49,11 +49,30 @@ export interface Clock {
   now(): Date;
 }
 
+/**
+ * The key a report means: as typed when an item with it exists (an older mixed-case card stays addressable), else with its
+ * project (the part before the first "/") in lower case, so "Demo-App/slice-3" never makes a second card beside
+ * "demo-app/slice-3". The rest keeps its case ("part-B"). Only a key with upper case in its project costs a read.
+ */
+export async function storedKey(repo: ItemRepository, key: string): Promise<string> {
+  const cut = key.indexOf("/");
+  const project = key.slice(0, Math.max(cut, 0));
+  const lower = `${project.toLowerCase()}${key.slice(project.length)}`;
+  return lower === key || (await repo.find(key)) ? key : lower;
+}
+
+/** The report with its key and `parent_key` as `storedKey` gives them. */
+async function withStoredKeys<T extends { key: string; parent_key?: string | null }>(repo: ItemRepository, input: T): Promise<T> {
+  const key = await storedKey(repo, input.key);
+  return input.parent_key ? { ...input, key, parent_key: await storedKey(repo, input.parent_key) } : { ...input, key };
+}
+
 export async function reportProgress(
   repo: ItemRepository,
-  input: ReportInput,
+  report: ReportInput,
   clock: Clock,
 ): Promise<Item> {
+  const input = await withStoredKeys(repo, report);
   if (input.under_step !== undefined || input.steps !== undefined) return saveStepsReport(repo, input, clock);
   return saveReport(repo, input, await repo.find(input.key), clock);
 }
@@ -167,9 +186,10 @@ function problemError(reason: string): DomainError {
 
 export async function markDone(
   repo: ItemRepository,
-  input: MarkDoneInput,
+  report: MarkDoneInput,
   clock: Clock,
 ): Promise<Item> {
+  const input = await withStoredKeys(repo, report); // the key that made the card also closes it
   const existing = await repo.find(input.key);
   if (!existing) throw new DomainError("key", `field key: no item ${input.key}`);
   return saveReport(repo, { ...input, status: ItemStatus.Done }, existing, clock);
@@ -182,10 +202,11 @@ const staleWindow = (staleAfter: StaleAfter): number => (typeof staleAfter === "
 
 export async function askHuman(
   repo: ItemRepository,
-  input: AskHumanInput,
+  ask: AskHumanInput,
   clock: Clock,
   staleAfterMinutes: StaleAfter = DEFAULT_STALE_AFTER_MINUTES,
 ): Promise<Item> {
+  const input = await withStoredKeys(repo, ask);
   const { item: existing, inDocSync } = await repo.findWithDocSync(input.key);
   if (existing && existing.type !== ItemType.WaitingForMe) return askOnItem(repo, existing, inDocSync, input, clock, staleAfterMinutes);
   const report: ReportInput = { ...input, type: ItemType.WaitingForMe, status: ItemStatus.Open };

@@ -2,6 +2,8 @@
 // Tests for the task-tool hook (Slice 53). A local fake HTTP server stands in for the board.
 // Run: node --test "plugin/**/*.test.mjs"
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { TASK_ID_PREFIX as P, matchTaskIndex, mergeSteps, taskRowId } from './background-agents.mjs';
 import { handle as remind } from './goal-reminder.mjs';
@@ -63,6 +65,24 @@ describe('task tools become card steps', () => {
     assert.equal(sent[1].started_at, iso(T0 + MINUTE));
     assert.deepEqual([sent[2].started_at, sent[2].done_at, sent[2].done_source], [iso(T0 + MINUTE), iso(T0 + 2 * MINUTE), 'observed']);
     assert.equal(sent[2].label, 'Check links');
+  });
+
+  test('on a slice card a task of a helper whose brief does not name it sends nothing and is never a step; the card\'s own helper\'s is (Slice 85)', async () => {
+    const { board, root, env, created } = await setup({ key: 'demo-app/slice-9', kind: 'slice' });
+    const dir = trackedTemp('board-agents-');
+    mkdirSync(join(dir, 'sess-1', 'subagents'), { recursive: true });
+    const brief = (id, content) => writeFileSync(join(dir, 'sess-1', 'subagents', `agent-${id}.jsonl`), `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
+    brief('a1', 'Read other logs.');
+    brief('a2', 'Board parent: demo-app/slice-9');
+    const transcript_path = join(dir, 'sess-1.jsonl');
+    await handle(created('t1', 'Foreign work', { agent_id: 'a1', transcript_path }), env, T0);
+    assert.equal(board.requests.length, 0);
+    assert.equal(readTasks('sess-1', root).length, 1);
+    await handle(created('t2', 'Card work', { agent_id: 'a2', transcript_path }), env, T0);
+    board.server.close();
+    const sent = JSON.stringify(callsOf(board).map((call) => call.args.steps));
+    assert.ok(sent.includes('Card work'));
+    assert.equal(sent.includes('Foreign work'), false);
   });
 
   test('the session\'s own steps are sent again unchanged beside the task steps', async () => {

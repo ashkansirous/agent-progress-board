@@ -260,12 +260,23 @@ describe("report_progress under_step and the tree (Slice 39)", () => {
     expect((await itemOf(TASK.key)).steps).toHaveLength(2);
   });
 
-  it("refuses under_step without steps, and under_step on a task with no list", async () => {
+  it("refuses under_step without steps", async () => {
     await callTool("report_progress", { ...TASK, steps: RECORD });
     expect((await callTool("report_progress", { key: TASK.key, under_step: "Write" })).isError).toBe(true);
-    await callTool("report_progress", { ...TASK, key: "demo-app/bare" });
-    const bare = await callTool("report_progress", { key: "demo-app/bare", under_step: "Write", steps: [step("X", "active")] });
-    expect(bare.isError).toBe(true);
+  });
+
+  it("makes the named step for an under_step report on a task with no list, then takes the next report under it (Slice 85)", async () => {
+    await callTool("report_progress", { ...TASK });
+    const cleared = await callTool("report_progress", { key: TASK.key, under_step: "build", steps: [] });
+    expect(cleared.isError).toBeFalsy();
+    expect((await itemOf(TASK.key)).steps ?? []).toEqual([]);
+    const first = await callTool("report_progress", { key: TASK.key, under_step: "build", steps: [step("X", "active")] });
+    expect(first.isError).toBeFalsy();
+    await callTool("report_progress", { key: TASK.key, under_step: "build", steps:[step("X", "done"), step("Y", "active")] });
+    const steps = (await itemOf(TASK.key)).steps!;
+    expect(steps.map((row) => [row.id, row.label, row.state])).toEqual([["build", "build", "active"]]);
+    expect(steps[0]!.children.map((row) => [row.label, row.state])).toEqual([["X", "done"], ["Y", "active"]]);
+    expect((await callTool("report_progress", { key: TASK.key, under_step: "Nope", steps: [step("Z", "active")] })).isError).toBe(true);
   });
 
   it("clears a step's children with an empty list", async () => {

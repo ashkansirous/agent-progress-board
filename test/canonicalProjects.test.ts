@@ -194,11 +194,11 @@ describe("review fixes (Slice 89)", () => {
 describe("review round 2 fixes (Slice 89)", () => {
   beforeEach(resetBoard);
 
-  it("a report under an alias-spelled key is stored with that exact key and the id as project; mark_done on it works", async () => {
+  it("a report under an alias-spelled key keeps the alias, its project in lower case (Slice 85), with the id as project; mark_done on it works", async () => {
     const first = await call("report_progress", { key: "Recipe_Box/task-x", project: "recipe box", type: "unplanned", title: "t", status: "in_progress" });
     expect(first.isError).toBe(false);
-    const stored = await call("get_item", { key: "Recipe_Box/task-x" });
-    expect(stored.text).toContain('"key":"Recipe_Box/task-x"');
+    const stored = await call("get_item", { key: "recipe_box/task-x" });
+    expect(stored.text).toContain('"key":"recipe_box/task-x"');
     expect(stored.text).toContain('"project":"recipe-box"');
     expect(await countRows("items")).toBe(1);
     expect((await call("mark_done", { key: "Recipe_Box/task-x" })).isError).toBe(false);

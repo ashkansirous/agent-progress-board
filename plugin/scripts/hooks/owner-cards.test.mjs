@@ -111,6 +111,12 @@ describe('owner-cards hook', () => {
     assert.doesNotMatch(RULE_LINES.join('\n'), /another session's card (is|may) be (changed|closed)/);
   });
 
+  test('the session\'s own card is listed when the board holds its key with the project in lower case (Slice 85)', async () => {
+    bind('s11b', 'Demo-App/task-1');
+    const out = await handle({ session_id: 's11b', cwd: root }, ENV, { root, fetchImpl: fakeFetch([ask('demo-app/task-1')], { calls: 0 }) });
+    assert.match(out, /demo-app\/task-1 \[running task\]/);
+  });
+
   test('a session card expires after 15 minutes, any other card after the default', async () => {
     assert.equal(SESSION_STALE_AFTER_MS, 15 * 60 * 1000);
     const now = Date.now();

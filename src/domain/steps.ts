@@ -521,13 +521,14 @@ export function stepIds(steps: readonly Step[] | null | undefined): string[] {
 
 /**
  * The stored list with the children of step `id` replaced by `given` (an empty list or null clears them),
- * as input for `normalizeSteps`. An unknown id is refused with the ids that exist.
+ * as input for `normalizeSteps`. An unknown id is refused with the ids that exist; on a task with no steps yet there is no
+ * list to protect, so step `id` is made (active) to hold the given children (none given: the list stays empty).
  */
 export function replaceChildren(stored: readonly Step[] | null | undefined, id: string, given: StepInput[] | null): StepInput[] {
   const known = stepIds(stored);
+  if (!known.length) return given?.length ? [{ id, label: id, state: StepState.Active, children: given }] : [];
   if (!known.includes(id)) {
-    const list = known.length ? known.join(", ") : "none (the task has no steps)";
-    throw new DomainError("under_step", `field under_step: "${id}" is not a step of this task; known ids: ${list}`);
+    throw new DomainError("under_step", `field under_step: "${id}" is not a step of this task; known ids: ${known.join(", ")}`);
   }
   const walk = (level: readonly Step[]): StepInput[] =>
     level.map((step) => ({ ...step, children: step.id === id ? (given ?? []) : walk(step.children) }));

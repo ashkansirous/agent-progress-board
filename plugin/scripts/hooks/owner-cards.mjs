@@ -8,7 +8,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { callTool, isOrchestrator, projectSlug, resolveConfig, safeId, stateRoot } from '../report-progress.mjs';
+import { callTool, isOrchestrator, projectSlug, resolveConfig, safeId, sameCard, stateRoot } from '../report-progress.mjs';
 import { OWNER_CARDS_SUFFIX, clip, parseInput, readGoal, readStdinText, sessionIdOf, writeJson } from './hook-input.mjs';
 
 export const CARD_LINES_MAX = 12;
@@ -76,7 +76,7 @@ export function cardLine(item) {
 // Owner-only cards (doc-synced owner lines, waiting items) stay listed for every session.
 function isForThisSession(item, ownKey) {
   if (item.type === WAITING_TYPE || isOwnerLine(item) || item.source === 'doc-sync') return true;
-  return Boolean(ownKey) && item.key === ownKey;
+  return Boolean(ownKey) && sameCard(item.key, ownKey); // the board lower-cases a new key's project; the goal keeps it as typed
 }
 
 export function linesOf(items, now = Date.now(), ownKey = '') {

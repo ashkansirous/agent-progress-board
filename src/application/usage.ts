@@ -83,8 +83,8 @@ import {
   withBaseEnvironment,
   zeroTotals,
 } from "../domain/usage";
-import type { Clock } from "./board";
-import { SeriesKind, type SeriesName, type SessionWindow, type UsageRepository } from "./ports";
+import { storedKey, type Clock } from "./board";
+import { SeriesKind, type ItemRepository, type SeriesName, type SessionWindow, type UsageRepository } from "./ports";
 
 const RANGE_DAYS: Record<UsageRange, number> = { [UsageRange.Day]: 1, [UsageRange.Window]: 7, [UsageRange.Month]: 30 };
 /** The cap readings are read this far back at least, so a window's state is known (and never fewer than keepDays). */
@@ -141,10 +141,12 @@ function normalizeTime(field: string, value: string): string {
 
 /** Stores one sample of running totals; the same report again stores nothing new. */
 export async function reportUsage(
-  repo: UsageRepository,
+  repo: UsageRepository & ItemRepository,
   input: ReportUsageInput,
   clock: Clock,
 ): Promise<{ stored: boolean }> {
+  // The card a sample belongs to is found by exact key, so it is read the way a report's key is (`storedKey`).
+  const taskKey = input.task_key ? await storedKey(repo, input.task_key) : null;
   const sample: UsageSample = {
     agentKey: input.agent_key,
     model: input.model,
@@ -156,7 +158,7 @@ export async function reportUsage(
       cache_read: input.cache_read_tokens,
       output: input.output_tokens,
     },
-    taskKey: input.task_key ?? null,
+    taskKey,
     agentKind: input.agent_kind ?? null,
     step: input.step ?? null,
     label: input.label ?? null,

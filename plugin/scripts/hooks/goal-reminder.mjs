@@ -12,7 +12,7 @@
 // Output: PostToolUse additionalContext, or nothing.
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { STEPS_MAX, STEP_ID_MAX, STEP_LABEL_MAX, STEP_NOTE_MAX, activeTaskCard, isOrchestrator, touchOrchestrator } from '../report-progress.mjs';
+import { STEPS_MAX, STEP_ID_MAX, STEP_LABEL_MAX, STEP_NOTE_MAX, activeTaskCard, isOrchestrator, sameCard, touchOrchestrator } from '../report-progress.mjs';
 import { STEP_DEPTH_MAX } from './background-agents.mjs';
 import { markWaitingDone } from './session-done.mjs';
 import { afterBoardReport } from './task-steps.mjs';
@@ -92,29 +92,34 @@ function isOwnCardReport(call, key) {
 }
 
 // The one rule for which card a session owns: the first own-card report binds the goal's card key; a report for
-// another key moves the card only after the bound card was closed (mark_done on it, or a hook closed it).
+// another key moves the card only after the bound card was closed (mark_done on it, a slice card handed back, or a hook closed it).
 export function mayBindCard(call, key, goal) {
   if (!isOwnCardReport(call, key)) return false;
   return !goal || !goal.key || goal.closed;
 }
 
 // The tool call's report on the session's own card, as a goal-file update; null when it is for another card.
-// The first report with agent "session" names the card; later calls count while they use that key.
+// The first report with agent "session" names the card; later calls count while they use that key, its project in any case.
 export function cardUpdate(input, goal) {
   const match = BOARD_TOOL.exec(typeof input.tool_name === 'string' ? input.tool_name : '');
   const call = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
   const key = text(call.key);
+  const bound = Boolean(goal) && sameCard(goal.key, key);
   if (!match || !key) return null;
   // A report with under_step is a helper's list of children of one step: it changes none of the session's own fields
   // (steps, title, why, closed, question), whatever status or title it carries.
   if (call.under_step) return null;
-  if (!(goal && goal.key === key) && !(match[1] === 'report_progress' && mayBindCard(call, key, goal))) return null;
+  if (!bound && !(match[1] === 'report_progress' && mayBindCard(call, key, goal))) return null;
   const steps = stepsOf(call.steps);
-  const base = goal && goal.key === key ? goal : { goalAt: undefined, title: '', why: '', steps: [] };
-  const closed = match[1] === 'mark_done' || call.status === 'done';
+  const base = bound ? goal : { goalAt: undefined, title: '', why: '', steps: [] };
+  const done = match[1] === 'mark_done' || call.status === 'done';
+  const needsYou = openQuestion(call, base, done);
+  // A slice card reported "open" with no open question is handed back: the session works on it no more. With a question it
+  // stays bound, so the next prompt (the answer) still clears it.
+  const closed = done || (isSliceKey(key) && call.status === 'open' && !needsYou);
   return {
     ...base,
-    key,
+    key: bound ? goal.key : key, // as first typed: the mirrored tasks are filed under this spelling
     project: text(call.project) || base.project || '',
     title: text(call.title) || base.title,
     why: text(call.why) || base.why,
@@ -123,7 +128,7 @@ export function cardUpdate(input, goal) {
     kind: isSliceKey(key) ? CARD_KIND.slice : CARD_KIND.task, // set by the report that binds the card key
     closed,
     closedBy: closed ? CLOSED_BY.session : '',
-    needsYou: openQuestion(call, base, closed),
+    needsYou,
     goalAt: call.title ? undefined : base.goalAt, // a report with a title is a goal report: its time is now
   };
 }

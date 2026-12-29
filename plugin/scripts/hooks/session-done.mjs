@@ -6,6 +6,7 @@
 //   card stays in_progress with the note "background agents running" and one step per agent.
 // - SubagentStart: the agent's place (the step running now) is recorded, its row is sent, and its helper is told its
 //   card key and row id (additionalContext). An orchestrator session puts no row on a card, so its helper is told none.
+//   On a slice card only a helper whose brief names that card gets a row or is told of it (`isCardHelper`).
 // - SubagentStop: the finished agent's step turns done (only when the list changed).
 // - UserPromptSubmit: a card closed by Stop is reopened ("Session resumed").
 // - Stop and UserPromptSubmit (not SubagentStop): the `<project>/waiting-<id>` waiting item of this session (key from
@@ -17,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOrchestrator, resolveConfig } from '../report-progress.mjs';
 import { refreshCosts, withCosts } from '../step-cost.mjs';
-import { AGENT_FRESH_MS, AGENT_PREFIX, AGENT_STATE, CARD_NOTE, RESUME_SLACK_MS, agentRowId, hasActiveAgent, hasAgentMeta, isForegroundAgent, mergeSteps, placeAgents, readBackgroundAgents, subagentsDir, liveAgentIds } from './background-agents.mjs';
+import { AGENT_FRESH_MS, AGENT_PREFIX, AGENT_STATE, CARD_NOTE, RESUME_SLACK_MS, agentRowId, hasActiveAgent, agentBrief, briefNamesCard, hasAgentMeta, isCardHelper, isForegroundAgent, mergeSteps, placeAgents, readBackgroundAgents, subagentsDir, liveAgentIds } from './background-agents.mjs';
 import {
   CLOSED_BY, HOOK_SOURCE, ORCH_CLOSE, HOOK_TIMEOUT_MS, addStoppedAgent, hasMarker, listMarkers, parseInput, readGoal, readMarkerKey, readSeen, readStdinText,
   readCompactions, readStoppedAt, readTasks, removeMarker, removeStoppedAgent, sendCardReport, sessionContext, sessionIdOf, stateRoot, touchSeen, updateGoal, writeTask,
@@ -118,10 +119,10 @@ async function stopCard(input, env, goal, root, now, options) {
   const config = resolveConfig(env);
   const id = sessionIdOf(input);
   const costed = refreshCosts(input, env, now); // the turn ends: the steps' costs are read from the transcript offset (Slice 54)
-  const agents = knownAgents(input, id, root, goal.agentParents, goal.agentStarts, now);
+  const agents = knownAgents(input, id, root, goal, now);
   if (hasActiveAgent(agents)) {
     const parents = placeAgents(goal.steps, agents, goal.agentParents);
-    const steps = cardSteps(goal.steps, agents, parents, id, root, goal.key);
+    const steps = cardSteps(input, goal, agents, parents, id, root);
     const body = keepQuestion(goal, { key: goal.key, status: 'in_progress', source: HOOK_SOURCE, note: CARD_NOTE, steps });
     const sentAt = Date.now(); // taken before the hold is written: a close that sees the hold is written at or after it
     // Held before the call, so a SubagentStop of the last agent during it already finds the hold; heldAt is then
@@ -210,8 +211,9 @@ function releaseHold(id, root, now) {
 // left the card open for the agents (`held`) and none is running any more, the turn is over: the card is closed.
 async function subagentCard(input, env, goal, root, now, options) {
   const id = sessionIdOf(input);
-  const costed = refreshCosts(input, env, now); // the agent stopped: its transcript is read for the steps' costs (Slice 54)
-  const agents = knownAgents(input, id, root, goal.agentParents, goal.agentStarts, now);
+  // The agent stopped: its transcript is read for the steps' costs (Slice 54). One that is not the card's helper sends nothing for it.
+  const costed = refreshCosts(input, env, now) && isCardHelper(input, goal, input.agent_id);
+  const agents = knownAgents(input, id, root, goal, now);
   if (goal.held && !hasActiveAgent(agents)) {
     if (mainThreadWorked(input, goal)) return releaseHold(id, root, now); // a new turn is running: its own Stop closes the card
     if (costed) await resendSteps(input, env, goal, root, now, options);
@@ -220,7 +222,7 @@ async function subagentCard(input, env, goal, root, now, options) {
   if (!agents.length) return costed ? resendSteps(input, env, goal, root, now, options) : { skipped: 'no background agents' };
   const parents = placeAgents(goal.steps, agents, goal.agentParents);
   saveGoal(id, (current) => ({ agentParents: mergeParents(current, parents) }), root, now); // before the send: a failed send must not lose the place
-  const steps = cardSteps(goal.steps, agents, parents, id, root, goal.key);
+  const steps = cardSteps(input, goal, agents, parents, id, root);
   const sig = JSON.stringify(steps);
   if (sig === goal.sig) return { skipped: 'steps unchanged' };
   const body = keepQuestion(goal, { key: goal.key, status: 'in_progress', source: HOOK_SOURCE, steps, ...(hasActiveAgent(agents) ? { note: CARD_NOTE } : {}) });
@@ -238,23 +240,27 @@ async function startCard(input, env, goal, root, now, options) {
   if (isForegroundAgent(input, agentId)) return { skipped: 'foreground agent' }; // the session waits for it: no row, no note
   const parents = placeAgents(goal.steps, [{ id: agentId }], goal.agentParents);
   saveGoal(id, (current) => ({ agentParents: mergeParents(current, { [agentId]: parents[agentId] }), agentStarts: { ...current.agentStarts, [agentId]: now } }), root, now);
+  // The place is kept, so a slice card's helper whose brief could not be read yet gets its row there at a later hook run.
+  if (!isCardHelper(input, goal, agentId)) return { skipped: 'brief does not name this slice card' };
   // The merged file, read after the write: another agent starting at the same time has its row in it, and the list sent
   // here replaces the board's, so it must hold every known agent, not only this one.
   const merged = readGoal(id, root, now) || goal;
   const placed = merged.agentParents || parents;
-  const agents = knownAgents(input, id, root, placed, merged.agentStarts || {}, now);
-  const steps = cardSteps(merged.steps, agents, placed, id, root, goal.key);
+  const card = { key: goal.key, slice: goal.slice, steps: merged.steps, agentParents: placed, agentStarts: merged.agentStarts || {} };
+  const agents = knownAgents(input, id, root, card, now);
+  const steps = cardSteps(input, card, agents, placed, id, root);
   const body = keepQuestion(goal, { key: goal.key, status: 'in_progress', source: HOOK_SOURCE, steps, note: CARD_NOTE });
   const patch = (current) => ({ sig: JSON.stringify(steps), agentParents: mergeParents(current, placed) });
   return sendCard(resolveConfig(env), id, root, { tool: 'report_progress', body, patch, running: runningIds(input, id, root, now) }, now, options);
 }
 
 // The listed agents plus a plain row for each recorded agent whose files do not exist yet, kept for PENDING_AGENT_MS from
-// its recorded start (`starts`, the goal file's agentStarts), then dropped.
+// its recorded start (the goal file's agentStarts), then dropped. On a slice card only its own helpers (`isCardHelper`).
 // An agent that aged out of the list has files, so it gets no row; only one with no files yet does.
 // With no agent folder to look in (no usable transcript_path) nothing is known about the recorded agents: no plain rows.
 // An agent that has stopped (SubagentStop) gets no plain row: it is not running, whatever its files say (Slice 47 4a).
-function knownAgents(input, id, root, parents, starts, now) {
+function knownAgents(input, id, root, goal, now) {
+  const { agentParents: parents, agentStarts: starts } = goal;
   const stopped = readStoppedAt(id, root); // read once and passed on (Slice 77); a resumed agent is in `listed`, so its deleted file changes nothing below
   const listed = currentAgents(input, stopped, now);
   forgetResumedStops(listed, stopped, id, root);
@@ -262,7 +268,8 @@ function knownAgents(input, id, root, parents, starts, now) {
   const missing = Object.keys(parents).filter((agentId) => !listed.some((agent) => agent.id === agentId)
     && !Object.hasOwn(stopped, agentId)
     && now - (starts[agentId] ?? -Infinity) <= PENDING_AGENT_MS && !hasAgentMeta(input, agentId));
-  return [...listed, ...missing.map((agentId) => ({ id: agentId, label: AGENT_PREFIX, model: '', state: AGENT_STATE.active, atMs: now }))];
+  return [...listed, ...missing.map((agentId) => ({ id: agentId, label: AGENT_PREFIX, model: '', state: AGENT_STATE.active, atMs: now }))]
+    .filter((agent) => isCardHelper(input, goal, agent.id));
 }
 
 function bindTask(id, root, task, cardKey) {
@@ -274,19 +281,21 @@ function bindTask(id, root, task, cardKey) {
 // The mirrored tasks of the card `cardKey` and the session's compaction counts (Slice 53), as `mergeSteps` takes them; null when
 // it used no task tools. A task belongs to the card it was created under (`cardKey`); one made while no card was open ('')
 // takes the key of the first card that reads it, written into its file once, and never shows on a later card (Slice 53 rule 6).
-// A task with no subject yet (a completion seen before its creation) is no step.
-function mirroredTasks(id, root, cardKey) {
+// A task with no subject yet (a completion seen before its creation) is no step, nor is a task of an agent that is not a slice
+// card's helper (it would fall to the card's top level, as its agent has no row).
+function mirroredTasks(input, goal, id, root) {
+  const cardKey = goal.key;
   const items = readTasks(id, root)
     .map((task) => (task.cardKey || !cardKey ? task : bindTask(id, root, task, cardKey)))
-    .filter((task) => task.cardKey === cardKey && task.subject);
+    .filter((task) => task.cardKey === cardKey && task.subject && (!task.agentId || isCardHelper(input, goal, task.agentId)));
   const compactions = readCompactions(id, root, cardKey);
   return items.length || Object.keys(compactions).length ? { items, compactions } : null;
 }
 
 // The list a hook report sends: the session's steps, its agents and mirrored tasks (`mergeSteps`), with the measured cost on each
 // finished task (step-cost.mjs, Slice 54). The cost is part of the list, so the `sig` compare sends it when it changes.
-function cardSteps(sent, agents, parents, id, root, cardKey) {
-  return withCosts(mergeSteps(sent, agents, parents, mirroredTasks(id, root, cardKey)), id, root);
+function cardSteps(input, goal, agents, parents, id, root) {
+  return withCosts(mergeSteps(goal.steps, agents, parents, mirroredTasks(input, goal, id, root)), id, root);
 }
 
 // Sends the card's list again with the session's tasks in it (task-steps.mjs), only when it differs from the last one
@@ -295,9 +304,9 @@ function cardSteps(sent, agents, parents, id, root, cardKey) {
 export async function resendSteps(input, env, goal, root, now, options) {
   const id = sessionIdOf(input);
   if (goal.closed) return { skipped: 'card closed' };
-  const agents = knownAgents(input, id, root, goal.agentParents, goal.agentStarts, now);
+  const agents = knownAgents(input, id, root, goal, now);
   const parents = placeAgents(goal.steps, agents, goal.agentParents);
-  const steps = cardSteps(goal.steps, agents, parents, id, root, goal.key);
+  const steps = cardSteps(input, goal, agents, parents, id, root);
   const sig = JSON.stringify(steps);
   if (sig === goal.sig) return { skipped: 'steps unchanged' };
   const body = keepQuestion(goal, { key: goal.key, status: 'in_progress', source: HOOK_SOURCE, steps, ...(hasActiveAgent(agents) ? { note: CARD_NOTE } : {}) });
@@ -305,7 +314,14 @@ export async function resendSteps(input, env, goal, root, now, options) {
   return sendCard(resolveConfig(env), id, root, { tool: 'report_progress', body, patch, running: runningIds(input, id, root, now) }, now, options);
 }
 
-// What the new agent is told (hookSpecificOutput.additionalContext): its card key and its own row id. '' without a card.
+// What a slice card's text starts with while the new agent's brief cannot be read yet (its record is written a moment after
+// this hook): the helper checks the condition itself, and its row comes with a later hook run.
+function onlyIfNamed(key) {
+  return `The next lines apply only if your brief names "Board parent: ${key}"; if it does not, ignore them and report nothing on this card. Your row may appear on the card a little later: if the board does not know its id yet, send that report again at your next step. `;
+}
+
+// What the new agent is told (hookSpecificOutput.additionalContext): its card key and its own row id. '' without a card, and on
+// a slice card for a helper whose brief does not name it.
 export function startContext(input, env, root, now = Date.now()) {
   const id = sessionIdOf(input);
   const goal = id ? readGoal(id, root, now) : null;
@@ -314,9 +330,12 @@ export function startContext(input, env, root, now = Date.now()) {
   if (!goal || !goal.key || goal.closed || !agentId || !resolveConfig(env) || isForegroundAgent(input, agentId)) return '';
   // An orchestrator's hooks put no agent row on a card (`updateCard`), so its helper follows only its brief.
   if (isOrchestrator(id, { root, now })) return '';
+  const brief = goal.slice ? agentBrief(input, agentId) : '';
+  if (brief && !briefNamesCard(brief, goal.key)) return '';
+  const condition = goal.slice && !brief ? onlyIfNamed(goal.key) : '';
   const row = agentRowId(agentId);
   const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'report-progress.mjs');
-  const text = `Board card: key "${goal.key}". Your own row on it is the step with id "${row}". To show your steps there, report them with under_step "${row}" (the board's report_progress tool with key, under_step and steps, or: node "${script}" --key "${goal.key}" --steps "a|b|c" --under-step "${row}"). Do not report any other step or open a card of your own. That row id exists only on this card key. If your brief names a "Board parent:" that is another card and no "Board step:", follow the brief, not this row. If your brief names both a "Board parent:" key and a "Board step:", they win: report on that key with that step as under_step, not on this row. If it says "Board parent: none", report nothing.`;
+  const text = `${condition}Board card: key "${goal.key}". Your own row on it is the step with id "${row}". To show your steps there, report them with under_step "${row}" (the board's report_progress tool with key, under_step and steps, or: node "${script}" --key "${goal.key}" --steps "a|b|c" --under-step "${row}"). Do not report any other step or open a card of your own. That row id exists only on this card key. If your brief names a "Board parent:" that is another card and no "Board step:", follow the brief, not this row. If your brief names both a "Board parent:" key and a "Board step:", they win: report on that key with that step as under_step, not on this row. If it says "Board parent: none", report nothing.`;
   return JSON.stringify({ hookSpecificOutput: { hookEventName: EVENT.subagentStart, additionalContext: text } });
 }
 

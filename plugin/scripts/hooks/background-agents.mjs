@@ -96,6 +96,26 @@ function readHead(file) {
   }
 }
 
+// The agent's brief (the first user text of its record), '' while it cannot be read: the record is written about a second
+// after SubagentStart. Read for the "Board parent:" line only, never sent or stored.
+export function agentBrief(input, agentId) {
+  const dir = subagentsDir(input);
+  return dir && agentId ? readHead(join(dir, `agent-${agentId}.jsonl`)).prompt : '';
+}
+
+// True when a brief has the line `Board parent: <key>` for exactly this card, in any case and with or without quotes or
+// Markdown around the key; a longer key (`slice-33` or `slice-3/part-B` for `slice-3`) is another card.
+export function briefNamesCard(brief, key) {
+  const literal = String(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return Boolean(key) && new RegExp(`Board parent:[\\s*\`"'<]*${literal}(?![\\w/-])`, 'i').test(brief);
+}
+
+// The one rule for which helpers show on a card: every helper on the session's own task card; on a slice card, which is
+// not the session's own, only one whose brief names it, so an unrelated later helper never lands there.
+export function isCardHelper(input, goal, agentId) {
+  return !goal.slice || briefNamesCard(agentBrief(input, agentId), goal.key);
+}
+
 // The description; with none, "Helper agent: <first words of its prompt>"; never the bare agent type.
 function agentLabel(meta, head) {
   const description = typeof meta.description === 'string' ? maskSecrets(meta.description.slice(0, MASK_WINDOW)) : '';

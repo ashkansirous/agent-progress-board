@@ -15,7 +15,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isOrchestrator } from '../report-progress.mjs';
 import { refreshCosts } from '../step-cost.mjs';
-import { runningKey, taskCountKey } from './background-agents.mjs';
+import { isCardHelper, runningKey, taskCountKey } from './background-agents.mjs';
 import { addCompaction, parseInput, readGoal, readStdinText, readTask, readTasks, removeTask, sessionIdOf, splitSubject, stateRoot, takeCompacting, touchSeen, writeCompacting, writeTask } from './hook-input.mjs';
 
 export const EVENT = { created: 'TaskCreated', completed: 'TaskCompleted', tool: 'PostToolUse', preCompact: 'PreCompact', postCompact: 'PostCompact' };
@@ -178,6 +178,8 @@ async function sendIfOpen(input, env, id, root, now, options) {
   const goal = readGoal(id, root, now);
   if (!goal || !goal.key || goal.closed) return { skipped: 'no open card' };
   if (isOrchestrator(id, { root, now })) return { skipped: 'orchestrator' };
+  const agentId = text(input.agent_id);
+  if (agentId && !isCardHelper(input, goal, agentId)) return { skipped: 'brief does not name this slice card' };
   // Loaded here, not at the top: session-done.mjs needs background-agents.mjs, which imports the matching rule from this file.
   const { resendSteps } = await import('./session-done.mjs');
   return resendSteps(input, env, goal, root, now, options);

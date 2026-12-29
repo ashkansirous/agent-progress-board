@@ -334,7 +334,12 @@ at most 200 steps in all, at most 4 levels, and any number may be `active` at on
   duration only when both ends are observed or reported.
 - **`under_step`.** `report_progress` with `under_step: <step id>` takes `steps` as only that step's
   children (an empty list clears them); the rest of the list stays. An unknown id is refused with the ids
-  that exist. A helper agent uses it to report its own steps under the step it works on.
+  that exist; on a card with no steps yet, a step with that id is made to hold the children. A helper agent uses it to
+  report its own steps under the step it works on.
+- **Key case.** Clients send a key as typed; only the board reads its project (the part before the first `/`) in lower
+  case, so `Demo-App/slice-3` is `demo-app/slice-3`; the rest keeps its case (`part-B`). A card already stored under a
+  mixed-case key is still found when it is typed that way. This holds for `report_progress`, `mark_done`, `ask_human`,
+  `parent_key` and the `task_key` of `report_usage`.
 - **Trim the list to the task.** Each kind of agent keeps its own usual list on the client side
   and a task sends only what it really needs: no phone test step when no phone code changed. A
   list may shrink or grow while the task runs (a step that is dropped simply is not sent again).
@@ -357,6 +362,10 @@ at most 200 steps in all, at most 4 levels, and any number may be `active` at on
   `under_step` instead, and one whose brief says `Board parent: none` reports nothing. The row id exists only on the
   session's own card, so a helper whose brief names a `Board parent:` of another card and no `Board step:` follows the
   brief. An orchestrator session's helper is told no row id, because no row is put on a card for it.
+  On a slice card (`<project>/slice-<N>`) only a helper whose brief names it (`Board parent: <that key>`) gets a row; other
+  helpers show nothing there. The brief is often not readable at the start, so that row can come with a later hook run.
+  A session that reports a slice card with status `open` and no open question hands it back: its next report may be on
+  another card. With a `needs_you` question (sent now or still open) the card stays the session's, so the answer clears it.
   Which rows survive other reports: a row written through `under_step` is marked as a helper's by the server (a mark a
   client sends is ignored). A report that is not a hook's keeps every `agent-` row with its children, and a whole-list
   report (hook or not) keeps the marked rows: under their step when it is still listed (after the rows sent), else under

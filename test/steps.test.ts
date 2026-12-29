@@ -283,7 +283,15 @@ describe("the step tree (Slice 39)", () => {
     expect(tree[0]).toEqual(stored[0]);
     expect(tree[1]!.children.map((s) => s.id)).toEqual(["Record audio/Dutch"]);
     expect(() => replaceChildren(stored, "nope", [])).toThrow(/known ids: Write, Record audio, Record audio\/English/);
-    expect(() => replaceChildren(null, "nope", [])).toThrow(/none/);
+  });
+
+  it("makes the named step, active, on a task with no steps; no children make nothing", () => {
+    const given = [{ label: "Dutch", state: StepState.Active }];
+    for (const none of [null, undefined, []]) {
+      expect(replaceChildren(none, "agent-a1", given)).toEqual([{ id: "agent-a1", label: "agent-a1", state: StepState.Active, children: given }]);
+      expect(replaceChildren(none, "agent-a1", [])).toEqual([]);
+      expect(replaceChildren(none, "agent-a1", null)).toEqual([]);
+    }
   });
 
   it("reads an old flat stored list as a tree of depth 1, and a stored tree back as it was", () => {

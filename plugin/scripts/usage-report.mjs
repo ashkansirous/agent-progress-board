@@ -242,6 +242,19 @@ function isCounted(parsed, sinceMs) {
   return !sinceMs || Date.parse(parsed.at) > sinceMs;
 }
 
+// The folder holding a session's helper files: next to its record file, in a folder of the same name ('' when the path
+// is no record file). Slice 99: the one place the tick names it, so it never lists the projects folder.
+export function subagentsFolderOf(transcriptPath) {
+  const transcript = typeof transcriptPath === 'string' ? transcriptPath : '';
+  return transcript.endsWith(SESSION_EXT) ? join(transcript.slice(0, -SESSION_EXT.length), SUBAGENT_DIR) : '';
+}
+
+// The helper's record file path from the session's record file and the helper's id ('' when either is missing).
+export function helperFileOf(transcriptPath, helperId) {
+  const dir = subagentsFolderOf(transcriptPath);
+  return dir && helperId ? join(dir, `${HELPER_PREFIX}${helperId}${SESSION_EXT}`) : '';
+}
+
 // Reads only the new complete lines of one record file and returns the updated state (the given
 // state is not changed). A half-written last line is left for the next scan. A file whose last 64
 // bytes before the saved offset changed, or that got shorter, was rewritten and is read from zero.
@@ -256,7 +269,8 @@ export function scanFile(path, previous = emptyFileState(), options = {}) {
     state.hinted = true;
   }
   if (size === state.offset) return state;
-  const sinceMs = state.offset === 0 ? options.sinceMs : 0;
+  // Slice 99: `minAtMs` holds for every line of every read, not only a read from zero (usage turned on again counts only later lines).
+  const sinceMs = Math.max(state.offset === 0 ? options.sinceMs || 0 : 0, options.minAtMs || 0);
   const touch = options.touch || (() => {});
   let chunkSize = CHUNK_BYTES;
   while (state.offset < size) {

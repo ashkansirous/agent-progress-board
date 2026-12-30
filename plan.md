@@ -22,6 +22,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
+| 99 | Token counts come from each session's own hooks, never from a scan of all session files | planned (new 2026-12-30; probe first; no outside waits) | | | [slice](docs/plan/slices/99-usage-from-own-session.md) |
 | 98 | Doc sync makes an owner card only when the owner can act now | built (merged #327; new 2026-12-27) | #327 | | [slice](docs/plan/slices/98-owner-card-only-when-actionable.md) |
 | 97 | A refused question leaves the session's task status alone | planned (new 2026-12-26) | | | [slice](docs/plan/slices/97-refused-question-keeps-task-status.md) |
 | 96 | A helper's rows survive other reports, and `--key` works outside a git repo | planned (new 2026-12-26) | | | [slice](docs/plan/slices/96-helper-rows-and-key.md) |

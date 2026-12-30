@@ -1,0 +1,61 @@
+### Slice 99 — Token counts come from each session's own hooks, never from a scan of all session files
+
+*Planned.*
+
+**Untried:** which record paths and ids Claude Code really puts in the hook input of SessionStart, SubagentStart, SubagentStop, Stop and SessionEnd in `claude -p`, and whether the last lines are already in the file when Stop and SubagentStop fire
+
+**Analytics:** none: board plumbing, no screen or choice a user sees changes
+
+**Touches:** `plugin/scripts/usage-tick.mjs` (over 20 lines), `plugin/scripts/usage-tick.test.mjs` (over 20 lines), `plugin/scripts/usage-report.mjs` (over 20 lines), `plugin/scripts/usage-report.test.mjs` (over 20 lines), `plugin/scripts/cap-reading.mjs` (under 20 lines), `plugin/scripts/hooks/session-identity.mjs` (under 20 lines), `plugin/scripts/hooks/session-done.mjs` (under 20 lines), `plugin/scripts/hooks/goal-reminder.mjs` (under 20 lines), `plugin/scripts/hooks/hook-input.mjs` (under 20 lines), `plugin/scripts/hooks/hooks.test.mjs` (over 20 lines), `plugin/hooks/hooks.json` (under 20 lines), `test/pluginRules.test.ts` (under 20 lines), `.claude/settings.json` (under 20 lines), `docs/setup/cloud.md` (under 20 lines), `docs/clients.md` (under 20 lines), `docs/plan/slices/99-usage-from-own-session.md` (over 20 lines)
+
+**Replaces:** the all-files scan in `plugin/scripts/usage-tick.mjs`:
+- Token reports for every session on the machine: each session now reports only itself and its own helpers (item 2).
+- Tokens of a crashed or killed session, found by a later scan: found through the open list (item 3).
+- Task heartbeat for cards reported through `report-progress.mjs`, and the refresh of that task file's age: kept, sent by the session's own hooks, at most every 5 minutes per session (item 4).
+- Plan cap reading (option `read_plan_cap`, off by default): kept, at most every 15 minutes per account (item 4).
+- Identity file kept fresh while the session works (`touchIdentity`): kept, for the hook's own session (item 4).
+- Option `report_usage` off sends no tokens and no cap reading, the heartbeat still goes, and turning it on sends only what comes later: kept (items 2 and 4).
+- History copied into a new record file is never counted: kept (item 2).
+- `label`, `agent_kind`, `step`, `task_key`, `environment`, `account`, the fail-open rule and the detached background run: kept unchanged.
+- The lock file, its refresh per file, `usage-tick-state.json` and `--force`: dropped on purpose.
+
+## Why
+
+Read on the owner's PC on 2026-12-30:
+
+- Every Stop and SubagentStop started a run that checked all of about 22,700 session files; 79 of them had changed in the last hour. The run refreshed its lock file once per session file, with two reads and one time stamp each.
+- A 120 s Defender recording showed about 81,700 scans of the two `usage-tick.lock` files, 30% of Defender's scan time, on a PC at 100% CPU.
+- The two Claude accounts share one `projects` folder, so both sent every session under their own label. 13,114 series were sent by both, 12,986 with the same totals, and the board adds them up.
+- Nothing on the board's normal cards needs the scan: steps, done and waiting come from the sessions' reports and the other hooks. No written reason for reading all files was found.
+
+## Decisions
+
+Owner, 2026-12-30:
+
+1. Only the board and active work must be up to date. Token counts may be an hour late.
+2. A crashed or killed agent's tokens are counted within about an hour, from a short list of sessions that are still open ("1,2 ok").
+3. The plan limit reading may be up to 15 minutes old while something runs ("1,2 ok").
+4. History already counted twice stays as it is ("leave them"). No clean-up, no migration.
+
+Desk decisions (planning session, 2026-12-30):
+
+- **No shared state and no lock.** One small state file per record file, under the plugin's own state folder: `usage-open/<session id>/main.json` and `usage-open/<session id>/<agent id>.json`, each written to a temp file and renamed. The folder listing is the open list. Two runs on one file may race: each saved state is complete in itself and the board's totals are running totals, so the last writer winning loses nothing.
+- **A lost or removed state is harmless.** The file is then read once from zero and gives the same or a larger running total.
+- **Copied history** (a fork) is left out by the record file's own creation time: lines stamped earlier than that, less one minute, are not counted. A file system with no creation time applies no cutoff.
+- The projects folder is never listed. Paths come from hook input, or for helpers from that session's own `subagents` folder (`subagentsDir`).
+- The entry script keeps its name and place, because cloud sessions run it from a pinned download.
+- The catch-up runs on any hook of the account, so with nothing running it waits for the next session.
+
+## Work
+
+1. [ ] **Probe the hook input.** With logging hooks in a throwaway settings file and folder, record the raw input of SessionStart, SubagentStart, SubagentStop, Stop and SessionEnd for one `claude -p` run that starts one helper. Write here: the fields holding the session's and the helper's record path and id, whether SessionEnd fires, and whether the files still grew after Stop and SubagentStop. Interactive runs use the fields the existing hooks already read. No prompt text and no personal data in this file. Slice 88 item 1 needs the same facts.
+2. [ ] **A session reports itself.** SubagentStop reads that helper's file, sends its totals and marks it finished. A main session is read from its saved offset at most once an hour (on Stop or PostToolUse) and once more on SessionEnd (new hook entry). SessionStart and SubagentStart put the file on the open list; Stop and PostToolUse add a session that is missing, such as one running during the update. The all-files walk, the lock and `--force` are gone. With `report_usage` off nothing is read, and a stamp records the time so that turning it on counts only later lines. Reading runs in the detached background process.
+3. [ ] **Catch-up from the open list only.** At most once an hour per account, any hook's background run goes over `usage-open/`: a file that grew, or that has unsent totals, is read and sent; a finished or gone file with nothing left is taken off; an unfinished one with no growth for 24 hours is taken off after its last send (a later hook puts it back). A failed send stays on the list.
+4. [ ] **Heartbeat, identity and cap without the scan**, as in *Replaces*, each behind its own small time stamp file. The PostToolUse check is called inside `goal-reminder.mjs`, so `hooks.json` no longer starts a second node process on every tool call; the script still works when started directly (cloud).
+5. [ ] **Old state and docs.** `usage-tick-state.json`, `usage-tick.gate` and `usage-tick.lock` are removed only when none of them changed for 24 hours: a session still on the older plugin version uses them, and losing its state would make it send lower totals, which the board counts as a restart. Update `docs/clients.md`, `docs/setup/cloud.md` (its script list and hooks) and `.claude/settings.json`; list the rules to lift into `plugin/CLAUDE.md` for the index pass.
+
+## Verification
+
+- `npm run lint`, `npm run typecheck` and `npm test` green. New tests: the projects folder is never listed; a helper's stop sends its totals once; a second stop of a resumed helper sends the larger total; a main session is read at most once an hour and on SessionEnd; two accounts sharing one projects folder each send only their own sessions; a killed session is sent by the hourly catch-up and then leaves the list; a failed send is retried; copied history is not counted; option off then on sends only later lines; heartbeat every 5 minutes and cap every 15; fresh old state files are kept, day-old ones removed.
+- A real `claude -p` run with one helper, against a local fake board: one series per file and model, totals equal to a direct sum over the two files, and no read of any other session's file.
+- On the owner's PC after release, sessions restarted: a 60 s count of file events on the old lock file is 0, and new samples of each account belong only to its own sessions.

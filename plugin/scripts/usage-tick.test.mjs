@@ -403,6 +403,11 @@ describe('the hook call', () => {
     const payload = JSON.parse(started[0].options.env[INPUT_VARIABLE]);
     assert.equal(payload.input.agent_id, 'h1');
     assert.equal(payload.jobs.includes(JOB.helperStop), true);
+    const big = { ...inputOf('PostToolUse', 's9'), tool_input: { command: 'x' }, tool_response: 'y'.repeat(300_000) };
+    requestTick({ input: big, env, now: T0, spawnFn });
+    const bigEnv = started[1].options.env[INPUT_VARIABLE];
+    assert.equal(bigEnv.length < 2000, true, 'a tool call\'s input and response never travel to the run');
+    assert.equal(bigEnv.includes('tool_response'), false);
     const none = requestTick({ input: {}, env, now: T0 + 1000, spawnFn });
     assert.equal(none.skipped, 'not due');
   });

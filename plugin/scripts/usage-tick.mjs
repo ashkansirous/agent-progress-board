@@ -168,8 +168,14 @@ export function parseHookInput(text) {
   } catch {
     return {};
   }
-  if (!isPlainObject(value)) return {};
+  return pickInputFields(value);
+}
+
+// Only the text fields the tick uses. A caller that already holds a parsed input (goal-reminder.mjs) passes it through
+// here too (in requestTick), so a tool call's input and response never reach the detached run's environment.
+export function pickInputFields(value) {
   const input = {};
+  if (!isPlainObject(value)) return input;
   for (const name of INPUT_FIELDS) if (typeof value[name] === 'string' && value[name]) input[name] = value[name];
   return input;
 }
@@ -255,7 +261,8 @@ function startBackgroundRun(env, spawnFn, payload) {
 
 // What a hook calls: plan the jobs and, when there are any, start the background run with the input and jobs. Never
 // walks a folder, never touches the network, never waits. Returns { skipped } or { started: true, jobs }.
-export function requestTick({ input = {}, env = process.env, now = Date.now(), spawnFn = spawn } = {}) {
+export function requestTick({ input: given = {}, env = process.env, now = Date.now(), spawnFn = spawn } = {}) {
+  const input = pickInputFields(given);
   let jobs;
   try {
     jobs = planJobs({ input, env, now });

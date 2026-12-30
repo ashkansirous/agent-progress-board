@@ -44,6 +44,8 @@ Desk decisions (planning session, 2026-12-30):
 - **Copied history** (a fork) is left out by the record file's own creation time: lines stamped earlier than that, less one minute, are not counted. A file system with no creation time applies no cutoff.
 - The projects folder is never listed. Paths come from hook input, or for helpers from that session's own `subagents` folder (`subagentsDir`).
 - The entry script keeps its name and place, because cloud sessions run it from a pinned download.
+- **Callers outside the plugin keep working** (found 2026-12-30): a watcher script on the owner's PC starts `usage-tick.mjs --force` on a timer with no input, and cloud sessions call it from a hook. `--force` stays accepted and ignored. A call with no input, empty input or a closed stdin never waits for input: it does only the catch-up and the cap reading, each behind its own time stamp.
+- Cloud downloads a fixed list of five scripts (`usage-tick.mjs`, `report-progress.mjs`, `usage-report.mjs`, `cap-reading.mjs`, `hooks/hook-input.mjs`): `usage-tick.mjs` imports nothing outside that list.
 - The catch-up runs on any hook of the account, so with nothing running it waits for the next session.
 
 ## Work

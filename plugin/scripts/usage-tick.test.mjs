@@ -5,15 +5,15 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stateRoot } from './report-progress.mjs';
 import { writeGoal, writeIdentity } from './hooks/hook-input.mjs';
-import { CAP_GAP_MS, CATCHUP_GAP_MS, HEARTBEAT_GAP_MS, INPUT_VARIABLE, JOB, MAIN_GAP_MS, OLD_STATE_FILES, OPEN_FOLDER, accountOf, birthFloorOf, claudeDirOf, entryFileOf, loadRunModules, parseHookInput, pendingReports, planJobs, readHookInput, registerFiles, removeOldState, requestTick, runTick } from './usage-tick.mjs';
+import { CAP_GAP_MS, CATCHUP_GAP_MS, HEARTBEAT_GAP_MS, INPUT_VARIABLE, JOB, MAIN_GAP_MS, OLD_STATE_FILES, OPEN_FOLDER, accountOf, birthFloorOf, claudeDirOf, entryFileOf, loadRunModules, parseHookInput, pendingReports, planJobs, readHookInput, registerFiles, removeOldState, requestTick, runFolderOf, runTick } from './usage-tick.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./usage-tick.mjs', import.meta.url));
 const TEST_TOKEN = 'test-token-not-real';
@@ -437,6 +437,36 @@ describe('the hook call', () => {
     assert.equal(bigEnv.includes('tool_response'), false);
     const none = requestTick({ input: {}, env, now: T0 + 1000, spawnFn });
     assert.equal(none.skipped, 'not due');
+  });
+
+  test('the detached run starts in the home folder, not the caller\'s folder', () => {
+    const seen = [];
+    const spawnFn = (command, args, options) => {
+      seen.push(options);
+      return { on() {}, unref() {} };
+    };
+    requestTick({ input: inputOf('SubagentStop', 's1', { agent_id: 'h1' }), env, now: T0, spawnFn });
+    assert.equal(seen[0].cwd, homedir());
+    assert.notEqual(seen[0].cwd, process.cwd());
+  });
+
+  test('a home folder that is missing falls back to the temp folder, then the script folder, and never throws', () => {
+    const missing = () => join(tmpdir(), 'usage-tick-no-such-folder');
+    assert.equal(runFolderOf('/x/usage-tick.mjs', missing, () => tmpdir()), tmpdir());
+    const broken = () => { throw new Error('no home'); };
+    assert.equal(runFolderOf(SCRIPT, broken, missing), dirname(SCRIPT));
+    assert.equal(runFolderOf(SCRIPT, () => '', () => ''), dirname(SCRIPT));
+  });
+
+  test('a real hook call started in a temp folder leaves that folder removable while its detached run lives', async () => {
+    const callerDir = mkdtempSync(join(tmpdir(), 'usage-tick-caller-'));
+    writeSession('s1', recordLine(OPUS, { output_tokens: 1 }));
+    const child = spawn(process.execPath, [SCRIPT], { cwd: callerDir, env: processEnv(), stdio: ['pipe', 'ignore', 'ignore'] });
+    child.stdin.end(JSON.stringify(inputOf('SessionStart', 's1')));
+    await new Promise((resolve) => child.on('close', resolve));
+    rmSync(callerDir, { recursive: true, force: false }); // throws on Windows while the run holds the folder
+    assert.equal(existsSync(callerDir), false);
+    await detachedRunEnded(() => usageReports().length >= 1 && isSent('s1'));
   });
 
   test('the script run with a stdin that never closes and no input still exits (catch-up and cap only)', async () => {

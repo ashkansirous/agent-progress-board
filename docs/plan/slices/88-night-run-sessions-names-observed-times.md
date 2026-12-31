@@ -41,6 +41,8 @@ Read 2026-12-23 (design refresh): items store no account (only usage samples and
 `plugin/scripts/report-progress.mjs` sends none. The plugin already has the `account` option and
 `accountOf` in `plugin/scripts/usage-tick.mjs` turns it into a label.
 
+Changed by [Slice 99](99-usage-from-own-session.md) (merged 2026-12-31): `plugin/hooks/hooks.json` now has a SessionEnd hook (`usage-tick.mjs`), so item 5 adds to that entry, and Slice 99's item 1 records what SessionStart and SessionEnd send in `claude -p` (one run; item 1 here still has the Skill and Agent tool inputs to read).
+
 ## Decisions (owner, RefineScope 2026-12-09: "agree with all")
 
 1. Every session that is running now is lit as Running inside the night card, and clicking a row opens that

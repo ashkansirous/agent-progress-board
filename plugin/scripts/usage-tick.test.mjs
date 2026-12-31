@@ -13,7 +13,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stateRoot } from './report-progress.mjs';
 import { writeGoal, writeIdentity } from './hooks/hook-input.mjs';
-import { CAP_GAP_MS, CATCHUP_GAP_MS, HEARTBEAT_GAP_MS, INPUT_VARIABLE, JOB, MAIN_GAP_MS, OLD_STATE_FILES, OPEN_FOLDER, accountOf, birthFloorOf, claudeDirOf, entryFileOf, loadRunModules, parseHookInput, pendingReports, planJobs, readHookInput, removeOldState, requestTick, runTick } from './usage-tick.mjs';
+import { CAP_GAP_MS, CATCHUP_GAP_MS, HEARTBEAT_GAP_MS, INPUT_VARIABLE, JOB, MAIN_GAP_MS, OLD_STATE_FILES, OPEN_FOLDER, accountOf, birthFloorOf, claudeDirOf, entryFileOf, loadRunModules, parseHookInput, pendingReports, planJobs, readHookInput, registerFiles, removeOldState, requestTick, runTick } from './usage-tick.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./usage-tick.mjs', import.meta.url));
 const TEST_TOKEN = 'test-token-not-real';
@@ -105,6 +105,33 @@ function inputOf(event, sessionId, extra = {}) {
 
 function helperInput(event, sessionId, helperId) {
   return inputOf(event, sessionId, { agent_id: helperId, agent_transcript_path: helperPath(sessionId, helperId) });
+}
+
+// The detached run of a real hook call is a grandchild the test cannot wait on. A test that starts one waits for the
+// run's last effect on the state folder, so no late report or state write lands in a later test.
+const DETACHED_LIMIT_MS = 30_000;
+const DETACHED_POLL_MS = 50;
+
+async function detachedRunEnded(hasEnded) {
+  const until = Date.now() + DETACHED_LIMIT_MS;
+  while (!hasEnded()) {
+    assert.equal(Date.now() < until, true, `the detached run did not end within ${DETACHED_LIMIT_MS} ms`);
+    await new Promise((resolve) => setTimeout(resolve, DETACHED_POLL_MS));
+  }
+}
+
+function isSent(sessionId) {
+  try {
+    const models = Object.values(JSON.parse(readEntryText(sessionId, '')).models);
+    return models.length > 0 && models.every((totals) => totals.sentSignature);
+  } catch {
+    return false; // not written yet, or being renamed over
+  }
+}
+
+// The catch-up is the run's last job only while the cap reading is off, whatever this machine's own options say.
+function processEnv(extra = {}) {
+  return { ...process.env, ...env, CLAUDE_PLUGIN_OPTION_READ_PLAN_CAP: '', ...extra };
 }
 
 function run(input, options = {}) {
@@ -413,22 +440,26 @@ describe('the hook call', () => {
   });
 
   test('the script run with a stdin that never closes and no input still exits (catch-up and cap only)', async () => {
-    const child = spawn(process.execPath, [SCRIPT, '--force'], { env: { ...process.env, ...env, CLAUDE_PLUGIN_DATA: '' }, stdio: ['pipe', 'ignore', 'ignore'] });
+    // A long gone record file with nothing to send: the detached catch-up takes it off the list, which shows it ran.
+    registerFiles(stateDir, [{ path: sessionPath('gone'), sessionId: 'gone', helperId: '', folder: 'proj' }], { now: T0 - 2 * HOUR });
+    const child = spawn(process.execPath, [SCRIPT, '--force'], { env: processEnv({ CLAUDE_PLUGIN_DATA: '' }), stdio: ['pipe', 'ignore', 'ignore'] });
     const code = await new Promise((resolve) => {
       const timer = setTimeout(() => { child.kill(); resolve('hung'); }, 8000);
       child.on('close', (value) => { clearTimeout(timer); resolve(value); });
     });
     assert.equal(code, 0);
+    await detachedRunEnded(() => !existsSync(entryFileOf(stateDir, 'gone')));
   });
 
   test('a real hook call starts the detached run, which sends the helper\'s totals from the passed input', async () => {
     writeSession('s1', recordLine(OPUS, { output_tokens: 1 }));
     writeHelper('s1', 'h1', 'agent', recordLine(SONNET, { output_tokens: 11 }));
     const input = helperInput('SubagentStop', 's1', 'h1');
-    const child = spawn(process.execPath, [SCRIPT], { env: { ...process.env, ...env }, stdio: ['pipe', 'ignore', 'ignore'] });
+    const child = spawn(process.execPath, [SCRIPT], { env: processEnv(), stdio: ['pipe', 'ignore', 'ignore'] });
     child.stdin.end(JSON.stringify(input));
     await new Promise((resolve) => child.on('close', resolve));
-    for (let tries = 0; tries < 100 && !usageReports().length; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    // The run's catch-up takes the finished helper off the list, then sends the main file and saves its sent mark.
+    await detachedRunEnded(() => usageReports().length === 2 && !existsSync(entryFileOf(stateDir, 's1', 'h1')) && isSent('s1'));
     const sent = usageReports().map((report) => [report.agent_key, report.output_tokens]);
     assert.deepEqual(sent.filter(([key]) => key.endsWith('/agent-h1')), [['demo-app/session-s1/agent-h1', 11]]); // the first run's catch-up may send the main file too
   });

@@ -1,6 +1,6 @@
 ### Slice 99 — Token counts come from each session's own hooks, never from a scan of all session files
 
-*Built 2026-12-30 in one cloud batch (items 2 to 5), merged as PR #331 (88498d1) 2026-12-31; the check after release is not yet verified.*
+*Built 2026-12-30 in one cloud batch (items 2 to 5), merged as PR #331 (88498d1) 2026-12-31; the hourly catch-up passed a live check on 2026-12-31, the other checks after release are not yet verified.*
 
 **Untried:** which record paths and ids Claude Code really puts in the hook input of SessionStart, SubagentStart, SubagentStop, Stop and SessionEnd in `claude -p`, and whether the last lines are already in the file when Stop and SubagentStop fire
 
@@ -122,5 +122,5 @@ For `plugin/CLAUDE.md`, not the root file, which is over its 20,000-byte budget.
 - [session] After release, sessions restarted, on the owner's PC: 0 file events on the old lock file in 60 s, and each account's new samples come only from its own sessions.
 - [session] A real run reads no other session's record file (file reads were not traced).
 - [session] An interactive session reports itself (covered by automated tests only).
-- [session] The hourly catch-up in a real run (covered by automated tests only).
+- ~~[session] The hourly catch-up in a real run (covered by automated tests only).~~ Passed 2026-12-31 (live check on the owner's PC with the released plugin): the 01:19 UTC catch-up removed the finished helper entry and two entries whose record file never existed, and kept the live sessions; five real session or helper files with counted tokens were compared, and every sent total equals a direct sum of its file up to the read position. Removed from unverified.md.
 - [cloud] The hooks in a real cloud session, and whether the detached send finishes before the VM pauses (`docs/setup/cloud.md`).

@@ -35,7 +35,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASK_MAX_AGE_MS, TASK_STATUS, callTool, sendCardReport, projectSlug, readPlanCapEnabled, reportUsageEnabled, resolveConfig, resolveEnvironment, stateRoot, taskFilePath } from './report-progress.mjs';
@@ -252,9 +252,31 @@ function noteUsageOff(stateDir, now) {
   } catch { /* fail open */ }
 }
 
+function isFolder(path) {
+  try {
+    return Boolean(path) && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// The folder the detached run starts in: never the calling session's folder (on Windows a running child holds its folder,
+// so a finished worktree could not be removed). The home folder, else the system temp folder, else this script's own folder.
+// The run needs no working folder of its own: the session's folders come in the payload's input and the entries.
+export function runFolderOf(script = fileURLToPath(import.meta.url), home = homedir, temp = tmpdir) {
+  const candidates = [() => home(), () => temp(), () => dirname(script)];
+  for (const candidate of candidates) {
+    try {
+      const folder = candidate();
+      if (isFolder(folder)) return folder;
+    } catch { /* try the next one */ }
+  }
+  return dirname(script);
+}
+
 function startBackgroundRun(env, spawnFn, payload) {
   const script = fileURLToPath(import.meta.url);
-  const child = spawnFn(process.execPath, [script, RUN_FLAG], { env: { ...env, [INPUT_VARIABLE]: JSON.stringify(payload) }, detached: true, stdio: 'ignore', windowsHide: true });
+  const child = spawnFn(process.execPath, [script, RUN_FLAG], { cwd: runFolderOf(script), env: { ...env, [INPUT_VARIABLE]: JSON.stringify(payload) }, detached: true, stdio: 'ignore', windowsHide: true });
   if (child && typeof child.on === 'function') child.on('error', () => {});
   child.unref();
 }

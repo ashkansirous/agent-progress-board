@@ -83,13 +83,17 @@ the known ids and creates no card; `chats` is always known (Slice 89).
 
 ### Token usage and cap readings from the plugin (Slice 22)
 
-`plugin/scripts/usage-tick.mjs` is wired to `PostToolUse` (through a five-minute gate: it reads one small file and
-returns at once) and to `Stop` and `SubagentStop` (`--force`, past the gate). A due run starts itself again in the
-background, takes a lock and then sends, in one pass: one `report_usage` per agent and model (running totals, read
-from Claude Code's own session records in `~/.claude/projects`, or the folder in `AGENT_BOARD_CLAUDE_DIR`, else Claude Code's own `CLAUDE_CONFIG_DIR`), a
-heartbeat for each task a session reported with the CLI (`<state>/<session>.task.json`), and one `report_cap`. It
-opens no card: session cards come from the session's own reports and the hooks above. The gate, lock, scan state and
-cap state live in `CLAUDE_PLUGIN_DATA/state`; nothing is written to the Claude folder.
+`plugin/scripts/usage-tick.mjs` is wired to `SessionStart`, `SubagentStart`, `SubagentStop`, `Stop` and `SessionEnd`
+and, for tool calls, runs from inside `goal-reminder.mjs` (`PostToolUse`). Each session reports only itself and its
+own helpers (Slice 99): the hook passes its input (session id, record file paths) to a detached background run, which
+reads that session's record files and sends one `report_usage` per agent and model (running totals; the files come
+from the hook input, never from a listing of `~/.claude/projects`). A helper is sent when it stops; a main session is
+read at most once an hour and once more at `SessionEnd`; an hourly catch-up goes over the open list
+(`<state>/usage-open/<session>/`) only, so a crashed session's tokens still arrive within about an hour. Per session, at most every 5
+minutes, a heartbeat goes for each task the session reported with the CLI (`<state>/<session>.task.json`); per
+account, at most every 15 minutes, one `report_cap`. It opens no card: session cards come from the session's own
+reports and the hooks above. The open list, time stamps and cap state live in `CLAUDE_PLUGIN_DATA/state`; nothing is
+written to the Claude folder. `--force` is still accepted and ignored; a call with no input does only the catch-up and the cap reading.
 
 - **Options.** `report_usage` (boolean, default true) turns token reports and the cap reading off, and
   `AGENT_BOARD_USAGE=off` still does; with either, no usage or cap call is made; the task heartbeat still goes (it is

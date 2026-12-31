@@ -1,104 +1,80 @@
 #!/usr/bin/env node
-/* global process, setTimeout */
-// Send token usage to the Agent Progress Board (Slice 11 part A): one `report_usage` per agent and
-// model, as running totals, read from Claude Code's own session records (usage-report.mjs).
+/* global process, setTimeout, clearTimeout */
+// Send token usage to the Agent Progress Board: one `report_usage` per agent and model, as running totals, read from
+// Claude Code's own session records (usage-report.mjs). Slice 99: a session reports only itself and its own helpers;
+// no run ever lists or reads the projects folder.
 //
-// The hook never does the work itself (the walk over every record file takes seconds). Called by a
-// hook, this script only reads the tiny gate file `usage-tick.gate` (one time stamp); not due, it
-// exits at once; due, it writes the new time into the gate first, starts itself again detached in
-// the background (`--run`, no output, not waited for) and exits. session-done.mjs starts the same
-// run with the gate ignored (`--force`) and never waits.
+// Called by a hook, this script reads the hook's input (stdin JSON: session_id, transcript_path, agent_id,
+// agent_transcript_path, hook_event_name; never waits for input that does not come), decides from tiny time stamp
+// files which jobs are due, and starts itself again detached in the background (`--run`, the input and jobs passed in
+// the environment, no output, not waited for). The hook call loads no heavy module.
 //
-// The background run takes the lock file `usage-tick.lock` (it holds the run's own token and is
-// refreshed while the run works; a run that finds a live lock exits; a lock older than two minutes
-// is stale: it is deleted and the same call creates a fresh one, there is no takeover of a live one; a
-// forced run (--force, from Stop and SubagentStop) asks for a held lock a few times before it gives up;
-// a run that finds its token gone stops at once; a run deletes the lock only if it still holds
-// its token), reads every record file changed since the
-// last run, whoever fired it, and sends one `report_usage` per agent and model as running totals.
-// The scan state (last run time, per file byte offset, last 64 bytes, totals, what was sent) lives
-// in `usage-tick-state.json`, written to a temp file and renamed. A run that cannot save its state
-// sends nothing, so it never sends the same numbers again on every run.
+// Jobs of a run (`planJobs`): `register` (put the session's record files on the open list), `helper-stop` (SubagentStop:
+// read that helper, send, mark it finished), `main` (a main session read from its saved offset at most once an hour),
+// `end` (SessionEnd: one last read of the main file), `beat` (task heartbeat and identity file, at most every 5 minutes
+// per session), `catchup` (at most once an hour per account: the open list only), `cap` (the plan cap reading, at most
+// every 15 minutes per account, only with the option read_plan_cap). A call with no input does only `catchup` and `cap`.
+//
+// The open list is one small state file per record file under the state folder: `usage-open/<session id>/main.json`
+// and `usage-open/<session id>/<agent id>.json`, each written to a temp file and renamed. There is no lock and no shared
+// state: two runs on one file may race, each saved state is complete in itself and the board's totals are running
+// totals, so the last writer winning loses nothing. A lost or removed state is read once from zero and gives the same or
+// a larger total; a total is never sent lower than one already sent (`foldPrevious`). History copied into a new record
+// file is left out by the file's own creation time (`birthFloorOf`).
 //
 // Fails open: no token, no records, a timeout or any error is at most one stderr line, exit 0.
-// The token is never printed, logged or stored. Usage: node usage-tick.mjs [--force | --run]
+// The token is never printed, logged or stored. Usage: node usage-tick.mjs [--run] (`--force` is accepted and ignored).
 // Env: the plugin's options (CLAUDE_PLUGIN_OPTION_BOARD_URL, _BOARD_TOKEN, _ENVIRONMENT, _REPORT_USAGE) or
 //      AGENT_BOARD_URL, AGENT_BOARD_TOKEN, AGENT_BOARD_ENV (see report-progress.mjs),
 //      AGENT_BOARD_CLAUDE_DIR (the Claude folder it READS; else CLAUDE_CONFIG_DIR; default ~/.claude),
 //      AGENT_BOARD_USAGE=off, or the option report_usage = false (send no token or cap report; the task
 //      heartbeat still goes). The cap reading runs only when the option read_plan_cap
 //      (CLAUDE_PLUGIN_OPTION_READ_PLAN_CAP) is on as well; it is off by default.
-// The gate, lock, scan state and cap state are this plugin's own, kept in the state folder
-// (CLAUDE_PLUGIN_DATA/state, see stateRoot in report-progress.mjs); nothing is written to the Claude folder.
-// The board cards of sessions come from the sessions' own MCP reports and the hooks (Slice 21): this script
-// sends token counts, the task heartbeat and the cap reading, and opens no card.
+// The open list, stamps and cap state are this plugin's own, kept in the state folder (CLAUDE_PLUGIN_DATA/state, see
+// stateRoot in report-progress.mjs); nothing is written to the Claude folder.
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASK_MAX_AGE_MS, TASK_STATUS, callTool, sendCardReport, projectSlug, readPlanCapEnabled, reportUsageEnabled, resolveConfig, resolveEnvironment, stateRoot, taskFilePath } from './report-progress.mjs';
 
-// The hook call (this script run directly without --run) only reads the gate and, when due, starts the
-// background run: it never loads the modules that only the run needs (Slice 30). Anything else that
-// imports this file (the tests, the background run) gets them loaded before its first use.
 const RUN_FLAG = '--run';
-export const LOG_FILE = 'usage-tick.log'; // before the module loads below: a failed load writes it
-const HOOK_CALL = isInvokedDirectly() && !process.argv.includes(RUN_FLAG);
-if (isInvokedDirectly()) {
-  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83); first, so an error during the start-up awaits is covered too (Slice 85)
-}
-let sendCapReading;
-let readGoal;
-let readIdentity;
-let touchIdentity;
-let agentKindOf;
-let emptyFileState;
-let listRecordFiles;
-let labelOfState;
-let metaDescriptionOf;
-let metaKindOf;
-let scanFile;
-let LOAD_FAILED = false;
-if (!HOOK_CALL) {
-  try {
-    ({ sendCapReading } = await import('./cap-reading.mjs'));
-    ({ readGoal, readIdentity, touchIdentity } = await import('./hooks/hook-input.mjs'));
-    ({ agentKindOf, emptyFileState, labelOfState, listRecordFiles, metaDescriptionOf, metaKindOf, scanFile } = await import('./usage-report.mjs'));
-  } catch (error) {
-    logSkipped(error); // fails open for a direct run: a module that cannot load ends it quietly
-    if (isInvokedDirectly()) {
-      process.exitCode = 0; // no process.exit (Slice 83); the run below is skipped, nothing keeps the loop open
-      LOAD_FAILED = true;
-    } else throw error; // an importer would otherwise run with undefined functions
-  }
-}
+export const LOG_FILE = 'usage-tick.log';
+export const INPUT_VARIABLE = 'AGENT_BOARD_TICK_INPUT'; // the detached run has no stdin: input and jobs travel here
+export const OPEN_FOLDER = 'usage-open';
+export const STAMP_FOLDER = 'usage-stamps';
+export const OFF_STAMP = 'usage-off';
+export const OLD_STATE_FILES = ['usage-tick-state.json', 'usage-tick.gate', 'usage-tick.lock']; // Slice 99 item 5: removed when all are a day old
 
-export const TICK_GAP_MS = 5 * 60 * 1000;
-export const LOCK_STALE_MS = 2 * 60 * 1000;
-export const FIRST_TICK_WINDOW_MS = 60 * 60 * 1000;
+export const MAIN_GAP_MS = 60 * 60 * 1000; // a main session is read at most this often (and once more on SessionEnd)
+export const CATCHUP_GAP_MS = 60 * 60 * 1000;
+export const HEARTBEAT_GAP_MS = 5 * 60 * 1000;
+export const CAP_GAP_MS = 15 * 60 * 1000;
+export const OFF_NOTE_GAP_MS = 60 * 1000;
+export const IDLE_REMOVE_MS = 24 * 60 * 60 * 1000; // an unfinished entry with no growth this long is taken off after its last send
+export const GONE_GRACE_MS = 60 * 60 * 1000; // a record file missing this long after the entry's last growth is gone
+export const OLD_STATE_MIN_AGE_MS = 24 * 60 * 60 * 1000;
+export const BIRTH_SLACK_MS = 60 * 1000; // lines stamped earlier than a record file's creation less this are copied history
 export const SEND_TIMEOUT_MS = 2000;
 export const SEND_BATCH_SIZE = 5;
-export const LOCK_RETRY_ATTEMPTS = 4; // a forced run asks for the lock this many times in all
-export const LOCK_RETRY_DELAY_MS = 1000;
-export const GATE_FILE = 'usage-tick.gate';
-export const LOCK_FILE = 'usage-tick.lock';
-export const STATE_FILE = 'usage-tick-state.json';
+export const HOOK_INPUT_WAIT_MS = 1000;
+const HOOK_INPUT_MAX_CHARS = 64 * 1024;
 const CLAUDE_DIR_VARIABLE = 'AGENT_BOARD_CLAUDE_DIR';
 const CLAUDE_CONFIG_VARIABLE = 'CLAUDE_CONFIG_DIR'; // Claude Code's own setting for its folder
-const PROJECTS_FOLDER = 'projects';
 export { TASK_MAX_AGE_MS }; // the task file's age limit, defined next to activeTaskCard in report-progress.mjs
 export const HEARTBEAT_MIN_AGE_MS = 60 * 1000; // a task file written this recently was just reported by a step report
-export const ACTIVE_WINDOW_MS = 15 * 60 * 1000; // a session counts as active only when a record file changed this recently
 const USAGE_TOOL = 'report_usage';
 const PROGRESS_TOOL = 'report_progress';
-const FORCE_FLAG = '--force';
-const EXISTS_CODE = 'EEXIST';
 const SERIES_SPLIT_MS = 1;
-const LOCK_LOST = Symbol('lock lost');
+const MAIN_ENTRY = 'main';
+const INPUT_FIELDS = ['session_id', 'transcript_path', 'agent_id', 'agent_transcript_path', 'hook_event_name'];
 
-// The Claude folder this script reads (session records, sign-in file): never written to.
+export const JOB = { register: 'register', helperStop: 'helper-stop', main: 'main', end: 'end', beat: 'beat', catchup: 'catchup', cap: 'cap', offEnded: 'off-ended' };
+const EVENT = { sessionStart: 'SessionStart', subagentStart: 'SubagentStart', subagentStop: 'SubagentStop', sessionEnd: 'SessionEnd' };
+
+// The Claude folder this script reads (the cap reading's sign-in file): never written to.
 export function claudeDirOf(env = process.env) {
   return env[CLAUDE_DIR_VARIABLE] || env[CLAUDE_CONFIG_VARIABLE] || join(homedir(), '.claude');
 }
@@ -124,50 +100,220 @@ function logDebug(text) {
   if (process.env.AGENT_BOARD_DEBUG) process.stderr.write(`usage-tick: ${text}\n`);
 }
 
-function readGate(path) {
+function safeName(id) {
+  return String(id || '').trim().replace(/[^A-Za-z0-9_-]/g, '_');
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function removeQuietly(path) {
   try {
-    return Number(readFileSync(path, 'utf8').trim()) || 0;
+    unlinkSync(path);
+  } catch { /* already gone */ }
+}
+
+function modifiedAt(path) {
+  try {
+    return statSync(path).mtimeMs;
   } catch {
     return 0;
   }
 }
 
-function writeGate(path, now) {
+// ---- The hook call: input, stamps, jobs, the detached start (no heavy module) ----
+
+// The hook's stdin as a plain object, never waiting for input that does not come: a terminal, a closed stream, an
+// error or HOOK_INPUT_WAIT_MS without an end all give what was read so far (an object, `{}` when nothing parses).
+export function readHookInput(stream = process.stdin, waitMs = HOOK_INPUT_WAIT_MS) {
+  return new Promise((resolve) => {
+    if (!stream || stream.isTTY) {
+      resolve({});
+      return;
+    }
+    let text = '';
+    let done = false;
+    let timer = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        stream.pause();
+        if (typeof stream.destroy === 'function') stream.destroy();
+      } catch { /* fail open */ }
+      resolve(parseHookInput(text));
+    };
+    timer = setTimeout(finish, waitMs);
+    try {
+      stream.setEncoding('utf8');
+      stream.on('data', (chunk) => {
+        text += chunk;
+        if (text.length > HOOK_INPUT_MAX_CHARS) finish();
+      });
+      stream.on('end', finish);
+      stream.on('error', finish);
+    } catch {
+      finish();
+    }
+  });
+}
+
+// Only the text fields the tick uses; anything else in the input is dropped.
+export function parseHookInput(text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  return pickInputFields(value);
+}
+
+// Only the text fields the tick uses. A caller that already holds a parsed input (goal-reminder.mjs) passes it through
+// here too (in requestTick), so a tool call's input and response never reach the detached run's environment.
+export function pickInputFields(value) {
+  const input = {};
+  if (!isPlainObject(value)) return input;
+  for (const name of INPUT_FIELDS) if (typeof value[name] === 'string' && value[name]) input[name] = value[name];
+  return input;
+}
+
+function stampPath(stateDir, name) {
+  return join(stateDir, STAMP_FOLDER, `${safeName(name)}.stamp`);
+}
+
+function stampIsDue(stateDir, name, gapMs, now) {
+  const at = modifiedAt(stampPath(stateDir, name));
+  return !at || now - at >= gapMs || at - now > gapMs; // a stamp from the future (clock set back) is due
+}
+
+function writeStamp(stateDir, name, now) {
+  const path = stampPath(stateDir, name);
   try {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, String(now));
+    utimesSync(path, now / 1000, now / 1000);
   } catch { /* the next hook call simply asks again */ }
 }
 
-function startBackgroundRun(env, spawnFn, force) {
+// The jobs a hook call owes, from the input and the stamps; every due stamp is written now (claimed), so a second hook call
+// in the gap starts nothing. Reading only touches stamp files.
+export function planJobs({ input = {}, env = process.env, now = Date.now() } = {}) {
+  const stateDir = stateRoot(env);
+  const event = input.hook_event_name || '';
+  const session = input.session_id || '';
+  const usageOn = reportUsageEnabled(env);
+  const jobs = [];
+  const claim = (job, name, gapMs) => {
+    if (!stampIsDue(stateDir, name, gapMs, now)) return;
+    writeStamp(stateDir, name, now);
+    jobs.push(job);
+  };
+  if (!usageOn) noteUsageOff(stateDir, now);
+  else if (offStampExists(stateDir)) jobs.push(JOB.offEnded);
+  if (session) {
+    if (event === EVENT.sessionStart || event === EVENT.subagentStart) jobs.push(JOB.register);
+    else if (event === EVENT.subagentStop) jobs.push(JOB.register, JOB.helperStop);
+    else if (event === EVENT.sessionEnd) jobs.push(JOB.register, JOB.end);
+    else claim(JOB.main, `main-${session}`, MAIN_GAP_MS); // Stop, PostToolUse and any other event
+    if (event !== EVENT.sessionEnd) claim(JOB.beat, `beat-${session}`, HEARTBEAT_GAP_MS);
+  }
+  claim(JOB.catchup, 'catchup', CATCHUP_GAP_MS);
+  if (readPlanCapEnabled(env)) claim(JOB.cap, 'cap', CAP_GAP_MS);
+  return normalizeJobs(jobs, usageOn);
+}
+
+// With the usage option off, only the open list's registration and the heartbeat remain; the main job turns into a
+// registration (a session that is not on the list yet), so turning usage on never counts what came before.
+function normalizeJobs(jobs, usageOn) {
+  if (usageOn) return [...new Set(jobs)];
+  const kept = new Set();
+  for (const job of jobs) {
+    if (job === JOB.main) kept.add(JOB.register);
+    else if (job === JOB.register || job === JOB.beat) kept.add(job);
+  }
+  return [...kept];
+}
+
+function offStampExists(stateDir) {
+  return modifiedAt(stampPath(stateDir, OFF_STAMP)) > 0;
+}
+
+// While the option is off a stamp holds the last time a hook saw it off; usage turned on again counts only later lines.
+function noteUsageOff(stateDir, now) {
+  const path = stampPath(stateDir, OFF_STAMP);
+  const at = modifiedAt(path);
+  if (at && now - at < OFF_NOTE_GAP_MS) return;
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, String(now));
+  } catch { /* fail open */ }
+}
+
+function startBackgroundRun(env, spawnFn, payload) {
   const script = fileURLToPath(import.meta.url);
-  const args = force ? [script, RUN_FLAG, FORCE_FLAG] : [script, RUN_FLAG];
-  const child = spawnFn(process.execPath, args, { env, detached: true, stdio: 'ignore', windowsHide: true });
+  const child = spawnFn(process.execPath, [script, RUN_FLAG], { env: { ...env, [INPUT_VARIABLE]: JSON.stringify(payload) }, detached: true, stdio: 'ignore', windowsHide: true });
   if (child && typeof child.on === 'function') child.on('error', () => {});
   child.unref();
 }
 
-// What a hook calls: read the gate, and when a run is due (or force) write the gate first and start
-// the background run. Never walks a folder, never touches the network, never waits.
-// Returns { skipped } or { started: true }.
-export function requestTick({ force = false, env = process.env, now = Date.now(), spawnFn = spawn } = {}) {
-  const gatePath = join(stateRoot(env), GATE_FILE);
-  if (!force && now - readGate(gatePath) < TICK_GAP_MS) {
-    logDebug('gate closed, no run started');
-    return { skipped: 'gate' };
-  }
-  writeGate(gatePath, now);
+// What a hook calls: plan the jobs and, when there are any, start the background run with the input and jobs. Never
+// walks a folder, never touches the network, never waits. Returns { skipped } or { started: true, jobs }.
+export function requestTick({ input: given = {}, env = process.env, now = Date.now(), spawnFn = spawn } = {}) {
+  const input = pickInputFields(given);
+  let jobs;
   try {
-    startBackgroundRun(env, spawnFn, force);
+    jobs = planJobs({ input, env, now });
+  } catch {
+    return { skipped: 'no plan' };
+  }
+  if (!jobs.length) {
+    logDebug('nothing due, no run started');
+    return { skipped: 'not due' };
+  }
+  try {
+    startBackgroundRun(env, spawnFn, { input, jobs, now });
   } catch {
     return { skipped: 'no start' };
   }
-  logDebug('background run started');
-  return { started: true };
+  logDebug(`background run started (${jobs.join(',')})`);
+  return { started: true, jobs };
 }
 
-function isPlainObject(value) {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+function payloadFromEnv(env) {
+  try {
+    const value = JSON.parse(env[INPUT_VARIABLE] || '');
+    return isPlainObject(value) ? { input: isPlainObject(value.input) ? value.input : {}, jobs: Array.isArray(value.jobs) ? value.jobs : [], now: Number(value.now) || Date.now() } : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---- The background run: modules the run needs are loaded when it starts ----
+
+let sendCapReading;
+let readGoal;
+let readIdentity;
+let touchIdentity;
+let agentKindOf;
+let emptyFileState;
+let helperFileOf;
+let labelOfState;
+let metaDescriptionOf;
+let metaKindOf;
+let scanFile;
+let subagentsFolderOf;
+let modulesLoaded = false;
+
+// Loads what only a run needs (Slice 30: the hook call never does). Safe to call again.
+export async function loadRunModules() {
+  if (modulesLoaded) return;
+  ({ sendCapReading } = await import('./cap-reading.mjs'));
+  ({ readGoal, readIdentity, touchIdentity } = await import('./hooks/hook-input.mjs'));
+  ({ agentKindOf, emptyFileState, helperFileOf, labelOfState, metaDescriptionOf, metaKindOf, scanFile, subagentsFolderOf } = await import('./usage-report.mjs'));
+  modulesLoaded = true;
 }
 
 function isTotalsShape(totals) {
@@ -178,45 +324,30 @@ function isStringWhenPresent(value) {
   return value === undefined || typeof value === 'string';
 }
 
-function isFileStateShape(entry) {
-  return isPlainObject(entry) && Number.isFinite(entry.offset) && isPlainObject(entry.models)
-    && Object.values(entry.models).every(isTotalsShape)
+function isEntryShape(entry) {
+  return isPlainObject(entry) && typeof entry.path === 'string' && entry.path && typeof entry.sessionId === 'string' && Number.isFinite(entry.offset)
+    && isPlainObject(entry.models) && Object.values(entry.models).every(isTotalsShape)
     && (entry.recent === undefined || Array.isArray(entry.recent))
-    && ['cwd', 'folder', 'tail'].every((name) => isStringWhenPresent(entry[name]))
-    && (entry.sinceMs === undefined || Number.isFinite(entry.sinceMs));
+    && ['cwd', 'folder', 'tail'].every((name) => isStringWhenPresent(entry[name]));
 }
 
-// Keeps only the file entries of the saved shape; a malformed entry is dropped (that file is then
-// first-seen), a malformed whole file is no state. Never throws.
-function readState(path) {
+function readEntry(file) {
   try {
-    const state = JSON.parse(readFileSync(path, 'utf8'));
-    const files = {};
-    for (const [file, entry] of Object.entries(isPlainObject(state.files) ? state.files : {})) {
-      if (isFileStateShape(entry)) files[file] = entry;
-    }
-    return { lastRunAt: Number(state.lastRunAt) || 0, files };
+    const entry = JSON.parse(readFileSync(file, 'utf8'));
+    return isEntryShape(entry) ? entry : null;
   } catch {
-    return { lastRunAt: 0, files: {} };
+    return null;
   }
 }
 
-function removeQuietly(path) {
+// Writes to a temp file and renames it over the state; when the rename fails the temp file is removed and the save has
+// failed (no direct write: one killed half way could corrupt the state). False on failure.
+function saveEntry(file, entry) {
+  const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   try {
-    unlinkSync(path);
-  } catch { /* already gone */ }
-}
-
-// Writes to a temp file and renames it over the state; when the rename fails (Windows, a reader
-// holds the file) the temp file is removed and the save has failed (no direct write: one killed half way
-// could corrupt the state). False on failure, with one stderr line (no content).
-function saveState(path, state) {
-  const text = JSON.stringify(state);
-  const temp = `${path}.${process.pid}.tmp`;
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(temp, text);
-    renameSync(temp, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(temp, JSON.stringify(entry));
+    renameSync(temp, file);
     return true;
   } catch {
     removeQuietly(temp);
@@ -225,83 +356,62 @@ function saveState(path, state) {
   return false;
 }
 
-function newLockToken() {
-  return `${process.pid}.${randomBytes(8).toString('hex')}`;
+export function entryFileOf(stateDir, sessionId, helperId = '') {
+  return join(stateDir, OPEN_FOLDER, safeName(sessionId), `${helperId ? safeName(helperId) : MAIN_ENTRY}.json`);
 }
 
-// A lock older than LOCK_STALE_MS belongs to a dead run: it is deleted. True when it was deleted
-// (or is already gone), so the caller may create a fresh one.
-function removeIfStale(path, now) {
+// The record file's creation time less a minute, or 0 when the file system has none (no cutoff then). A file
+// copied from another session (a fork) holds lines older than its own creation: those are not this session's use.
+export function birthFloorOf(path) {
   try {
-    if (now - statSync(path).mtimeMs <= LOCK_STALE_MS) return false;
-    removeQuietly(path);
-  } catch { /* already gone */ }
-  return true;
-}
-
-// Takes the lock by creating it exclusively with this run's token in it. There is no takeover: a
-// stale lock is deleted and this run exits; the next run creates a fresh one. Returns the token,
-// or '' when this run must not work.
-export function acquireLock(path, now = Date.now()) {
-  const token = newLockToken();
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, token, { flag: 'wx' });
-    return token;
-  } catch (error) {
-    if (!error || error.code !== EXISTS_CODE || !removeIfStale(path, now)) return '';
-  }
-  return createLockOnce(path, token);
-}
-
-// One exclusive create (after a stale lock was deleted); '' when another run got there first.
-function createLockOnce(path, token) {
-  try {
-    writeFileSync(path, token, { flag: 'wx' });
-    return token;
+    const { birthtimeMs } = statSync(path);
+    return Number.isFinite(birthtimeMs) && birthtimeMs > 0 ? birthtimeMs - BIRTH_SLACK_MS : 0;
   } catch {
-    return '';
+    return 0;
   }
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function newEntry(file, minAtMs, now) {
+  return { ...emptyFileState(), path: file.path, sessionId: file.sessionId, helperId: file.helperId, folder: file.folder, finished: false, floorMs: 0, minAtMs, lastGrowAt: now };
 }
 
-// A forced run (Stop, SubagentStop) must not lose the session's last tokens to a run that is just
-// finishing: it asks for the lock a few times before it gives up.
-async function acquireLockWithRetry(path, lockClock, { force, retryAttempts, retryDelayMs }) {
-  const attempts = force ? retryAttempts : 1;
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (attempt) await sleep(retryDelayMs);
-    const token = acquireLock(path, lockClock());
-    if (token) return token;
-  }
-  return '';
+// The record files a hook input names: the main file, and (SubagentStart, SubagentStop) the helper's own file. Never
+// a folder listing but the session's own `subagents` folder.
+export function filesOfInput(input) {
+  const session = input.session_id || '';
+  const transcript = input.transcript_path || '';
+  if (!session) return [];
+  const folder = transcript ? basename(dirname(transcript)) : '';
+  const files = [];
+  if (transcript) files.push({ path: transcript, sessionId: session, helperId: '', folder });
+  const helperId = input.agent_id || '';
+  const helperPath = input.agent_transcript_path || helperFileOf(transcript, helperId);
+  if (helperId && helperPath) files.push({ path: helperPath, sessionId: session, helperId, folder });
+  return files;
 }
 
-function readLockToken(path) {
+// The helper files already in the session's own subagents folder (a session found while helpers run).
+function helperFilesOf(input) {
+  const dir = subagentsFolderOf(input.transcript_path);
+  if (!dir) return [];
+  let names = [];
   try {
-    return readFileSync(path, 'utf8');
-  } catch {
-    return '';
+    names = readdirSync(dir);
+  } catch { /* none yet */ }
+  const folder = basename(dirname(input.transcript_path));
+  return names.filter((name) => /^agent-.+\.jsonl$/.test(name)).map((name) => ({ path: join(dir, name), sessionId: input.session_id, helperId: name.slice('agent-'.length, -'.jsonl'.length), folder }));
+}
+
+// Puts record files on the open list when they are not there yet; never touches one that is.
+export function registerFiles(stateDir, files, { minAtMs = 0, now = Date.now() } = {}) {
+  for (const file of files) {
+    const entryFile = entryFileOf(stateDir, file.sessionId, file.helperId);
+    if (readEntry(entryFile)) continue;
+    saveEntry(entryFile, newEntry(file, minAtMs, now));
   }
 }
 
-// Moves the lock's time forward while the run works, so a long run is never seen as stale, and
-// reads it back. False when the token is not this run's own or the file is gone: the run stops.
-export function refreshLock(path, token, now = Date.now()) {
-  if (readLockToken(path) !== token) return false;
-  try {
-    utimesSync(path, now / 1000, now / 1000);
-  } catch { /* the next refresh tries again */ }
-  return readLockToken(path) === token;
-}
-
-// Deletes the lock only when it still holds this run's token.
-export function releaseLock(path, token) {
-  if (readLockToken(path) === token) removeQuietly(path);
-}
+// ---- Task, role and report building ----
 
 // The task the session reported with report-progress.mjs, as { taskKey, step } (empty strings when none).
 // The task file `{ key, step }` is written by report-progress.mjs (taskFilePath names it). Absent,
@@ -332,58 +442,12 @@ function readTaskFile(sessionId, taskRoot, now) {
   }
 }
 
-function modifiedAt(path) {
-  try {
-    return statSync(path).mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-
 // The kind is cached only once it was read from the helper's meta file; with no meta file yet the
 // default is used for this run and the next run looks again.
 function kindOf(file, known) {
   if (known && known.kindFromMeta) return { kind: known.kind, kindFromMeta: true };
   const fromMeta = metaKindOf(file);
   return fromMeta ? { kind: fromMeta, kindFromMeta: true } : { kind: agentKindOf(file), kindFromMeta: false };
-}
-
-// A first-seen file whose scan failed is kept as an empty entry holding the cutoff it was first
-// tried with (`sinceMs`); it is scanned again every run with that same cutoff until it succeeds.
-function scanOne(file, known, cutoff, touch) {
-  const since = known && known.sinceMs ? known.sinceMs : cutoff;
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { sinceMs, retry, ...scanned } = scanFile(file.path, known || emptyFileState(), { sinceMs: since, touch });
-  return { ...scanned, sessionId: file.sessionId, helperId: file.helperId, folder: file.folder, description: metaDescriptionOf(file), ...kindOf(file, known) };
-}
-
-// Every file whose scan failed carries `retry: true` and is scanned again every run, whatever its
-// modified time, until a scan succeeds (scanOne leaves the marker out).
-function failedScanState(file, known, cutoff) {
-  if (known) return { ...known, retry: true };
-  return { ...emptyFileState(), sinceMs: cutoff, retry: true, sessionId: file.sessionId, helperId: file.helperId, folder: file.folder };
-}
-
-// Scans the files changed since the cutoff; returns the new per-file state (files gone are dropped).
-// A file read from zero counts only lines newer than the cutoff, so old history is never counted.
-function scanChanged(files, state, cutoff, touch = () => {}, activeSessions = new Set(), activeCutoff = cutoff) {
-  const next = {};
-  for (const file of files) {
-    const known = state.files[file.path];
-    touch();
-    try {
-      const modified = modifiedAt(file.path);
-      const changed = modified > cutoff;
-      if (modified > activeCutoff && file.sessionId) activeSessions.add(file.sessionId);
-      const due = changed || Boolean(known && (known.sinceMs || known.retry));
-      next[file.path] = due ? scanOne(file, known, cutoff, touch) : known;
-    } catch (error) {
-      if (error === LOCK_LOST) throw error;
-      next[file.path] = failedScanState(file, known, cutoff);
-    }
-    if (!next[file.path]) delete next[file.path];
-  }
-  return next;
 }
 
 // Slice 74: the role a main session reports as its agent kind. AGENT_BOARD_ROLE when set (a night driver names its
@@ -393,8 +457,7 @@ export const ROLE_HEADLESS = 'headless session';
 export const ROLE_CHAT = 'chat';
 const ENTRYPOINT_HEADLESS = 'sdk-cli';
 
-// The role is the reporting session's own: `identity` is what that session's hook stored (session-identity.mjs), never
-// this process's env (the tick scans every session on the machine).
+// The role is the reporting session's own: `identity` is what that session's hook stored (session-identity.mjs).
 export function roleOf(state, identity = null) {
   if (state.helperId) return state.kind;
   const named = ((identity && identity.role) || '').replace(/\s+/g, ' ').trim(); // already cut by readIdentity (hook-input.mjs ROLE_MAX_CHARS)
@@ -458,8 +521,7 @@ function reportsOfEntry(path, state, context) {
   return reports;
 }
 
-// An entry that throws for any reason is dropped from `states` (that file is first-seen from then
-// on) and the other files go on: one entry never stops the run.
+// An entry that throws for any reason is dropped from `states` and the other entries go on: one entry never stops the run.
 export function pendingReports(states, context) {
   const reports = [];
   for (const [path, state] of Object.entries(states)) {
@@ -502,14 +564,13 @@ function markSent(states, results) {
 
 // Sends in small batches. Before each batch the record times about to be sent are saved as
 // attempted, so a send that times out but was stored never pins the series to old totals.
-async function sendInBatches({ config, reports, states, statePath, lastRunAt, options, touch }) {
+async function sendInBatches({ config, reports, states, save, options }) {
   let sent = 0;
   let failed = 0;
   for (let from = 0; from < reports.length; from += SEND_BATCH_SIZE) {
     const batch = reports.slice(from, from + SEND_BATCH_SIZE);
-    touch();
     markAttempted(states, batch);
-    if (!saveState(statePath, { lastRunAt, files: states })) return { sent, failed: failed + reports.length - from };
+    if (!save()) return { sent, failed: failed + reports.length - from };
     const bad = markSent(states, await sendAll(config, batch, options));
     failed += bad;
     sent += batch.length - bad;
@@ -525,11 +586,184 @@ function projectResolver(env) {
   };
 }
 
+// ---- Reading one record file ----
+
+// The larger of each count wins, so a total is never sent lower than one already sent (a rewritten file read from zero
+// may come out lower; the board counts a lower total as a restart and would count the use twice). The sent marks of the
+// previous state stay with their model.
+function foldPrevious(previous, next) {
+  for (const [model, before] of Object.entries(previous.models || {})) {
+    const now = next.models[model] || { ...before, input: 0, cacheWrite: 0, cacheRead: 0, output: 0, recordAt: '' };
+    for (const name of ['input', 'cacheWrite', 'cacheRead', 'output']) now[name] = Math.max(now[name], before[name]);
+    if (before.recordAt > now.recordAt) now.recordAt = before.recordAt;
+    for (const name of ['sentRecordAt', 'attemptedRecordAt', 'sentSignature']) now[name] = before[name] || now[name] || '';
+    next.models[model] = now;
+  }
+  return next;
+}
+
+function hasUnsent(entry) {
+  return Object.values(entry.models).some((totals) => totals.recordAt && signatureOf(totals) !== totals.sentSignature);
+}
+
+// Reads the file's new lines into the entry (never throws for a missing file: nothing new). Returns the new entry.
+function readNewLines(entry, now) {
+  let size;
+  try {
+    size = statSync(entry.path).size;
+  } catch {
+    return entry; // gone, or not written yet (normal at SessionStart)
+  }
+  const floorMs = entry.floorMs || birthFloorOf(entry.path);
+  const minAtMs = Math.max(floorMs, entry.minAtMs || 0);
+  const scanned = scanFile(entry.path, entry, { sinceMs: floorMs, minAtMs });
+  const next = foldPrevious(entry, { ...entry, ...scanned, floorMs, ...kindOf({ path: entry.path, helperId: entry.helperId }, entry), description: metaDescriptionOf({ path: entry.path, helperId: entry.helperId }) });
+  next.lastGrowAt = scanned.offset > entry.offset || size > entry.offset ? now : entry.lastGrowAt || now;
+  return next;
+}
+
+// Reads one open-list entry, saves it, sends what changed, saves the sent marks. { sent, failed } or { skipped }.
+async function refreshEntry(ctx, entryFile, entry, { finish = false } = {}) {
+  let next;
+  try {
+    next = readNewLines(entry, ctx.now);
+  } catch {
+    next = entry; // a read error: the entry stays as it was, the catch-up tries again
+  }
+  if (finish) next.finished = true;
+  if (!saveEntry(entryFile, next)) return { skipped: 'state not saved' };
+  if (next.helperId === '' && next.offset > entry.offset) touchIdentity(next.sessionId, ctx.taskRoot); // new bytes: the session is live, so its identity file's age restarts
+  const states = { [next.path]: next };
+  const reports = pendingReports(states, ctx.context);
+  const tally = await sendInBatches({ config: ctx.config, reports, states, save: () => saveEntry(entryFile, next), options: ctx.options });
+  saveEntry(entryFile, next);
+  if (tally.failed) process.stderr.write(`usage-tick: ${tally.failed} report(s) skipped\n`);
+  return { ...tally, entry: next };
+}
+
+// ---- Jobs ----
+
+async function readFile(ctx, file, options) {
+  const entryFile = entryFileOf(ctx.stateDir, file.sessionId, file.helperId);
+  const entry = readEntry(entryFile) || newEntry(file, ctx.minAtMs || 0, ctx.now);
+  return refreshEntry(ctx, entryFile, entry, options);
+}
+
+function addTallies(total, part) {
+  total.sent += part.sent || 0;
+  total.failed += part.failed || 0;
+}
+
+function removeIfEmpty(folder) {
+  try {
+    rmdirSync(folder);
+  } catch { /* not empty */ }
+}
+
+function listEntries(stateDir) {
+  const root = join(stateDir, OPEN_FOLDER);
+  const found = [];
+  let sessions = [];
+  try {
+    sessions = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  } catch { /* no open list yet */ }
+  for (const session of sessions) {
+    const folder = join(root, session.name);
+    let names = [];
+    try {
+      names = readdirSync(folder).filter((name) => name.endsWith('.json'));
+    } catch { /* gone */ }
+    for (const name of names) found.push({ folder, file: join(folder, name) });
+  }
+  return found;
+}
+
+// An entry that is done: finished or gone with nothing unsent, or unfinished with no growth for a day and nothing unsent.
+function isDone(entry, now) {
+  if (hasUnsent(entry)) return false;
+  const fileTime = modifiedAt(entry.path);
+  if (entry.finished) return true;
+  // A record file that does not exist yet is normal at SessionStart (probe, Slice 99 item 1): gone only after a grace.
+  if (!fileTime) return now - (entry.lastGrowAt || 0) > GONE_GRACE_MS;
+  return now - Math.max(fileTime, entry.lastGrowAt || 0) > IDLE_REMOVE_MS;
+}
+
+function hasGrown(entry) {
+  try {
+    return statSync(entry.path).size !== entry.offset;
+  } catch {
+    return false;
+  }
+}
+
+// Slice 99 item 3: at most once an hour per account, any hook's run goes over the open list only (never the projects folder).
+export async function catchUp(ctx) {
+  const tally = { sent: 0, failed: 0, removed: 0 };
+  for (const { folder, file } of listEntries(ctx.stateDir)) {
+    const entry = readEntry(file);
+    if (!entry) {
+      removeQuietly(file);
+      removeIfEmpty(folder);
+      continue;
+    }
+    let current = entry;
+    if (hasGrown(entry) || hasUnsent(entry)) {
+      const outcome = await refreshEntry(ctx, file, entry);
+      addTallies(tally, outcome);
+      if (outcome.entry) current = outcome.entry;
+    }
+    if (isDone(current, ctx.now)) {
+      removeQuietly(file);
+      removeIfEmpty(folder);
+      tally.removed += 1;
+    }
+  }
+  removeOldState(ctx.stateDir, ctx.now);
+  removeOldStamps(ctx.stateDir, ctx.now);
+  return tally;
+}
+
+// Slice 99 item 5: the older version's state, gate and lock go only when none of them changed for a day (a session still on
+// the older plugin version uses them, and losing its state would make it send lower totals).
+export function removeOldState(stateDir, now) {
+  const paths = OLD_STATE_FILES.map((name) => join(stateDir, name)).filter((path) => modifiedAt(path));
+  if (!paths.length || paths.some((path) => now - modifiedAt(path) < OLD_STATE_MIN_AGE_MS)) return false;
+  for (const path of paths) rmSync(path, { force: true });
+  return true;
+}
+
+function removeOldStamps(stateDir, now) {
+  const folder = join(stateDir, STAMP_FOLDER);
+  let names = [];
+  try {
+    names = readdirSync(folder);
+  } catch { /* none */ }
+  for (const name of names) {
+    if (name === `${OFF_STAMP}.stamp`) continue;
+    const path = join(folder, name);
+    if (now - modifiedAt(path) > IDLE_REMOVE_MS) removeQuietly(path);
+  }
+}
+
+// Usage turned on again: every open entry counts only lines newer than the last time a hook saw the option off.
+function applyOffEnded(ctx) {
+  const path = stampPath(ctx.stateDir, OFF_STAMP);
+  let at = 0;
+  try {
+    at = Number(readFileSync(path, 'utf8').trim()) || modifiedAt(path);
+  } catch { /* no stamp */ }
+  if (!at) return;
+  ctx.minAtMs = at;
+  for (const { file } of listEntries(ctx.stateDir)) {
+    const entry = readEntry(file);
+    if (entry && saveEntry(file, { ...entry, minAtMs: Math.max(entry.minAtMs || 0, at) }) === false) return;
+  }
+  removeQuietly(path);
+}
+
 // The task heartbeat (Slice 13): one report_progress per task still being worked on, with only the
 // key, the project and status in_progress, so the board moves heartbeat_at and keeps every other
-// field. A session counts as worked on when one of its record files changed since the last run and
-// within the last ACTIVE_WINDOW_MS (so a session that ended during a long gap is not revived).
-// Nothing is sent for a task file that is gone, older than 24 hours, written in the last minute
+// field. Nothing is sent for a task file that is gone, older than 24 hours, written in the last minute
 // (a step report just went out) or not in_progress (waiting or blocked).
 export function heartbeatArgs(activeSessions, taskRoot, now) {
   const byKey = new Map();
@@ -545,7 +779,6 @@ export function heartbeatArgs(activeSessions, taskRoot, now) {
 }
 
 // A sent heartbeat is a report, so the task file's age restarts: an active task never ages past 24 hours.
-// The next tick is at least the gate interval later, well over HEARTBEAT_MIN_AGE_MS, so it still sends.
 function refreshTaskFiles(activeSessions, taskRoot, sentKeys, now) {
   for (const sessionId of activeSessions) {
     const task = readTaskFile(sessionId, taskRoot, now);
@@ -556,122 +789,83 @@ function refreshTaskFiles(activeSessions, taskRoot, sentKeys, now) {
   }
 }
 
-// Never stops the run: only a lost lock passes through. One stderr line per branch (no output is
-// read from the detached run, a device check reads it with the hook's stderr redirected).
-async function runHeartbeats({ config, activeSessions, taskRoot, now, options, touch }) {
+async function runHeartbeats({ config, activeSessions, taskRoot, now, options }) {
   try {
     const beats = heartbeatArgs(activeSessions, taskRoot, now);
-    touch();
     const outcomes = await Promise.all(beats.map((args) => sendCardReport(taskRoot, 'usage-tick', args.sessionId, config, PROGRESS_TOOL, args, { timeoutMs: SEND_TIMEOUT_MS, ...options })));
     const sentKeys = new Set(beats.filter((_, i) => outcomes[i].ok).map((args) => args.key));
     refreshTaskFiles(activeSessions, taskRoot, sentKeys, now);
-    const stored = sentKeys.size;
-    if (beats.length) process.stderr.write(`usage-tick: heartbeat ${stored} of ${beats.length} task(s) sent\n`);
+    if (beats.length) process.stderr.write(`usage-tick: heartbeat ${sentKeys.size} of ${beats.length} task(s) sent\n`);
   } catch (error) {
-    if (error === LOCK_LOST) throw error;
     process.stderr.write(`usage-tick: heartbeat skipped (${error && error.name})\n`);
   }
 }
 
-// Everything read while the option is off counts as already sent, so turning it on sends only what comes later.
-function markAllSent(states) {
-  for (const state of Object.values(states)) {
-    for (const totals of Object.values(state.models || {})) {
-      totals.sentRecordAt = totals.recordAt;
-      totals.sentSignature = signatureOf(totals);
-    }
-  }
-}
-
-// The usage option is off: no token report and no cap reading; the task heartbeat (Slice 22 decision 4)
-// for the sessions whose record files changed lately. The scan state still advances past what is read,
-// marked as sent without sending it (review #1, `reviews/pr-104-check-medium.md`).
-async function runHeartbeatsOnly({ config, env, now, taskRoot, options, statePath, listFiles, touch }) {
-  logDebug('usage off, heartbeat only');
-  const { states, activeSessions } = scanRecords({ env, now, statePath, listFiles, touch });
-  markAllSent(states);
-  const saved = saveState(statePath, { lastRunAt: now, files: states });
-  if (!saved) logDebug('heartbeat only: state not saved');
-  await runHeartbeats({ config, activeSessions, taskRoot, now, options, touch });
-  return saved ? { sent: 0, failed: 0, heartbeatOnly: true } : { skipped: 'state not saved', sent: 0, failed: 0, heartbeatOnly: true };
-}
-
-// The scan both runs start with: the record files changed since the last run, folded into the saved state.
-function scanRecords({ env, now, statePath, listFiles, touch }) {
-  const state = readState(statePath);
-  const cutoff = state.lastRunAt || now - FIRST_TICK_WINDOW_MS;
-  const files = listFiles(join(claudeDirOf(env), PROJECTS_FOLDER), { withKinds: false });
-  const activeSessions = new Set();
-  const states = scanChanged(files, state, cutoff, touch, activeSessions, Math.max(cutoff, now - ACTIVE_WINDOW_MS));
-  const grownSessions = new Set(Object.entries(states).filter(([path, next]) => next.sessionId && state.files[path] && next.offset > (state.files[path].offset || 0)).map(([, next]) => next.sessionId));
-  return { states, activeSessions, grownSessions };
-}
-
-// The work, with the lock held: scan, save the state (no save, no send), send, save the sent marks.
-async function runLocked({ config, env, now, taskRoot, options, statePath, listFiles, touch }) {
-  const { states, activeSessions, grownSessions } = scanRecords({ env, now, statePath, listFiles, touch });
-  touch();
-  for (const sessionId of grownSessions) touchIdentity(sessionId, taskRoot); // new bytes: the session is live, so its identity file's age restarts
-  if (!saveState(statePath, { lastRunAt: now, files: states })) return { skipped: 'state not saved' };
-  const context = { projectOf: projectResolver(env), taskRoot, environment: resolveEnvironment(env), env };
-  const reports = pendingReports(states, context);
-  const tally = await sendInBatches({ config, reports, states, statePath, lastRunAt: now, options, touch });
-  touch();
-  await runHeartbeats({ config, activeSessions, taskRoot, now, options, touch });
-  if (!saveState(statePath, { lastRunAt: now, files: states })) return { skipped: 'state not saved', ...tally };
-  if (tally.failed) process.stderr.write(`usage-tick: ${tally.failed} report(s) skipped\n`);
-  return tally;
-}
-
-// An error that is not the lost lock (an unreadable folder, a bug) ends only the token reports of this
-// firing, so the cap reading after it still runs (Slice 30); a lost lock passes through.
-async function runLockedOrSkip(args) {
+// The cap reading (Slice 11 part B). Its failure never stops the other jobs.
+async function runCapReading({ config, claudeDir, stateDir, clock, options, account }) {
   try {
-    return await runLocked(args);
-  } catch (error) {
-    if (error === LOCK_LOST) throw error;
-    process.stderr.write(`usage-tick: token reports skipped (${error && error.name}: ${error && error.message})\n`);
-    logDebug(`token reports error: ${error && (error.stack || error.message)}`);
-    return { skipped: 'error' };
-  }
-}
-
-// The cap reading (Slice 11 part B) in the same firing. Its failure never stops the token reports
-// (they are already sent); only a lost lock passes through, so the run stops at once.
-async function runCapReading({ config, claudeDir, stateDir, clock, touch, options, account }) {
-  try {
-    const outcome = await sendCapReading({ config, claudeDir, stateDir, clock, touch, options, account });
+    const outcome = await sendCapReading({ config, claudeDir, stateDir, clock, options, account });
     logDebug(outcome.sent ? `cap reading sent (${outcome.source})` : `cap reading skipped (${outcome.skipped})`);
   } catch (error) {
-    if (error === LOCK_LOST) throw error;
     process.stderr.write(`usage-tick: cap reading skipped (${error && error.name})\n`);
   }
 }
 
-// The background run (`--run`): no gate, one at a time. Returns { skipped } or { sent, failed }.
-export async function runTick({ env = process.env, now = Date.now(), taskRoot = stateRoot(env), options = {}, listFiles = listRecordFiles, lockClock = Date.now, capClock = Date.now, force = false, retryAttempts = LOCK_RETRY_ATTEMPTS, retryDelayMs = LOCK_RETRY_DELAY_MS } = {}) {
+async function guarded(job, work) {
+  try {
+    return await work();
+  } catch (error) {
+    process.stderr.write(`usage-tick: ${job} skipped (${error && error.name}: ${error && error.message})\n`);
+    logDebug(`${job} error: ${error && (error.stack || error.message)}`);
+    return { skipped: 'error' };
+  }
+}
+
+// One job of a run; the token jobs (`helper-stop`, `main`, `end`, `catchup`, `cap`) need the usage option on.
+async function runJob(job, ctx) {
+  const { input } = ctx;
+  if (job === JOB.register) registerFiles(ctx.stateDir, [...filesOfInput(input), ...helperFilesOf(input)], { minAtMs: ctx.minAtMs, now: ctx.now });
+  else if (job === JOB.helperStop) addTallies(ctx.tally, await readOwn(ctx, (file) => file.helperId, { finish: true }));
+  else if (job === JOB.main) addTallies(ctx.tally, await readOwn(ctx, (file) => !file.helperId));
+  else if (job === JOB.end) addTallies(ctx.tally, await readOwn(ctx, (file) => !file.helperId, { finish: true }));
+  else if (job === JOB.catchup) addTallies(ctx.tally, await catchUp(ctx));
+  else if (job === JOB.cap) await runCapReading({ config: ctx.config, claudeDir: claudeDirOf(ctx.env), stateDir: ctx.stateDir, clock: ctx.capClock, options: ctx.options, account: accountOf(ctx.env) });
+  else if (job === JOB.beat) await beat(ctx);
+}
+
+async function readOwn(ctx, wanted, options = {}) {
+  const total = { sent: 0, failed: 0 };
+  for (const file of filesOfInput(ctx.input).filter(wanted)) addTallies(total, await readFile(ctx, file, options));
+  return total;
+}
+
+// The task heartbeat and the identity file's age for the hook's own session.
+async function beat(ctx) {
+  const session = ctx.input.session_id;
+  if (!session) return;
+  touchIdentity(session, ctx.taskRoot, ctx.now);
+  await runHeartbeats({ config: ctx.config, activeSessions: new Set([session]), taskRoot: ctx.taskRoot, now: ctx.now, options: ctx.options });
+}
+
+const TOKEN_JOBS = new Set([JOB.helperStop, JOB.main, JOB.end, JOB.catchup, JOB.cap]);
+
+// The background run (`--run`): `input` is the hook's input, `jobs` what planJobs owed. Returns { skipped } or { sent, failed }.
+export async function runTick({ env = process.env, now = Date.now(), taskRoot = stateRoot(env), options = {}, capClock = Date.now, input = {}, jobs = planJobs({ input, env, now }) } = {}) {
   const config = resolveConfig(env);
   if (!config) return { skipped: 'no token' };
-  const claudeDir = claudeDirOf(env);
+  await loadRunModules();
+  const usageOn = reportUsageEnabled(env);
   const stateDir = stateRoot(env);
-  const lockPath = join(stateDir, LOCK_FILE);
-  const token = await acquireLockWithRetry(lockPath, lockClock, { force, retryAttempts, retryDelayMs });
-  if (!token) return { skipped: 'locked' };
-  const touch = () => {
-    if (!refreshLock(lockPath, token, lockClock())) throw LOCK_LOST;
-  };
-  try {
-    if (!reportUsageEnabled(env)) return await runHeartbeatsOnly({ config, env, now, taskRoot, options, statePath: join(stateDir, STATE_FILE), listFiles, touch });
-    const tally = await runLockedOrSkip({ config, env, now, taskRoot, options, listFiles, touch, statePath: join(stateDir, STATE_FILE) });
-    if (readPlanCapEnabled(env)) await runCapReading({ config, claudeDir, stateDir, clock: capClock, touch, options, account: accountOf(env) });
-    else logDebug('cap reading off (option read_plan_cap)');
-    return tally;
-  } catch (error) {
-    if (error === LOCK_LOST) return { skipped: 'lock lost' };
-    throw error;
-  } finally {
-    releaseLock(lockPath, token);
+  const ctx = { config, env, now, taskRoot, options, input, stateDir, capClock, tally: { sent: 0, failed: 0 }, minAtMs: 0 };
+  ctx.context = { projectOf: projectResolver(env), taskRoot, environment: resolveEnvironment(env), env };
+  if (!usageOn) logDebug('usage off, heartbeat only');
+  if (usageOn && jobs.includes(JOB.offEnded)) applyOffEnded(ctx);
+  const order = [JOB.register, JOB.helperStop, JOB.main, JOB.end, JOB.beat, JOB.catchup, JOB.cap];
+  for (const job of order.filter((name) => jobs.includes(name))) {
+    if (TOKEN_JOBS.has(job) && !usageOn) continue;
+    await guarded(job, () => runJob(job, ctx));
   }
+  return usageOn ? ctx.tally : { ...ctx.tally, heartbeatOnly: true };
 }
 
 // The reason a run was skipped: the error's name on stderr, and (the background run's stderr goes nowhere) the name and
@@ -695,11 +889,18 @@ function isInvokedDirectly() {
   }
 }
 
-const invokedDirectly = isInvokedDirectly();
-if (invokedDirectly && !LOAD_FAILED) {
-  const background = process.argv.includes(RUN_FLAG);
-  Promise.resolve()
-    .then(() => (background ? runTick({ force: process.argv.includes(FORCE_FLAG) }) : requestTick({ force: process.argv.includes(FORCE_FLAG) })))
+async function main() {
+  if (process.argv.includes(RUN_FLAG)) {
+    const payload = payloadFromEnv(process.env);
+    if (payload) await runTick({ input: payload.input, jobs: payload.jobs, now: payload.now });
+    return;
+  }
+  requestTick({ input: await readHookInput() });
+}
+
+if (isInvokedDirectly()) {
+  for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 0; }); // fail open: a late socket error must not turn the exit code non-zero (Slice 83)
+  main()
     .catch(logSkipped)
     .finally(() => {
       process.exitCode = 0; // Slice 83: no process.exit after a fetch (libuv assertion under load on Windows); let the loop drain

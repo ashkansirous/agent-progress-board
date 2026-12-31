@@ -14,6 +14,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { STEPS_MAX, STEP_ID_MAX, STEP_LABEL_MAX, STEP_NOTE_MAX, activeTaskCard, isOrchestrator, sameCard, touchOrchestrator } from '../report-progress.mjs';
 import { STEP_DEPTH_MAX } from './background-agents.mjs';
+import { requestTick } from '../usage-tick.mjs';
 import { markWaitingDone } from './session-done.mjs';
 import { afterBoardReport } from './task-steps.mjs';
 import { CARD_KIND, CLOSED_BY, parseInput, readGoal, readPrompt, readStdinText, sessionIdOf, stateRoot, touchSeen, updateGoal, writePrompt } from './hook-input.mjs';
@@ -192,6 +193,10 @@ if (invokedDirectly) {
   try {
     const out = handle(input);
     if (out) process.stdout.write(out);
+  } catch { /* fail open */ }
+  try {
+    // Slice 99: the usage tick's tool-call check runs here, so hooks.json starts no second node process per tool call.
+    if (input.hook_event_name === EVENT.tool) requestTick({ input });
   } catch { /* fail open */ }
   Promise.resolve()
     .then(() => closeAnsweredWaiting(input))

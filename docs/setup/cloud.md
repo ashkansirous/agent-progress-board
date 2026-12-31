@@ -81,25 +81,41 @@ session.) The result is cached for about a week, so one failed download leaves a
 until the cache expires, and a new `<ref>` reaches the environment only then. To force a rebuild, change the script's
 text (for example edit a comment line) and save the environment; and read the script's output for a "missing or empty" or
 "broken" line about any of the five files, not just the folder. Then add this to the repo's `.claude/settings.json`, which a session with one repository reads. It runs the
-usage script after tool calls and when a turn ends, and does nothing outside the cloud (`CLAUDE_CODE_REMOTE` is
-`true` only there). The exact command string was run locally with the variable set to `true` (runs), `false` and unset
-(does nothing), exit code 0 each time; it has not run in a real cloud session (**untried**):
+usage script when a session or helper starts and stops, after tool calls and when a turn ends, and does nothing outside
+the cloud (`CLAUDE_CODE_REMOTE` is `true` only there). The script reads the hook's input (session id and record file
+paths) and sends only that session and its own helpers; it never lists the records folder. The exact command string
+was run locally with the variable set to `true` (runs), `false` and unset (does nothing), exit code 0 each time; it
+has not run in a real cloud session (**untried**):
 
 ```json
 {
   "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != \"true\" ] || node /opt/agent-board/scripts/usage-tick.mjs", "timeout": 5 } ] }
+    ],
+    "SubagentStart": [
+      { "hooks": [ { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != \"true\" ] || node /opt/agent-board/scripts/usage-tick.mjs", "timeout": 5 } ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != \"true\" ] || node /opt/agent-board/scripts/usage-tick.mjs", "timeout": 5 } ] }
+    ],
     "PostToolUse": [
       { "hooks": [ { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != \"true\" ] || node /opt/agent-board/scripts/usage-tick.mjs", "timeout": 5 } ] }
     ],
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != \"true\" ] || node /opt/agent-board/scripts/usage-tick.mjs --force", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != \"true\" ] || node /opt/agent-board/scripts/usage-tick.mjs", "timeout": 5 } ] }
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != \"true\" ] || node /opt/agent-board/scripts/usage-tick.mjs", "timeout": 5 } ] }
     ]
   }
 }
 ```
 
-The Stop hook only starts a detached background send and returns; whether a cloud VM that pauses right after the
-turn lets that send finish, so the session's last tokens arrive, is **untried**.
+The script list above is unchanged: `usage-tick.mjs` imports only the five scripts it names. The hooks only start a
+detached background send and return; whether a cloud VM that pauses right after the turn lets that send finish, so the
+session's last tokens arrive, is **untried**. A session that ends with no further hook is caught up by the hourly
+catch-up of the next session.
 
 The hook inherits the environment's variables (the docs say commands Claude runs can read them). **Untried**: that
 hooks see them too; if a real session shows no report, that is the first thing to check. If the repo's

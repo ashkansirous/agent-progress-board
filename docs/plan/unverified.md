@@ -8,7 +8,6 @@ owner confirms, is removed here and its slice marked `verified`.
 - [session] After release, sessions restarted, on the owner's PC: 0 file events on the old lock file in 60 s, and each account's new samples come only from its own sessions.
 - [session] A real run reads no other session's record file (file reads were not traced).
 - [session] An interactive session reports itself (covered by automated tests only).
-- [session] The hourly catch-up in a real run (covered by automated tests only).
 - [cloud] The hooks in a real cloud session, and whether the detached send finishes before the VM pauses (`docs/setup/cloud.md`); needs the pinned cloud download and repo hooks raised to this slice's version.
 
 ### Slice 86: Usage and capacity per Claude account, with a combined view ([slice](slices/86-per-account-usage.md))

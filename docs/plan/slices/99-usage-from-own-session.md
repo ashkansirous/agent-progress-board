@@ -1,6 +1,6 @@
 ### Slice 99 — Token counts come from each session's own hooks, never from a scan of all session files
 
-*Built 2026-12-30 in one cloud batch (items 2 to 5), PR #331; the check after release is not yet verified.*
+*Built 2026-12-30 in one cloud batch (items 2 to 5), merged as PR #331 (88498d1) 2026-12-31; the check after release is not yet verified.*
 
 **Untried:** which record paths and ids Claude Code really puts in the hook input of SessionStart, SubagentStart, SubagentStop, Stop and SessionEnd in `claude -p`, and whether the last lines are already in the file when Stop and SubagentStop fire
 
@@ -103,15 +103,9 @@ First review: high (`reviews/s99-high.md`), 1 important and 5 small. Second: med
 
 #### Small review findings (not fixed)
 
-- plugin/scripts/usage-tick.mjs:205 a job's time stamp is written before the run starts and never undone, so a failed start loses that job for its whole gap (reviews/s99-high.md #2; reviews/s99-medium.md #1)
-- plugin/scripts/usage-tick.mjs:632 `refreshEntry` saves without re-reading, so a concurrent run's newer offset, sent marks or `finished` flag can be overwritten (reviews/s99-high.md #3)
-- plugin/scripts/usage-tick.mjs:614 an unterminated last line keeps moving `lastGrowAt`, so a session killed mid-line stays on the open list (reviews/s99-high.md #4)
-- plugin/scripts/hooks/goal-reminder.mjs:197 no test shows that only PostToolUse reaches `requestTick`, or that a failing one leaves the reminder intact (reviews/s99-high.md #6)
-- plugin/scripts/usage-tick.mjs:409 `registerFiles` does not reopen a `finished` entry, so a resumed session can be dropped at the next catch-up (reviews/s99-medium.md #2)
-- plugin/scripts/hooks/goal-reminder.mjs:17 the static import of `usage-tick.mjs` means a load error there also stops the goal reminder (reviews/s99-medium.md #3)
-- plugin/scripts/usage-tick.mjs:223 a call with no hook input plans no heartbeat, so a session with silent hooks is not kept fresh by a timer (reviews/s99-medium.md #4)
+- 7 lines, moved to docs/plan/small-findings.md
 
-#### For CLAUDE.md
+#### For CLAUDE.md (lifted 2026-12-31)
 
 For `plugin/CLAUDE.md`, not the root file, which is over its 20,000-byte budget.
 

@@ -91,3 +91,4 @@ Rows moved out of `plan.md`'s status table once built.
 | 86 | Usage and capacity per Claude account, with a combined view | built (merged 2026-12-06) | #304 | | [86](../slices/86-per-account-usage.md) |
 | 87 | An owner's answer in chat closes its Needs-you card at the source | built (merged as PR #308, 85144f4) | #308 | | [87](../slices/87-owner-answer-closes-card.md) |
 | 89 | The board files work only under known projects, so no stray groups appear | built (merged 2026-12-10, 2c61df6; live-checked) | #313 | | [89](../slices/89-canonical-projects.md) |
+| 99 | Token counts come from each session's own hooks, never from a scan of all session files | built (merged 2026-12-31, 88498d1; checks after release open) | #331 | | [99](../slices/99-usage-from-own-session.md) |

@@ -20,6 +20,8 @@ Read 2026-12-23 from `origin/main` (`05d4886`):
 - The forecast is priced for one account (`src/application/consumption.ts`). No reading-age warning exists; tiles show only "reading taken HH:MM".
 - Suggestions with no saving sit in the same list, dashed (`SuggestionsColumn.tsx`). There is no folded list.
 
+Changed by [Slice 99](99-usage-from-own-session.md) (merged 2026-12-31): a session now reports only itself and its own helpers, a main session at most once an hour and at SessionEnd, so token figures by account or thread may be an hour late; history that both accounts sent before it stays counted twice (Slice 99 Decision 4).
+
 **Check first: account b's dropped readings (read live 2026-12-23, read-only SELECTs on the board's database).** It was a real reset that the rule misread.
 
 - Account b's weekly reading rose steadily to 92% (18 readings at 92% up to 2026-12-21 22:23 UTC). The next reading, 22:29 UTC, was 0%, and from there it rose again, one point at a time, to 33% by 2026-12-23 22:52 UTC (337 readings by then; the page showed 287 when the owner looked).

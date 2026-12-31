@@ -113,7 +113,7 @@ written to the Claude folder. `--force` is still accepted and ignored; a call wi
   session, so another session's role is never taken from the usage tick's environment), else `headless session` when the transcript's first record says `"entrypoint":"sdk-cli"`
   (an undocumented hint, never required), else `chat`. A helper reports its agent type. The Consumption page shows the
   card the session worked on as its name, else the label, with the role under it.
-- **A device check** sets `AGENT_BOARD_DEBUG=1` to see one stderr line per branch (gate closed, run started, usage
+- **A device check** sets `AGENT_BOARD_DEBUG=1` to see one stderr line per branch (nothing due, run started, usage
   off, cap sent or skipped).
 
 ### Process optimiser (Slice 57, optional)

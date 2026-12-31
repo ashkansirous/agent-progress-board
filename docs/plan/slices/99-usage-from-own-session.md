@@ -1,6 +1,6 @@
 ### Slice 99 — Token counts come from each session's own hooks, never from a scan of all session files
 
-*Planned.*
+*Built 2026-12-30 in one cloud batch (items 2 to 5), PR #331; the check after release is not yet verified.*
 
 **Untried:** which record paths and ids Claude Code really puts in the hook input of SessionStart, SubagentStart, SubagentStop, Stop and SessionEnd in `claude -p`, and whether the last lines are already in the file when Stop and SubagentStop fire
 
@@ -66,17 +66,67 @@ Desk decisions (planning session, 2026-12-30):
 ## Built (batch 1, items 2 to 5)
 
 - `usage-tick.mjs` rewritten: the hook call reads the hook input (never waits for input that does not come), plans jobs from small stamp files and starts a detached run with the input and jobs in `AGENT_BOARD_TICK_INPUT`; the run reads only the files the input names, keeps one state file per record file under `usage-open/`, and runs the catch-up over that list only. The helper path comes from `subagentsFolderOf` / `helperFileOf` (`usage-report.mjs`), which `usage-tick.mjs` loads lazily, so the cloud script list is unchanged. `scanFile` takes `options.minAtMs` (a floor for every read, used when usage is turned on again).
-- Rules to lift into `plugin/CLAUDE.md` (index pass):
-  - Usage is read only from the files a hook's input names and from the open list `usage-open/<session>/<file>.json`; never list or walk the projects folder (`usage-tick.mjs`, Slice 99).
-  - One state file per record file, written to a temp file and renamed; no lock and no shared state. A total is never sent lower than one already sent (`foldPrevious`).
-  - Copied history is left out by the record file's creation time less a minute (`birthFloorOf`); a file system with no creation time applies no cutoff.
-  - The hook call loads no heavy module; `usage-tick.mjs` imports nothing outside the cloud script list; jobs and their stamps are only `planJobs`.
-  - The PostToolUse check runs inside `goal-reminder.mjs`; `--force` is accepted and ignored.
-  - The older `usage-tick-state.json`, gate and lock are removed only when all are a day old (`removeOldState`).
-- Left for the owner's PC: the last two Verification lines (a real `claude -p` run, the check after release).
+- Rules to lift in the index pass: see *For CLAUDE.md* below.
+- Left for the owner's PC: the last Verification line (the check after release); the second ran on 2026-12-31.
 
 ## Verification
 
 - `npm run lint`, `npm run typecheck` and `npm test` green. New tests: the projects folder is never listed; a helper's stop sends its totals once; a second stop of a resumed helper sends the larger total; a main session is read at most once an hour and on SessionEnd; two accounts sharing one projects folder each send only their own sessions; a killed session is sent by the hourly catch-up and then leaves the list; a failed send is retried; copied history is not counted; option off then on sends only later lines; heartbeat every 5 minutes and cap every 15; fresh old state files are kept, day-old ones removed.
 - A real `claude -p` run with one helper, against a local fake board: one series per file and model, totals equal to a direct sum over the two files, and no read of any other session's file.
 - On the owner's PC after release, sessions restarted: a 60 s count of file events on the old lock file is 0, and new samples of each account belong only to its own sessions.
+
+*Results:*
+
+- First line: lint and typecheck exit 0; 1354 vitest and 743 node tests pass on Linux, and the same on Windows after the test fix below.
+- Second line, run 2026-12-31 on Windows: one real `claude -p` run with one helper against a local fake board gave 2 series, last totals equal to a direct sum of the two files, no other session's id in any request or in the open list, and no lock file. File reads were not traced, so "no read of any other session's file" is not shown.
+
+*Changed while building:*
+
+- Test-only fix: on Windows one plugin test first failed on and off (2 of 3 runs, then 2 of 6 with logging). A process test ended before its detached run, whose late report reached the next test. The tests now wait for the run's end (`usage-tick.test.mjs`): 15 of 15 and 3 of 3 passed under load, plugin runner 743 of 743.
+
+#### From review
+
+First review: high (`reviews/s99-high.md`), 1 important and 5 small. Second: medium on the fixes (`reviews/s99-medium.md`), 0 important and 4 small. The test fix for high #5 came after the medium review, which read commit 849d258.
+
+- review read: reviews/s99-high.md findings 6/6 "The PostToolUse path passes the whole hook input to `requestTick`"
+- review read: reviews/s99-medium.md findings 4/4 "goal-reminder now statically imports"
+- Applied #1 (`reviews/s99-high.md`), commit 849d258: `requestTick` passes on only the hook input's known fields, with a test.
+- Applied #5 (`reviews/s99-high.md`), test only, because it failed on Windows: the process tests wait for the detached run's end.
+- Skipped #2 (`reviews/s99-high.md`): "writes each stamp before the run starts and never undoes it" - small, so it is listed below; only important findings were sent to be fixed.
+- Skipped #3 (`reviews/s99-high.md`): "a concurrent run's newer offset, sent marks or `finished` flag can be overwritten" - small, so it is listed below; only important findings were sent to be fixed.
+- Skipped #4 (`reviews/s99-high.md`): "so a session killed mid-line never reaches the 24-hour idle removal" - small, so it is listed below; only important findings were sent to be fixed.
+- Skipped #6 (`reviews/s99-high.md`): "No test shows that a PostToolUse input reaches" - small, so it is listed below; only important findings were sent to be fixed.
+- Skipped #1 (`reviews/s99-medium.md`): "A stamp is written before the background run is spawned" - small, and the same defect as the second finding of the high review, listed below once.
+- Skipped #2 (`reviews/s99-medium.md`): "so a resumed session can be dropped at the next catch-up" - small, so it is listed below; only important findings were sent to be fixed.
+- Skipped #3 (`reviews/s99-medium.md`): "goal-reminder now statically imports" - small, so it is listed below; only important findings were sent to be fixed.
+- Skipped #4 (`reviews/s99-medium.md`): "heartbeats are claimed only for a session id from a hook event" - small, so it is listed below; only important findings were sent to be fixed.
+
+#### Small review findings (not fixed)
+
+- plugin/scripts/usage-tick.mjs:205 a job's time stamp is written before the run starts and never undone, so a failed start loses that job for its whole gap (reviews/s99-high.md #2; reviews/s99-medium.md #1)
+- plugin/scripts/usage-tick.mjs:632 `refreshEntry` saves without re-reading, so a concurrent run's newer offset, sent marks or `finished` flag can be overwritten (reviews/s99-high.md #3)
+- plugin/scripts/usage-tick.mjs:614 an unterminated last line keeps moving `lastGrowAt`, so a session killed mid-line stays on the open list (reviews/s99-high.md #4)
+- plugin/scripts/hooks/goal-reminder.mjs:197 no test shows that only PostToolUse reaches `requestTick`, or that a failing one leaves the reminder intact (reviews/s99-high.md #6)
+- plugin/scripts/usage-tick.mjs:409 `registerFiles` does not reopen a `finished` entry, so a resumed session can be dropped at the next catch-up (reviews/s99-medium.md #2)
+- plugin/scripts/hooks/goal-reminder.mjs:17 the static import of `usage-tick.mjs` means a load error there also stops the goal reminder (reviews/s99-medium.md #3)
+- plugin/scripts/usage-tick.mjs:223 a call with no hook input plans no heartbeat, so a session with silent hooks is not kept fresh by a timer (reviews/s99-medium.md #4)
+
+#### For CLAUDE.md
+
+For `plugin/CLAUDE.md`, not the root file, which is over its 20,000-byte budget.
+
+- Usage is read only from the files a hook's input names and from the open list `usage-open/<session>/<file>.json`; never list or walk the projects folder (`usage-tick.mjs`) (Slice 99: docs/plan/slices/99-usage-from-own-session.md).
+- One state file per record file, written to a temp file and renamed; no lock and no shared state. A total is never sent lower than one already sent (`foldPrevious`) (Slice 99: docs/plan/slices/99-usage-from-own-session.md).
+- Copied history is left out by the record file's creation time less a minute (`birthFloorOf`); a file system with no creation time applies no cutoff (Slice 99: docs/plan/slices/99-usage-from-own-session.md).
+- The hook call loads no heavy module; `usage-tick.mjs` imports nothing outside the cloud script list; jobs and their stamps are only `planJobs` (Slice 99: docs/plan/slices/99-usage-from-own-session.md).
+- The PostToolUse check runs inside `goal-reminder.mjs`; `--force` is accepted and ignored (Slice 99: docs/plan/slices/99-usage-from-own-session.md).
+- The older `usage-tick-state.json`, gate and lock are removed only when all are a day old (`removeOldState`) (Slice 99: docs/plan/slices/99-usage-from-own-session.md).
+- A test that starts the real usage script waits for the detached run's last effect on the state folder (`detachedRunEnded`, `usage-tick.test.mjs`); a late report otherwise lands in a later test (Slice 99: docs/plan/slices/99-usage-from-own-session.md).
+
+#### Not yet verified
+
+- [session] After release, sessions restarted, on the owner's PC: 0 file events on the old lock file in 60 s, and each account's new samples come only from its own sessions.
+- [session] A real run reads no other session's record file (file reads were not traced).
+- [session] An interactive session reports itself (covered by automated tests only).
+- [session] The hourly catch-up in a real run (covered by automated tests only).
+- [cloud] The hooks in a real cloud session, and whether the detached send finishes before the VM pauses (`docs/setup/cloud.md`).

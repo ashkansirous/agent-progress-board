@@ -6,9 +6,9 @@
 
 **Analytics:** none: the board has one user, its owner, and no analytics of its own; no product screen changes.
 
-**Touches:** `plugin/scripts/sync-docs.mjs` (over 20 lines), `plugin/scripts/sync-docs.test.mjs` (over 20 lines), `plugin/scripts/hooks/owner-cards.mjs` (over 20 lines), `plugin/scripts/hooks/session-identity.mjs` (over 20 lines), `plugin/scripts/report-progress.mjs` (under 20 lines), `plugin/skills/agent-board/SKILL.md` (under 20 lines), `plugin/CLAUDE.md` (under 20 lines), `src/mcp/instructions.ts` (under 20 lines), `src/mcp/schemas.ts` (over 20 lines), `src/mcp/tools.ts` (over 20 lines), `src/domain/item.ts` (under 20 lines), `src/domain/docSync.ts` (under 20 lines), `src/domain/ownerChecks.ts` (new) (over 20 lines), `src/application/board.ts` (over 20 lines), `src/application/signals.ts` (new) (over 20 lines), `src/infrastructure/d1Repository.ts` (over 20 lines), `src/index.ts` (under 20 lines), `src/api/boardDto.ts` (under 20 lines), `migrations/*` (over 20 lines), `web/src/model.ts` (under 20 lines), `web/src/planningText.ts` (under 20 lines), `web/src/PlannedSection.tsx` (under 20 lines), `web/src/strings.ts` (under 20 lines), `e2e/planning.spec.ts` (under 20 lines), `e2e/fixture.ts` (under 20 lines), `test/docHash.test.ts` (under 20 lines), `test/upsert.test.ts` (over 20 lines), `test/pluginRules.test.ts` (under 20 lines), `test/mcpInstructions.test.ts` (under 20 lines), `test/ownerChecks.test.ts` (new) (over 20 lines), `test/signals.test.ts` (new) (over 20 lines), `docs/clients.md` (under 20 lines)
+**Touches:** `plugin/scripts/sync-docs.mjs` (over 20 lines), `plugin/scripts/sync-docs.test.mjs` (over 20 lines), `plugin/scripts/hooks/owner-cards.mjs` (over 20 lines), `plugin/scripts/hooks/session-identity.mjs` (over 20 lines), `plugin/scripts/report-progress.mjs` (under 20 lines), `plugin/skills/agent-board/SKILL.md` (under 20 lines), `plugin/CLAUDE.md` (under 20 lines), `src/mcp/instructions.ts` (under 20 lines), `src/mcp/schemas.ts` (over 20 lines), `src/mcp/tools.ts` (over 20 lines), `src/domain/item.ts` (under 20 lines), `src/domain/docSync.ts` (under 20 lines), `src/domain/ownerChecks.ts` (new) (over 20 lines), `src/application/board.ts` (over 20 lines), `src/application/signals.ts` (new) (over 20 lines), `src/infrastructure/d1Repository.ts` (over 20 lines), `src/index.ts` (under 20 lines), `src/api/boardDto.ts` (under 20 lines), `migrations/*` (over 20 lines), `web/src/model.ts` (under 20 lines), `web/src/planningText.ts` (under 20 lines), `web/src/PlannedSection.tsx` (under 20 lines), `web/src/strings.ts` (under 20 lines), `e2e/planning.spec.ts` (under 20 lines), `e2e/fixture.ts` (under 20 lines), `test/docHash.test.ts` (under 20 lines), `test/upsert.test.ts` (over 20 lines), `test/pluginRules.test.ts` (under 20 lines), `test/mcpInstructions.test.ts` (under 20 lines), `test/ownerChecks.test.ts` (new) (over 20 lines), `test/signals.test.ts` (new) (over 20 lines), `docs/clients.md` (under 20 lines), `src/domain/stale.ts` (over 20 lines), `test/stale.test.ts` (over 20 lines)
 
-**Starts after:** part A: none. Part B: ClaudeSkills Slice 632 part B. Part C: none. Part D: none. The board refuses a slice's problem card only once the watcher there has stopped sending one.
+**Starts after:** part A: none. Part B: ClaudeSkills Slice 632 part B. Part C: none. Part D: none. Part E: none. The board refuses a slice's problem card only once the watcher there has stopped sending one.
 
 #### The owner's words (2027-01-01)
 
@@ -97,12 +97,25 @@ Decided by the planning session, 2027-01-01, from the owner's words above unless
 - [ ] **D5.** A struck owner line (`- [owner] ~~**You:** ...~~ Done`) sends no card and no check. Likely broken today (read from `isOwnerStep` and `checksOf`, not run): the first step is a test that shows what it sends now.
 - [ ] **D6.** Tests for every check kind, both outcomes each, and for a card that is reopened when its line changes.
 
+**E. A helper or night card whose run ended closes itself**
+
+**Touches, part E:** `src/domain/stale.ts` (over 20 lines), `src/infrastructure/d1Repository.ts` (over 20 lines), `test/stale.test.ts` (over 20 lines)
+
+**Waits for:** none
+
+Added 2027-01-01 after the owner asked what the page's "Other open items" are. Read on the live board that day: every one in the biggest project was a card of a helper agent (a review, a fix pass, a build, a device test) or of an old night run that had ended without closing it. The cron turns such a card stale and nothing ever closes it. 25 of them, over three projects, were closed by hand that day, with 2 "Waiting on you" cards of night runs whose slices had been built since (the owner's rule: once the work that needed the step is done, the step is no longer needed).
+
+- [ ] **E1.** The cron closes a card of type unplanned that is not doc-synced, whose agent is set and is not `session`, that holds no question (`needs_you` empty), and whose last report is 24 hours old, with the history note "its run ended without closing it". The rule is one function in `src/domain/stale.ts` and its SQL twin, like `isWaitingClosable` / `WAITING_ROWS`. A later report on the key opens it again, as for any done card.
+- [ ] **E2.** The cron closes a card of type unplanned that holds a question (not doc-synced, agent not `session`) once the slice or part its `parent_key` names is done, with the note "no longer needed: its slice is done". A card with no `parent_key` stays. The night run sends the key from ClaudeSkills Slice 632 item C5 on; until then this closes nothing of its.
+- [ ] **E3.** Tests: the function and the SQL agree for both rules; a card with a question whose slice is open, a session card, a doc-synced card and one reported an hour ago stay; the query plan does not scan all items.
+
 **Verification.**
 
 - `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:e2e`.
 - Part A: after the deploy and a sync of a repo that has a bug slice, the live board shows that slice with "Bug fix".
 - Part B: after the deploy, a test report of a new bug key is refused with the text of Decision 3 (read from the reply), and B3's counts.
 - Part C: the live `signals` rows show a `session-start` from this PC after a new session.
+- Part E: a day after the deploy, the live board holds no card of E1's kind whose last report is over 25 hours old.
 - Part D: an owner line written with `done when: session after <now>` closes its card after a new session on each reporting account, read from the card's history.
 
 **Rules to lift into `CLAUDE.md` at the index pass.**

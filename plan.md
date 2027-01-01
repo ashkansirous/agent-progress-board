@@ -102,6 +102,7 @@ Notes:
 - sync-docs: a slice with several owner lines loses its 'so that' outcome in the grouped card's `why` (check pass after PR #309, `plugin/scripts/sync-docs.mjs` around `ownerGroupFields`); a fix slice is still to be written.
 - `archive_item` and `mark_done` read cards through the raw key, so the doc-sync child guard can miss children stored under another project spelling (pre-existing; reviews/canonical-projects-check3.md #7; Slice 89).
 - Cloud sessions still download the older reporting scripts, pinned by commit in the installer repo; they keep working and move to [Slice 99](docs/plan/slices/99-usage-from-own-session.md)'s version when that pin and the repo hooks are raised together.
+- `CLAUDE.md` is over its size budget (20,926 bytes of 20,000, read 2027-01-01; the doc-budget check fails on every docs PR until it is trimmed): move finished slices' one-copy lines out with the docs archive step. No slice yet.
 - Small review findings: 7 lines across 1 slice, in [docs/plan/small-findings.md](docs/plan/small-findings.md).
 
 **Watch (checked by plan-cleanup):**

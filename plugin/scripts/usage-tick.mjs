@@ -33,12 +33,12 @@
 // The open list, stamps and cap state are this plugin's own, kept in the state folder (CLAUDE_PLUGIN_DATA/state, see
 // stateRoot in report-progress.mjs); nothing is written to the Claude folder.
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TASK_MAX_AGE_MS, TASK_STATUS, callTool, sendCardReport, projectSlug, readPlanCapEnabled, reportUsageEnabled, resolveConfig, resolveEnvironment, stateRoot, taskFilePath } from './report-progress.mjs';
+import { PLUGIN_DATA_VARIABLE, STATE_ROOT_VARIABLE, TASK_MAX_AGE_MS, TASK_STATUS, callTool, sendCardReport, projectSlug, readPlanCapEnabled, reportUsageEnabled, resolveConfig, resolveEnvironment, stateRoot, taskFilePath } from './report-progress.mjs';
 
 const RUN_FLAG = '--run';
 export const LOG_FILE = 'usage-tick.log';
@@ -254,7 +254,9 @@ function noteUsageOff(stateDir, now) {
 
 function isFolder(path) {
   try {
-    return Boolean(path) && statSync(path).isDirectory();
+    if (!path || !statSync(path).isDirectory()) return false;
+    accessSync(path, constants.X_OK); // a folder that cannot be entered is no start folder
+    return true;
   } catch {
     return false;
   }
@@ -274,9 +276,19 @@ export function runFolderOf(script = fileURLToPath(import.meta.url), home = home
   return dirname(script);
 }
 
+// The detached run starts in another folder, so a relative folder path in the environment is made absolute against this
+// (the caller's) folder first.
+export function withAbsolutePaths(env) {
+  const out = { ...env };
+  for (const name of [STATE_ROOT_VARIABLE, PLUGIN_DATA_VARIABLE, CLAUDE_DIR_VARIABLE, CLAUDE_CONFIG_VARIABLE]) {
+    if (out[name] && !isAbsolute(out[name])) out[name] = resolve(out[name]);
+  }
+  return out;
+}
+
 function startBackgroundRun(env, spawnFn, payload) {
   const script = fileURLToPath(import.meta.url);
-  const child = spawnFn(process.execPath, [script, RUN_FLAG], { cwd: runFolderOf(script), env: { ...env, [INPUT_VARIABLE]: JSON.stringify(payload) }, detached: true, stdio: 'ignore', windowsHide: true });
+  const child = spawnFn(process.execPath, [script, RUN_FLAG], { cwd: runFolderOf(script), env: { ...withAbsolutePaths(env), [INPUT_VARIABLE]: JSON.stringify(payload) }, detached: true, stdio: 'ignore', windowsHide: true });
   if (child && typeof child.on === 'function') child.on('error', () => {});
   child.unref();
 }

@@ -429,10 +429,23 @@ describe('snapshot items', () => {
   test('planOperations leaves a hand-made dated card open over two syncs, and still closes slice, waiting, owner and check keys that left the plan', () => {
     const hand = { key: 'demo-app/slice-9-review-2030-01-03', hash: 'x' };
     const gone = ['demo-app/slice-4', 'demo-app/slice-4/waiting', 'demo-app/slice-4/owner', 'demo-app/slice-4/check-abc123', 'demo-app/slice-4b'].map((key) => ({ key, hash: 'x' }));
-    for (let sync = 0; sync < 2; sync += 1) {
-      const closed = planOperations([], [hand, ...gone]).operations.map((operation) => operation.key);
-      assert.deepEqual(closed, gone.map((entry) => entry.key));
-    }
+    const closed = planOperations([], [hand, ...gone]).operations.map((operation) => operation.key);
+    assert.deepEqual(closed, gone.map((entry) => entry.key));
+  });
+
+  test('planOperations leaves a hand-made key nested under a slice, or with a long letter suffix, open (Slice 616x)', () => {
+    const hand = ['demo-app/slice-9/review-notes', 'demo-app/slice-9/waiting/extra', 'demo-app/slice-9review', 'demo-app/slice-9/check-'].map((key) => ({ key, hash: 'x' }));
+    assert.deepEqual(planOperations([], hand).operations, []);
+  });
+
+  test('planOperations closes every key kind buildSnapshot makes once the plan drops it (Slice 616x)', () => {
+    const planText = '## Status\n\n| # | Slice | Status | PR | Issue | File |\n| --- | --- | --- | --- | --- | --- |\n| 4 | Four | parked: needs the owner | | | |\n| 6b | Six | in progress | | | |\n';
+    const unverifiedText = '### Slice 4: x\n\n- **You:** do the thing\n- Plain check\n\n### Slice 6b: y\n\n- Other check\n';
+    const items = buildSnapshot({ project: PROJECT, planText, unverifiedText }).items;
+    const keys = items.flatMap((item) => [item.key, ...(item.checks ?? []).map((check) => check.key)]);
+    for (const kind of [/\/slice-4$/, /\/slice-6b$/, /\/waiting$/, /\/owner$/, /\/check-[0-9a-f]+$/]) assert.ok(keys.some((key) => kind.test(key)), `the snapshot makes a ${kind} key`);
+    const closed = planOperations([], keys.map((key) => ({ key, hash: 'x' }))).operations.map((operation) => operation.key);
+    assert.deepEqual(closed.sort(), [...keys].sort());
   });
 
   test('planOperations never closes or re-adds an archived key for being archived: an unchanged hash sends nothing, a changed one is an upsert', () => {

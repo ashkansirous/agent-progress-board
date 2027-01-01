@@ -541,7 +541,9 @@ the documents still list comes back as a new item on the next sync: the document
 - `upsert_item` (static write token): one doc-sync item, the same fields as a `sync_snapshot` item (parts and checks
   included). It adds or updates that item and closes nothing else. Reply `{op, key, outcome, raced}`; `outcome` is
   `created`, `updated`, `unchanged` or `raced` (the row moved between the read and the write: send it again).
-  A card added by hand under a key the plan sync does not make stays open until someone closes it.
+  The card is stored as a doc-synced one: the next `sync_snapshot` for the project closes it unless the snapshot lists its
+  key, and a close or archive of its parent takes it too. Only the `sync-docs` script skips a key shape it does not make
+  (`plugin/scripts/sync-docs.mjs`); it closes by key through `apply_batch`.
 - `archive_item` (write token): `key`. Archives the item and everything under it. An item from the plan documents
   needs the static write token (as `sync_snapshot` does), any other item the owner's write scope. Reply
   `{key, outcome, archived}`; `outcome` is `archived` or `already_archived` (the first archive time is kept).

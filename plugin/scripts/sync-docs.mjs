@@ -847,10 +847,13 @@ export function docHash(item) {
   return cyrb53(JSON.stringify(view)).toString(16).padStart(14, '0');
 }
 
+// A close is planned only for a key of the shapes the sync makes: `<project>/slice-<N>` (N: digits and at most one letter),
+// with `/waiting`, `/owner` or `/check-<hash>` below it. A hand-made key (`slice-9/notes`, `slice-9review`) is never closed here.
+const SYNC_KEY_SHAPE = /\/slice-\d+[a-z]?(\/(waiting|owner|check-[0-9a-f]+))?$/i;
+
 // What to send: an upsert for each item the board lacks or holds in other words, a close for each key of the sync's own
-// shape (`<project>/slice-<N>` and what hangs below it) the board holds that the documents no longer list. `remote` is the board's list_synced entries ({ key, status, hash }). Nothing relies on
+// shape the board holds that the documents no longer list. `remote` is the board's list_synced entries ({ key, status, hash }). Nothing relies on
 // absence on the board's side, so any subset of these operations can be sent in any order and a partial run closes nothing wrongly.
-const SYNC_KEY_SHAPE = /\/slice-\d+[a-z]*(\/.*)?$/i;
 export function planOperations(items, remote) {
   const held = new Map(remote.map((entry) => [entry.key, entry.hash]));
   const listed = new Set(items.map((item) => item.key));

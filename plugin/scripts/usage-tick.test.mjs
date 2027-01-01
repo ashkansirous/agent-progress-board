@@ -3,17 +3,17 @@
 // real token are never touched.
 // Run: node --test plugin/scripts/usage-tick.test.mjs
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stateRoot } from './report-progress.mjs';
 import { writeGoal, writeIdentity } from './hooks/hook-input.mjs';
-import { CAP_GAP_MS, CATCHUP_GAP_MS, HEARTBEAT_GAP_MS, INPUT_VARIABLE, JOB, MAIN_GAP_MS, OLD_STATE_FILES, OPEN_FOLDER, accountOf, birthFloorOf, claudeDirOf, entryFileOf, loadRunModules, parseHookInput, pendingReports, planJobs, readHookInput, registerFiles, removeOldState, requestTick, runFolderOf, runTick } from './usage-tick.mjs';
+import { CAP_GAP_MS, CATCHUP_GAP_MS, HEARTBEAT_GAP_MS, INPUT_VARIABLE, JOB, MAIN_GAP_MS, OLD_STATE_FILES, OPEN_FOLDER, accountOf, birthFloorOf, claudeDirOf, entryFileOf, loadRunModules, parseHookInput, pendingReports, planJobs, readHookInput, registerFiles, removeOldState, requestTick, runFolderOf, runTick, withAbsolutePaths } from './usage-tick.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./usage-tick.mjs', import.meta.url));
 const TEST_TOKEN = 'test-token-not-real';
@@ -446,8 +446,32 @@ describe('the hook call', () => {
       return { on() {}, unref() {} };
     };
     requestTick({ input: inputOf('SubagentStop', 's1', { agent_id: 'h1' }), env, now: T0, spawnFn });
-    assert.equal(seen[0].cwd, homedir());
+    assert.equal(seen[0].cwd, runFolderOf()); // the home folder where it exists, else the fallback (a machine with no home still passes)
     assert.notEqual(seen[0].cwd, process.cwd());
+  });
+
+  test('the detached run gets the env folders as absolute paths, resolved against the caller\'s folder (Slice 616x)', () => {
+    const seen = [];
+    const spawnFn = (command, args, options) => {
+      seen.push(options.env);
+      return { on() {}, unref() {} };
+    };
+    const relative = { ...env, CLAUDE_PLUGIN_DATA: 'rel-data', CLAUDE_CONFIG_DIR: 'rel-config' };
+    requestTick({ input: inputOf('SubagentStop', 's1', { agent_id: 'h1' }), env: relative, now: T0, spawnFn });
+    assert.equal(seen[0].CLAUDE_PLUGIN_DATA, resolve('rel-data'));
+    assert.equal(seen[0].CLAUDE_CONFIG_DIR, resolve('rel-config'));
+    assert.deepEqual(withAbsolutePaths({ CLAUDE_PLUGIN_DATA: '', OTHER: 'rel' }), { CLAUDE_PLUGIN_DATA: '', OTHER: 'rel' }, 'empty and unrelated values stay');
+  });
+
+  test('a folder that cannot be entered is skipped for the next candidate (Slice 616x)', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+    const locked = mkdtempSync(join(tmpdir(), 'usage-tick-locked-'));
+    chmodSync(locked, 0o600);
+    try {
+      assert.equal(runFolderOf(SCRIPT, () => locked, () => tmpdir()), tmpdir());
+    } finally {
+      chmodSync(locked, 0o700);
+      rmSync(locked, { recursive: true, force: true });
+    }
   });
 
   test('a home folder that is missing falls back to the temp folder, then the script folder, and never throws', () => {
@@ -464,7 +488,7 @@ describe('the hook call', () => {
     const child = spawn(process.execPath, [SCRIPT], { cwd: callerDir, env: processEnv(), stdio: ['pipe', 'ignore', 'ignore'] });
     child.stdin.end(JSON.stringify(inputOf('SessionStart', 's1')));
     await new Promise((resolve) => child.on('close', resolve));
-    rmSync(callerDir, { recursive: true, force: false }); // throws on Windows while the run holds the folder
+    rmSync(callerDir, { recursive: true, force: false }); // throws on Windows only (a running child holds its folder there); on Linux this passes either way
     assert.equal(existsSync(callerDir), false);
     await detachedRunEnded(() => usageReports().length >= 1 && isSent('s1'));
   });

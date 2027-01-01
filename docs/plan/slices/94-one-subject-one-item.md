@@ -49,17 +49,14 @@ New strings (English only): "{n} open problems found in this slice", its singula
 - [ ] **A2.** The card line, the built card's line, the Built fold line, the drawer block, the "Bug fix" label and the heading "Problems with no slice yet", all as in *Design*, for planned and built slices.
 - [ ] **A3.** Tests for the grouping (a problem with a slice on the board, with a slice not on the board, with none; a bug under a planned and under a built slice) and an e2e spec for the card line, the drawer list, the Built flag and the label.
 
-**B. No second card**
+**Part B moved to Slice 101 (changed 2027-01-01, decided by the planning session after the owner's rule of that day, "bugs are simply slices that have different type").** The former part B ("No second card") is no longer built here:
 
-**Touches, part B:** `src/domain/checks.ts`, `src/domain/boardGroups.ts`, `src/application/board.ts`, `src/mcp/instructions.ts`, `plugin/skills/agent-board/SKILL.md`, `test/upsert.test.ts`, `test/boardGroups.test.ts`, `test/pluginRules.test.ts`, `test/mcpInstructions.test.ts`, `CLAUDE.md`
+- **B1.** moved to [Slice 101](101-every-card-is-a-task.md) part B: the rules text now says no agent files a bug card at all, and the server refuses a new one.
+- **B2.** dropped: the attach-by-title rule is not needed, because no new agent card can exist and the old ones are closed by the cleanup of Slice 101 B3 and of the other repos.
+- **B3.** dropped with B2.
 
-**Waits for:** A (attached cards show through its grouping)
-
-- [ ] **B1.** The rules text, changed in both places together (`test/pluginRules.test.ts` holds them equal).
-- [ ] **B2.** The attach-by-title rule, one function: on a write it sets the parent; at read it places a stored parentless card under its slice. Tests: "Slice 12 B5: ..." attaches to slice 12 of the same project; a title naming a slice not on the board stays in "Problems with no slice yet"; a card that already has a parent is left alone; a title that only mentions a slice later in the text is left alone.
-- [ ] **B3.** After the deploy, read the live board: how many bug and problem cards now sit inside a slice and how many remain with no slice (counts only, no titles). Written here. The root `CLAUDE.md` gets the one-copy line for the attach rule.
+The decisions above named "How agents stop filing a second card", "How the server catches the ones still filed" and "How the existing ones are folded in" are replaced by Slice 101's Decisions 2 to 4. Part A stays as written; its "Bug fix" label is also shown for a slice of kind bug (Slice 101 part A), whichever part merges second adds that case.
 
 **Verification.**
 
 - `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:e2e`.
-- B3's live counts.

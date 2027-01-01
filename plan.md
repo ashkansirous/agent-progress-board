@@ -22,6 +22,7 @@ owner's config repo. Decisions in [Slice 20](docs/plan/slices/20-plugin-connect.
 
 | Slice | Title | Status | PR | Issue | File |
 | --- | --- | --- | --- | --- | --- |
+| 101 | Every card is a task with one actor: bug slices come from the plan, owner steps close themselves | planned (new 2027-01-01, owner ask; parts A to D; part B starts after ClaudeSkills Slice 632 part B. The watcher there must stop sending a slice's problem card first.) | | | [slice](docs/plan/slices/101-every-card-is-a-task.md) |
 | 100 | The usage-tick tests leave no folders in the temp folder | planned (new 2027-01-01) | | | [slice](docs/plan/slices/100-usage-tick-test-temp-folders.md) |
 | 98 | Doc sync makes an owner card only when the owner can act now | built (merged #327; new 2026-12-27) | #327 | | [slice](docs/plan/slices/98-owner-card-only-when-actionable.md) |
 | 97 | A refused question leaves the session's task status alone | planned (new 2026-12-26) | | | [slice](docs/plan/slices/97-refused-question-keeps-task-status.md) |
@@ -84,6 +85,13 @@ Notes:
 - Stack: TypeScript Cloudflare Worker + D1, board UI in React served as the Worker's static
   assets. No Dockerfile or GHCR image: a Worker deploys through Cloudflare Workers Builds on
   merge to `main`, which also spends no GitHub Actions minutes.
+- **Every card is a task with one actor (owner, 2027-01-01):** "everything in this board is basically a
+  task! as such, someone will do it and then it should be done! that actor is eather me, or the ... agents!"
+  and "bugs are simply slices that have different type, and implementation plan." A bug lives in the plan
+  as a slice of type bug and its card comes from the plan sync; an owner step closes when a check sees it
+  done, when the owner answers, or when the work that needed it is built
+  ([Slice 101](docs/plan/slices/101-every-card-is-a-task.md)). This replaces the "bug" and "problem" lines
+  of the item types above for new cards.
 
 ## Outstanding work
 
